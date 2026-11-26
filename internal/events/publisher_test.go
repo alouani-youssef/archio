@@ -52,7 +52,7 @@ func TestAMQPPublisher_Publish(t *testing.T) {
 	}
 	defer broker.Close()
 
-	publisher, err := NewPublisher(broker)
+	publisher, err := NewPublisher(broker, NewTopology([]time.Duration{time.Second}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func openTestBroker(t *testing.T, ctx context.Context) *Broker {
 func TestAMQPPublisher_PublishAfterClose(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	publisher, err := NewPublisher(openTestBroker(t, ctx))
+	publisher, err := NewPublisher(openTestBroker(t, ctx), NewTopology([]time.Duration{time.Second}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestAMQPPublisher_ConcurrentPublish(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	broker := openTestBroker(t, ctx)
-	publisher, err := NewPublisher(broker)
+	publisher, err := NewPublisher(broker, NewTopology([]time.Duration{time.Second}))
 	if err != nil {
 		t.Fatal(err)
 	}

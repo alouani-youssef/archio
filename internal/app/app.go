@@ -66,7 +66,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, fmt.Errorf("initialize object storage: %w", err)
 	}
 
-	publisher, err := events.NewPublisher(broker)
+	publisher, err := events.NewPublisher(broker, events.NewTopology(cfg.Worker.RetryDelays))
 	if err != nil {
 		_ = broker.Close()
 		_ = cacheConnection.Close()

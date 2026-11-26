@@ -41,10 +41,14 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Worker, 
 		return nil, fmt.Errorf("initialize event broker: %w", err)
 	}
 	handler := NewVersionHandler(connection.Client(), blobs, logger)
-	consumer, err := events.NewConsumer(broker, handler, events.ConsumerOptions{
+	adapted := events.HandlerFunc(func(ctx context.Context, m events.Message) (events.Result, error) {
+		return events.Result{}, handler.Handle(ctx, m.Event)
+	})
+	consumer, err := events.NewConsumer(broker, adapted, events.ConsumerOptions{
 		Concurrency:    cfg.Worker.Concurrency,
 		HandlerTimeout: cfg.Worker.HandlerTimeout,
 		Logger:         logger,
+		Topology:       events.NewTopology(cfg.Worker.RetryDelays),
 	})
 	if err != nil {
 		_ = broker.Close()

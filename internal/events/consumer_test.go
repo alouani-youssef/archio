@@ -56,10 +56,41 @@ func (f *fakeAcknowledger) only(t *testing.T) ackCall {
 	return f.calls[0]
 }
 
+type published struct {
+	exchange, key string
+	headers       amqp.Table
+	body          []byte
+}
+
+type fakePublisher struct {
+	mu   sync.Mutex
+	err  error
+	sent []published
+}
+
+func (f *fakePublisher) Publish(_ context.Context, exchange, key string, headers amqp.Table, body []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.sent = append(f.sent, published{exchange, key, headers, body})
+	return nil
+}
+
+func (f *fakePublisher) all() []published {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]published(nil), f.sent...)
+}
+
 func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
-func testConsumer(h Handler) *Consumer {
-	return &Consumer{handler: h, opts: ConsumerOptions{Concurrency: 2, Logger: quietLogger()}}
+// unitTopology has MaxAttempts 3.
+var unitTopology = NewTopology([]time.Duration{time.Second, 2 * time.Second})
+
+func testConsumer(h Handler, pub *fakePublisher) *Consumer {
+	return &Consumer{handler: h, publisher: pub, opts: ConsumerOptions{Concurrency: 2, Logger: quietLogger(), Topology: unitTopology}}
 }
 
 func eventBody(t *testing.T, e ObjectVersionCreatedEvent) []byte {
@@ -71,50 +102,158 @@ func eventBody(t *testing.T, e ObjectVersionCreatedEvent) []byte {
 	return b
 }
 
-func TestConsumerProcess_AckRules(t *testing.T) {
-	event := ObjectVersionCreatedEvent{VersionID: uuid.New(), ObjectKey: "k"}
-	failing := HandlerFunc(func(context.Context, ObjectVersionCreatedEvent) error { return errors.New("boom") })
-	panicking := HandlerFunc(func(context.Context, ObjectVersionCreatedEvent) error { panic("kaboom") })
-	ok := HandlerFunc(func(context.Context, ObjectVersionCreatedEvent) error { return nil })
-
-	tests := []struct {
-		name        string
-		handler     Handler
-		body        []byte
-		redelivered bool
-		want        ackCall
-	}{
-		{"success acks", ok, eventBody(t, event), false, ackCall{kind: "ack"}},
-		{"success on redelivery acks", ok, eventBody(t, event), true, ackCall{kind: "ack"}},
-		{"invalid json dead-letters", ok, []byte("{not json"), false, ackCall{kind: "nack", requeue: false}},
-		{"json without versionId dead-letters", ok, []byte(`{"i":3}`), false, ackCall{kind: "nack", requeue: false}},
-		{"error on first delivery requeues", failing, eventBody(t, event), false, ackCall{kind: "nack", requeue: true}},
-		{"error on redelivery dead-letters", failing, eventBody(t, event), true, ackCall{kind: "nack", requeue: false}},
-		{"panic on first delivery requeues", panicking, eventBody(t, event), false, ackCall{kind: "nack", requeue: true}},
-		{"panic on redelivery dead-letters", panicking, eventBody(t, event), true, ackCall{kind: "nack", requeue: false}},
+func delivery(t *testing.T, ack amqp.Acknowledger, attempt any) amqp.Delivery {
+	d := amqp.Delivery{Acknowledger: ack, DeliveryTag: 1, Body: eventBody(t, ObjectVersionCreatedEvent{VersionID: uuid.New(), ObjectKey: "k"})}
+	if attempt != nil {
+		d.Headers = amqp.Table{HeaderAttempt: attempt}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ack := &fakeAcknowledger{}
-			c := testConsumer(tt.handler)
-			c.process(context.Background(), amqp.Delivery{Acknowledger: ack, DeliveryTag: 1, Body: tt.body, Redelivered: tt.redelivered})
-			if got := ack.only(t); got != tt.want {
-				t.Fatalf("got %+v, want %+v", got, tt.want)
-			}
-		})
+	return d
+}
+
+func result(r Result, err error) HandlerFunc {
+	return func(context.Context, Message) (Result, error) { return r, err }
+}
+
+func TestSettle_InvalidBodyDeadLetters(t *testing.T) {
+	for _, body := range []string{"{not json", `{"i":3}`} {
+		ack := &fakeAcknowledger{}
+		pub := &fakePublisher{}
+		called := false
+		c := testConsumer(HandlerFunc(func(context.Context, Message) (Result, error) { called = true; return Result{}, nil }), pub)
+		c.process(context.Background(), PhaseDeduplication, amqp.Delivery{Acknowledger: ack, Body: []byte(body)})
+		if got := ack.only(t); got != (ackCall{kind: "nack", requeue: false}) || called || len(pub.all()) != 0 {
+			t.Fatalf("%q: ack %+v, handler called %v, published %d", body, got, called, len(pub.all()))
+		}
 	}
 }
 
-func TestConsumerProcess_PassesDecodedEvent(t *testing.T) {
-	want := ObjectVersionCreatedEvent{VersionID: uuid.New(), ObjectKey: "a/b", BucketID: 3, Size: 9, CreatedAt: time.Now().UTC().Truncate(time.Second)}
-	var got ObjectVersionCreatedEvent
-	c := testConsumer(HandlerFunc(func(_ context.Context, e ObjectVersionCreatedEvent) error {
-		got = e
-		return nil
-	}))
-	c.process(context.Background(), amqp.Delivery{Acknowledger: &fakeAcknowledger{}, Body: eventBody(t, want)})
-	if got != want {
-		t.Fatalf("got %+v, want %+v", got, want)
+func TestSettle_SuccessAcks(t *testing.T) {
+	ack, pub := &fakeAcknowledger{}, &fakePublisher{}
+	testConsumer(result(Result{}, nil), pub).process(context.Background(), PhaseDeduplication, delivery(t, ack, nil))
+	if got := ack.only(t); got.kind != "ack" || len(pub.all()) != 0 {
+		t.Fatalf("ack %+v, published %v", got, pub.all())
+	}
+}
+
+func TestSettle_NextPhasePublishesThenAcks(t *testing.T) {
+	ack, pub := &fakeAcknowledger{}, &fakePublisher{}
+	d := delivery(t, ack, int32(2))
+	testConsumer(result(Result{Next: "x"}, nil), pub).process(context.Background(), PhaseDeduplication, d)
+	sent := pub.all()
+	if len(sent) != 1 || sent[0].exchange != Exchange || sent[0].key != "object.processing.x" {
+		t.Fatalf("published %+v", sent)
+	}
+	if _, has := sent[0].headers[HeaderAttempt]; has || sent[0].headers[HeaderPhase] != "x" {
+		t.Fatalf("headers %v: want phase x and no attempt", sent[0].headers)
+	}
+	if string(sent[0].body) != string(d.Body) {
+		t.Fatal("next phase must receive the same event body")
+	}
+	if got := ack.only(t); got.kind != "ack" {
+		t.Fatalf("ack %+v", got)
+	}
+}
+
+func TestSettle_DelaySendsToFirstRetryLevel(t *testing.T) {
+	ack, pub := &fakeAcknowledger{}, &fakePublisher{}
+	testConsumer(result(Result{Delay: true}, nil), pub).process(context.Background(), PhaseDeduplication, delivery(t, ack, int32(2)))
+	sent := pub.all()
+	if len(sent) != 1 || sent[0].exchange != unitTopology.RetryExchange() || sent[0].key != "deduplication.1" || sent[0].headers[HeaderAttempt] != int32(2) {
+		t.Fatalf("published %+v", sent)
+	}
+	if got := ack.only(t); got.kind != "ack" {
+		t.Fatalf("ack %+v", got)
+	}
+}
+
+func TestSettle_ErrorRetriesWithIncrementedAttempt(t *testing.T) {
+	for attempt, wantKey := range map[int32]string{1: "deduplication.1", 2: "deduplication.2"} {
+		ack, pub := &fakeAcknowledger{}, &fakePublisher{}
+		testConsumer(result(Result{}, errors.New("boom")), pub).process(context.Background(), PhaseDeduplication, delivery(t, ack, attempt))
+		sent := pub.all()
+		if len(sent) != 1 || sent[0].exchange != unitTopology.RetryExchange() || sent[0].key != wantKey ||
+			sent[0].headers[HeaderAttempt] != attempt+1 || sent[0].headers[HeaderPhase] != string(PhaseDeduplication) {
+			t.Fatalf("attempt %d: published %+v", attempt, sent)
+		}
+		if got := ack.only(t); got.kind != "ack" {
+			t.Fatalf("attempt %d: ack %+v", attempt, got)
+		}
+	}
+}
+
+func TestSettle_ErrorOnLastAttemptDeadLetters(t *testing.T) {
+	ack, pub := &fakeAcknowledger{}, &fakePublisher{}
+	testConsumer(result(Result{}, errors.New("boom")), pub).process(context.Background(), PhaseDeduplication, delivery(t, ack, int32(3)))
+	if got := ack.only(t); got != (ackCall{kind: "nack", requeue: false}) || len(pub.all()) != 0 {
+		t.Fatalf("ack %+v, published %v", got, pub.all())
+	}
+}
+
+func TestSettle_ErrorUsesResultAttempt(t *testing.T) {
+	ack, pub := &fakeAcknowledger{}, &fakePublisher{}
+	testConsumer(result(Result{Attempt: 1}, errors.New("boom")), pub).process(context.Background(), PhaseDeduplication, delivery(t, ack, int32(3)))
+	sent := pub.all()
+	if len(sent) != 1 || sent[0].key != "deduplication.1" || sent[0].headers[HeaderAttempt] != int32(2) {
+		t.Fatalf("published %+v", sent)
+	}
+	if got := ack.only(t); got.kind != "ack" {
+		t.Fatalf("ack %+v", got)
+	}
+}
+
+func TestSettle_PublishFailureRequeues(t *testing.T) {
+	cases := map[string]HandlerFunc{
+		"next":  result(Result{Next: "x"}, nil),
+		"delay": result(Result{Delay: true}, nil),
+		"retry": result(Result{}, errors.New("boom")),
+	}
+	for name, h := range cases {
+		ack := &fakeAcknowledger{}
+		testConsumer(h, &fakePublisher{err: errors.New("broker down")}).process(context.Background(), PhaseDeduplication, delivery(t, ack, nil))
+		if got := ack.only(t); got != (ackCall{kind: "nack", requeue: true}) {
+			t.Fatalf("%s: ack %+v, want requeue", name, got)
+		}
+	}
+}
+
+func TestSettle_PanicIsError(t *testing.T) {
+	ack, pub := &fakeAcknowledger{}, &fakePublisher{}
+	h := HandlerFunc(func(context.Context, Message) (Result, error) { panic("kaboom") })
+	testConsumer(h, pub).process(context.Background(), PhaseDeduplication, delivery(t, ack, nil))
+	if sent := pub.all(); len(sent) != 1 || sent[0].key != "deduplication.1" {
+		t.Fatalf("published %+v", sent)
+	}
+}
+
+func TestConsumerProcess_PassesMessage(t *testing.T) {
+	var got Message
+	c := testConsumer(HandlerFunc(func(_ context.Context, m Message) (Result, error) { got = m; return Result{}, nil }), &fakePublisher{})
+	d := delivery(t, &fakeAcknowledger{}, int64(2))
+	d.Redelivered = true
+	c.process(context.Background(), PhaseDeduplication, d)
+	if got.Phase != PhaseDeduplication || got.Attempt != 2 || !got.Redelivered || got.Event.ObjectKey != "k" {
+		t.Fatalf("message = %+v", got)
+	}
+}
+
+func TestMessageAttemptHeader(t *testing.T) {
+	cases := []struct {
+		headers amqp.Table
+		want    int
+	}{
+		{nil, 1},
+		{amqp.Table{HeaderAttempt: int32(2)}, 2},
+		{amqp.Table{HeaderAttempt: int64(3)}, 3},
+		{amqp.Table{HeaderAttempt: 4}, 4},
+		{amqp.Table{HeaderAttempt: int16(5)}, 5},
+		{amqp.Table{HeaderAttempt: "x"}, 1},
+		{amqp.Table{HeaderAttempt: int32(0)}, 1},
+		{amqp.Table{HeaderAttempt: int32(-2)}, 1},
+	}
+	for _, c := range cases {
+		if got := attemptOf(c.headers); got != c.want {
+			t.Errorf("attemptOf(%v) = %d, want %d", c.headers, got, c.want)
+		}
 	}
 }
 
@@ -122,17 +261,17 @@ func TestConsumerProcess_HandlerTimeoutAndShutdown(t *testing.T) {
 	var deadline time.Time
 	var hasDeadline bool
 	var ctxErr error
-	c := testConsumer(HandlerFunc(func(ctx context.Context, _ ObjectVersionCreatedEvent) error {
+	c := testConsumer(HandlerFunc(func(ctx context.Context, _ Message) (Result, error) {
 		deadline, hasDeadline = ctx.Deadline()
 		ctxErr = ctx.Err()
-		return nil
-	}))
+		return Result{}, nil
+	}), &fakePublisher{})
 	c.opts.HandlerTimeout = time.Minute
 
 	// A cancelled run context must not cancel the handler (in-flight work finishes).
 	runCtx, cancel := context.WithCancel(context.Background())
 	cancel()
-	c.process(runCtx, amqp.Delivery{Acknowledger: &fakeAcknowledger{}, Body: eventBody(t, ObjectVersionCreatedEvent{VersionID: uuid.New()})})
+	c.process(runCtx, PhaseDeduplication, delivery(t, &fakeAcknowledger{}, nil))
 
 	if ctxErr != nil {
 		t.Fatalf("handler context already done: %v", ctxErr)
@@ -144,20 +283,20 @@ func TestConsumerProcess_HandlerTimeoutAndShutdown(t *testing.T) {
 
 func TestConsumerServe(t *testing.T) {
 	var handled atomic.Int32
-	c := testConsumer(HandlerFunc(func(context.Context, ObjectVersionCreatedEvent) error {
+	c := testConsumer(HandlerFunc(func(context.Context, Message) (Result, error) {
 		handled.Add(1)
-		return nil
-	}))
+		return Result{}, nil
+	}), &fakePublisher{})
 
 	ack := &fakeAcknowledger{}
 	deliveries := make(chan amqp.Delivery, 5)
 	for i := 0; i < 5; i++ {
-		deliveries <- amqp.Delivery{Acknowledger: ack, DeliveryTag: uint64(i + 1), Body: eventBody(t, ObjectVersionCreatedEvent{VersionID: uuid.New()})}
+		deliveries <- delivery(t, ack, nil)
 	}
 	close(deliveries)
 
 	// Deliveries closing on their own (connection lost) is an error.
-	if err := c.serve(context.Background(), deliveries); !errors.Is(err, ErrDeliveriesClosed) {
+	if err := c.serve(context.Background(), PhaseDeduplication, deliveries); !errors.Is(err, ErrDeliveriesClosed) {
 		t.Fatalf("serve = %v, want ErrDeliveriesClosed", err)
 	}
 	if handled.Load() != 5 || len(ack.calls) != 5 {
@@ -169,7 +308,7 @@ func TestConsumerServe(t *testing.T) {
 	cancel()
 	empty := make(chan amqp.Delivery)
 	close(empty)
-	if err := c.serve(ctx, empty); err != nil {
+	if err := c.serve(ctx, PhaseDeduplication, empty); err != nil {
 		t.Fatalf("serve after cancel = %v, want nil", err)
 	}
 }
@@ -178,21 +317,21 @@ func TestConsumerServe_RunsConcurrently(t *testing.T) {
 	const n = 3
 	started := make(chan struct{}, n)
 	release := make(chan struct{})
-	c := testConsumer(HandlerFunc(func(context.Context, ObjectVersionCreatedEvent) error {
+	c := testConsumer(HandlerFunc(func(context.Context, Message) (Result, error) {
 		started <- struct{}{}
 		<-release
-		return nil
-	}))
+		return Result{}, nil
+	}), &fakePublisher{})
 	c.opts.Concurrency = n
 
 	deliveries := make(chan amqp.Delivery, n)
 	for i := 0; i < n; i++ {
-		deliveries <- amqp.Delivery{Acknowledger: &fakeAcknowledger{}, Body: eventBody(t, ObjectVersionCreatedEvent{VersionID: uuid.New()})}
+		deliveries <- delivery(t, &fakeAcknowledger{}, nil)
 	}
 	close(deliveries)
 
 	done := make(chan error, 1)
-	go func() { done <- c.serve(context.Background(), deliveries) }()
+	go func() { done <- c.serve(context.Background(), PhaseDeduplication, deliveries) }()
 	for i := 0; i < n; i++ {
 		select {
 		case <-started:
@@ -206,195 +345,89 @@ func TestConsumerServe_RunsConcurrently(t *testing.T) {
 
 // --- integration tests (skip when RabbitMQ is unavailable) ---
 
-// testTopology declares a throwaway topology so integration tests neither
-// touch the real processing queues nor race a running worker for messages.
-func testTopology(t *testing.T, b *Broker) (Topology, *amqp.Channel) {
-	t.Helper()
-	suffix := uuid.NewString()[:8]
-	topo := Topology{
-		Queue:              "test.objects.processing." + suffix,
-		DeadLetterExchange: "test.archio.events.dlx." + suffix,
-		DeadLetterQueue:    "test.objects.processing.dlq." + suffix,
-	}
-	ch, err := b.Connection().Channel()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := topo.Declare(ch); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = ch.QueueDelete(topo.Queue, false, false, false)
-		_, _ = ch.QueueDelete(topo.DeadLetterQueue, false, false, false)
-		_ = ch.ExchangeDelete(topo.DeadLetterExchange, false, false)
-		_ = ch.Close()
-	})
-	return topo, ch
-}
-
-func startConsumer(t *testing.T, b *Broker, topo Topology, h Handler) (cancel func() error) {
+func startConsumer(t *testing.T, b *Broker, topo Topology, h Handler) (stop func() error) {
 	t.Helper()
 	consumer, err := NewConsumer(b, h, ConsumerOptions{Concurrency: 2, HandlerTimeout: 5 * time.Second, Logger: quietLogger(), Topology: topo})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, stop := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- consumer.Run(ctx) }()
 	var once sync.Once
 	var runErr error
-	cancel = func() error {
+	stop = func() error {
 		once.Do(func() {
-			stop()
-			select {
-			case runErr = <-done:
-			case <-time.After(5 * time.Second):
-				runErr = errors.New("consumer did not stop")
-			}
+			cancel()
+			runErr = <-done
 			_ = consumer.Close()
 		})
 		return runErr
 	}
-	t.Cleanup(func() { _ = cancel() })
-	return cancel
+	t.Cleanup(func() { _ = stop() })
+	return stop
 }
 
-func TestDeclareTopology_Idempotent(t *testing.T) {
+func TestConsumer_HandsOffToHandler(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	b := openTestBroker(t, ctx)
-	for i := 0; i < 2; i++ {
-		ch, err := b.Connection().Channel()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := DeclareTopology(ch); err != nil {
-			t.Fatalf("declare #%d: %v", i+1, err)
-		}
-		_ = ch.Close()
-	}
-	// The publisher declares the same topology.
-	p, err := NewPublisher(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = p.Close()
-}
-
-func TestConsumer_ReceivesPublishedEvent(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	b := openTestBroker(t, ctx)
 	topo, _ := testTopology(t, b)
-
-	got := make(chan ObjectVersionCreatedEvent, 1)
-	stop := startConsumer(t, b, topo, HandlerFunc(func(_ context.Context, e ObjectVersionCreatedEvent) error {
-		got <- e
-		return nil
+	got := make(chan Message, 1)
+	stop := startConsumer(t, b, topo, HandlerFunc(func(_ context.Context, m Message) (Result, error) {
+		got <- m
+		return Result{}, nil
 	}))
-
-	publisher, err := NewPublisher(b)
+	publisher, err := NewPublisher(b, topo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer publisher.Close()
-	event := ObjectVersionCreatedEvent{VersionID: uuid.New(), ObjectKey: "k", BucketID: 1, CreatedAt: time.Now().UTC().Truncate(time.Second)}
-	if err := publisher.Publish(ctx, ObjectVersionCreated, event); err != nil {
+	event := ObjectVersionCreatedEvent{VersionID: uuid.New(), ObjectKey: "k"}
+	if err := publisher.Publish(ctx, topo.EntryKey, event); err != nil {
 		t.Fatal(err)
 	}
-
 	select {
-	case e := <-got:
-		if e != event {
-			t.Fatalf("got %+v, want %+v", e, event)
+	case m := <-got:
+		if m.Phase != PhaseDeduplication || m.Attempt != 1 || m.Event.VersionID != event.VersionID {
+			t.Fatalf("message = %+v", m)
 		}
 	case <-ctx.Done():
-		t.Fatal("timed out waiting for handler")
+		t.Fatal("handler never called")
 	}
 	if err := stop(); err != nil {
-		t.Fatalf("Run returned %v on cancel, want nil", err)
+		t.Fatalf("Run after cancel = %v, want nil", err)
 	}
 }
 
-func TestConsumer_FailingHandlerDeadLetters(t *testing.T) {
+func TestConsumer_FailingHandlerGoesThroughRetriesToDLQ(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	b := openTestBroker(t, ctx)
-	topo, ch := testTopology(t, b)
-
-	var attempts atomic.Int32
-	stop := startConsumer(t, b, topo, HandlerFunc(func(context.Context, ObjectVersionCreatedEvent) error {
-		attempts.Add(1)
-		return errors.New("always fails")
+	topo, ch := testTopology(t, b, 100*time.Millisecond, 100*time.Millisecond)
+	var mu sync.Mutex
+	var attempts []int
+	startConsumer(t, b, topo, HandlerFunc(func(_ context.Context, m Message) (Result, error) {
+		mu.Lock()
+		attempts = append(attempts, m.Attempt)
+		mu.Unlock()
+		return Result{}, errors.New("boom")
 	}))
-
-	publisher, err := NewPublisher(b)
+	publisher, err := NewPublisher(b, topo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer publisher.Close()
-	event := ObjectVersionCreatedEvent{VersionID: uuid.New()}
-	if err := publisher.Publish(ctx, ObjectVersionCreated, event); err != nil {
+	if err := publisher.Publish(ctx, topo.EntryKey, ObjectVersionCreatedEvent{VersionID: uuid.New()}); err != nil {
 		t.Fatal(err)
 	}
-
-	var dead amqp.Delivery
-	for {
-		d, ok, err := ch.Get(topo.DeadLetterQueue, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ok {
-			dead = d
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("message never reached %s (attempts=%d)", topo.DeadLetterQueue, attempts.Load())
-		case <-time.After(50 * time.Millisecond):
-		}
+	d := waitForMessage(t, ch, topo.DeadLetterQueue(PhaseDeduplication), 10*time.Second)
+	if attemptOf(d.Headers) != 3 {
+		t.Fatalf("dead-lettered attempt = %d, want 3", attemptOf(d.Headers))
 	}
-	if err := stop(); err != nil {
-		t.Fatal(err)
-	}
-	if n := attempts.Load(); n != 2 {
-		t.Fatalf("handler attempts = %d, want 2", n)
-	}
-	var e ObjectVersionCreatedEvent
-	if err := json.Unmarshal(dead.Body, &e); err != nil || e.VersionID != event.VersionID {
-		t.Fatalf("dead-lettered body = %s (%v), want version %s", dead.Body, err, event.VersionID)
-	}
-}
-
-func TestConsumer_InvalidBodyDeadLettersWithoutHandler(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	b := openTestBroker(t, ctx)
-	topo, ch := testTopology(t, b)
-
-	var called atomic.Bool
-	startConsumer(t, b, topo, HandlerFunc(func(context.Context, ObjectVersionCreatedEvent) error {
-		called.Store(true)
-		return nil
-	}))
-	if err := ch.PublishWithContext(ctx, Exchange, ObjectVersionCreated, false, false, amqp.Publishing{Body: []byte("not json")}); err != nil {
-		t.Fatal(err)
-	}
-	for {
-		_, ok, err := ch.Get(topo.DeadLetterQueue, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ok {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("invalid message never dead-lettered")
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
-	if called.Load() {
-		t.Fatal("handler called for invalid body")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(attempts) != 3 || attempts[0] != 1 || attempts[1] != 2 || attempts[2] != 3 {
+		t.Fatalf("attempts = %v, want [1 2 3]", attempts)
 	}
 }

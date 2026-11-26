@@ -44,8 +44,8 @@ type AMQPPublisher struct {
 	channel *amqp.Channel
 }
 
-// NewPublisher opens a dedicated channel and declares the event topology.
-func NewPublisher(b *Broker) (*AMQPPublisher, error) {
+// NewPublisher opens a dedicated channel and declares topo.
+func NewPublisher(b *Broker, topo Topology) (*AMQPPublisher, error) {
 	if b == nil || b.Connection() == nil {
 		return nil, errors.New("broker is not open")
 	}
@@ -53,7 +53,7 @@ func NewPublisher(b *Broker) (*AMQPPublisher, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open publisher channel: %w", err)
 	}
-	if err := DeclareTopology(channel); err != nil {
+	if err := topo.Declare(channel); err != nil {
 		_ = channel.Close()
 		return nil, err
 	}
@@ -98,3 +98,63 @@ type NoopPublisher struct{}
 
 // Publish implements Publisher.
 func (NoopPublisher) Publish(context.Context, string, any) error { return nil }
+
+// confirmPublisher publishes on a channel in confirm mode and waits for the
+// broker's ack, so a message counts as published only once RabbitMQ has it.
+// It is safe for concurrent use.
+type confirmPublisher struct {
+	sem     chan struct{}
+	channel *amqp.Channel
+}
+
+func newConfirmPublisher(conn *amqp.Connection) (*confirmPublisher, error) {
+	if conn == nil {
+		return nil, errors.New("broker is not open")
+	}
+	channel, err := conn.Channel()
+	if err != nil {
+		return nil, fmt.Errorf("open confirm channel: %w", err)
+	}
+	if err := channel.Confirm(false); err != nil {
+		_ = channel.Close()
+		return nil, fmt.Errorf("enable publisher confirms: %w", err)
+	}
+	return &confirmPublisher{sem: make(chan struct{}, 1), channel: channel}, nil
+}
+
+// Publish sends body persistently and waits for the broker to confirm it. A
+// nack, an unroutable exchange or a closed channel is an error.
+func (p *confirmPublisher) Publish(ctx context.Context, exchange, key string, headers amqp.Table, body []byte) error {
+	select {
+	case p.sem <- struct{}{}:
+	case <-ctx.Done():
+		return fmt.Errorf("publish %q: %w", key, ctx.Err())
+	}
+	confirm, err := p.channel.PublishWithDeferredConfirmWithContext(ctx, exchange, key, false, false, amqp.Publishing{
+		ContentType:  "application/json",
+		DeliveryMode: amqp.Persistent,
+		Timestamp:    time.Now().UTC(),
+		Headers:      headers,
+		Body:         body,
+	})
+	<-p.sem
+	if err != nil {
+		return fmt.Errorf("publish %q: %w", key, err)
+	}
+	acked, err := confirm.WaitContext(ctx)
+	if err != nil {
+		return fmt.Errorf("confirm %q: %w", key, err)
+	}
+	if !acked {
+		return fmt.Errorf("publish %q: broker nacked the message", key)
+	}
+	return nil
+}
+
+// Close closes the confirm channel.
+func (p *confirmPublisher) Close() error {
+	if p == nil || p.channel == nil || p.channel.IsClosed() {
+		return nil
+	}
+	return p.channel.Close()
+}
