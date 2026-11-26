@@ -44,7 +44,7 @@ type AMQPPublisher struct {
 	channel *amqp.Channel
 }
 
-// NewPublisher opens a dedicated channel and declares the durable topic exchange.
+// NewPublisher opens a dedicated channel and declares the event topology.
 func NewPublisher(b *Broker) (*AMQPPublisher, error) {
 	if b == nil || b.Connection() == nil {
 		return nil, errors.New("broker is not open")
@@ -53,9 +53,9 @@ func NewPublisher(b *Broker) (*AMQPPublisher, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open publisher channel: %w", err)
 	}
-	if err := channel.ExchangeDeclare(Exchange, amqp.ExchangeTopic, true, false, false, false, nil); err != nil {
+	if err := DeclareTopology(channel); err != nil {
 		_ = channel.Close()
-		return nil, fmt.Errorf("declare exchange %q: %w", Exchange, err)
+		return nil, err
 	}
 	return &AMQPPublisher{sem: make(chan struct{}, 1), channel: channel}, nil
 }

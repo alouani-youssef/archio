@@ -39,7 +39,7 @@ docker compose up -d
 
 The Compose stack provides PostgreSQL with the `vector` extension enabled, Redis, and RabbitMQ. PostgreSQL data, Redis data, and RabbitMQ data persist in named Docker volumes. RabbitMQ's management UI is available at `http://127.0.0.1:15672`.
 
-Compose also defines an `api` service built from the `Dockerfile`. `docker compose up -d --build` starts the whole stack with the API on `http://127.0.0.1:3000`, and object bytes persist in the `object_data` volume. To run only the dependencies and the API on your host, use `docker compose up -d postgres redis rabbitmq`.
+Compose also defines `api` and `worker` services built from the `Dockerfile`. `docker compose up -d --build` starts the whole stack with the API on `http://127.0.0.1:3000`, and object bytes persist in the `object_data` volume (mounted read-only in the worker). To run only the dependencies and the API on your host, use `docker compose up -d postgres redis rabbitmq`.
 
 Note: the group, API key and object version schema change requires a fresh database volume. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes).
 
@@ -47,6 +47,12 @@ Copy `.env.example` to `.env` to use the matching local connection settings, the
 
 ```bash
 go run ./cmd/api
+```
+
+To run the background worker on your host as well (in a second terminal):
+
+```bash
+go run ./cmd/worker
 ```
 
 At startup, Archio opens PostgreSQL, Redis, and RabbitMQ, enables pgvector if needed, and applies the Ent schema. `/health` is a readiness check: it returns HTTP 200 when all three services are reachable and HTTP 503 otherwise, with a per-service status and no raw connection errors. If `.env` specifies `RUN_MODE=development`, a `statsviz` visualization dashboard is available.
@@ -72,6 +78,15 @@ Copy `.env.example` to `.env`. Besides the application, database, Redis and brok
 | `STORAGE_PATH` | yes | Directory where object bytes are stored, for example `./data/objects` on the host. Created at startup if missing. |
 | `PUBLIC_BASE_URL` | no | Base URL used to build `readUrl` values. Defaults to `http(s)://APP_HOST:APP_PORT`. |
 | `MAX_UPLOAD_BYTES` | no | Maximum upload size in bytes. Defaults to `5368709120` (5 GiB). |
+
+The worker reads only the database, broker and `STORAGE_PATH` settings plus:
+
+| Variable | Required | Description |
+|---|---|---|
+| `WORKER_CONCURRENCY` | no | Messages handled at once (also the RabbitMQ prefetch). Defaults to `4`. |
+| `WORKER_HANDLER_TIMEOUT` | no | Time limit for handling one message, as a Go duration. Defaults to `5m`. |
+
+It does not need `APP_PORT`, TLS, Redis or the root credentials, and it never migrates the schema (the API does).
 
 The Compose `api` service sets `STORAGE_PATH=/data/objects`, `PUBLIC_BASE_URL` and the service hostnames itself. `.env` is optional for it, but `ROOT_USERNAME` and `ROOT_PASSWORD` must come from `.env` or your shell.
 
@@ -101,6 +116,23 @@ Admin endpoints use HTTP Basic auth with the root credentials. Every other `/v1`
 
 After each upload, Archio publishes `object.version.created` on the durable topic exchange `archio.events`.
 
+## Background Worker
+
+`cmd/worker` (`archio-worker`) consumes upload events and is where metadata extraction, processing and chunking will run. For now it loads each new version and logs it. Both the API and the worker declare this RabbitMQ topology at startup, so events published while the worker is down wait in the queue:
+
+| Name | Kind | Notes |
+|---|---|---|
+| `archio.events` | topic exchange | Upload events are published here. |
+| `objects.processing` | durable queue | Bound on `object.version.created`; dead-letters to `archio.events.dlx`. |
+| `archio.events.dlx` | durable fanout exchange | Dead-letter target. |
+| `objects.processing.dlq` | durable queue | Messages that could not be processed. |
+
+Delivery rules: a message is acked when its handler succeeds. A body that isn't a valid event (bad JSON or no `versionId`) goes straight to the DLQ. A handler error or panic requeues the message once; if it fails again on redelivery it goes to the DLQ. A message redelivered because a worker stopped before acking it also counts as its retry. A version deleted before the worker gets to it is logged and acked.
+
+On `SIGINT`/`SIGTERM` the worker stops taking messages, finishes the ones it holds and exits. If the broker connection drops it exits with an error and Compose restarts it.
+
+To inspect parked messages, open the management UI at `http://127.0.0.1:15672`, go to **Queues and Streams**, select `objects.processing.dlq` and use **Get messages**. To retry them, move them back with the shovel plugin or republish them to `archio.events` with routing key `object.version.created`.
+
 ### Quickstart
 
 With the stack running and `ROOT_USERNAME=root` and `ROOT_PASSWORD=secret`:
@@ -124,10 +156,11 @@ curl -s <readUrl>
 
 ## Building from Source
 
-To compile the application into a standalone executeable binary:
+To compile the API and worker into standalone executable binaries:
 
 ```bash
 go build -o archio-api ./cmd/api
+go build -o archio-worker ./cmd/worker
 ```
 
 Run the binary:
@@ -151,4 +184,10 @@ Provide your `.env` file to the container to pass the required configuration (it
 
 ```bash
 docker run -p 3000:3000 --env-file .env -v archio_objects:/data/objects archio-api
+```
+
+The same image runs the worker:
+
+```bash
+docker run --env-file .env -v archio_objects:/data/objects:ro archio-api ./archio-worker
 ```

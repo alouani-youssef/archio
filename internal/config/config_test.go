@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 type MapEnv map[string]string
@@ -321,5 +322,76 @@ func TestLoadFrom_InvalidMaxUpload(t *testing.T) {
 	env["MAX_UPLOAD_BYTES"] = "0"
 	if _, err := LoadFrom(env, loadOpts()); err == nil {
 		t.Fatal("expected error for MAX_UPLOAD_BYTES=0")
+	}
+}
+
+func workerEnv() MapEnv {
+	return MapEnv{
+		"DB_HOST":         "localhost",
+		"DB_PORT":         "5432",
+		"DB_USERNAME":     "app",
+		"DB_PASSWORD":     "secret",
+		"DB_DATABASE":     "appdb",
+		"BROKER_HOST":     "localhost",
+		"BROKER_PORT":     "5672",
+		"BROKER_USERNAME": "guest",
+		"BROKER_PASSWORD": "guest",
+		"STORAGE_PATH":    "/tmp/archio",
+	}
+}
+
+func TestLoadWorkerFrom_DoesNotRequireAPISettings(t *testing.T) {
+	cfg, err := LoadWorkerFrom(workerEnv(), loadOpts())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Worker.Concurrency != 4 || cfg.Worker.HandlerTimeout != 5*time.Minute {
+		t.Fatalf("unexpected worker defaults: %+v", cfg.Worker)
+	}
+	if cfg.Storage.Path != "/tmp/archio" || cfg.Broker.Host != "localhost" || cfg.DB.Database != "appdb" {
+		t.Fatalf("settings not loaded: %+v", cfg)
+	}
+}
+
+func TestLoadWorkerFrom_Overrides(t *testing.T) {
+	env := workerEnv()
+	env["WORKER_CONCURRENCY"] = "9"
+	env["WORKER_HANDLER_TIMEOUT"] = "30s"
+	cfg, err := LoadWorkerFrom(env, loadOpts())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Worker.Concurrency != 9 || cfg.Worker.HandlerTimeout != 30*time.Second {
+		t.Fatalf("overrides not applied: %+v", cfg.Worker)
+	}
+}
+
+func TestLoadWorkerFrom_Invalid(t *testing.T) {
+	cases := map[string][2]string{
+		"concurrency zero":    {"WORKER_CONCURRENCY", "0"},
+		"concurrency garbage": {"WORKER_CONCURRENCY", "many"},
+		"timeout garbage":     {"WORKER_HANDLER_TIMEOUT", "soon"},
+		"timeout negative":    {"WORKER_HANDLER_TIMEOUT", "-1s"},
+	}
+	for name, kv := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := workerEnv()
+			env[kv[0]] = kv[1]
+			_, err := LoadWorkerFrom(env, loadOpts())
+			if err == nil || !strings.Contains(err.Error(), kv[0]) {
+				t.Fatalf("expected error mentioning %s, got %v", kv[0], err)
+			}
+		})
+	}
+}
+
+func TestLoadWorkerFrom_RequiresDBBrokerStorage(t *testing.T) {
+	for _, key := range []string{"DB_HOST", "BROKER_HOST", "STORAGE_PATH"} {
+		env := workerEnv()
+		delete(env, key)
+		_, err := LoadWorkerFrom(env, loadOpts())
+		if err == nil || !strings.Contains(err.Error(), key) {
+			t.Fatalf("expected error mentioning %s, got %v", key, err)
+		}
 	}
 }

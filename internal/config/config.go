@@ -14,6 +14,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -40,6 +41,7 @@ type Config struct {
 	TLS     TLSConfig
 	Auth    AuthConfig
 	Storage StorageConfig
+	Worker  WorkerConfig
 }
 type RunMode string
 
@@ -90,6 +92,19 @@ type StorageConfig struct {
 
 const defaultMaxUploadBytes int64 = 5368709120
 
+// WorkerConfig tunes the background event consumer.
+type WorkerConfig struct {
+	// Concurrency is the number of messages handled at once (and the prefetch count).
+	Concurrency int
+	// HandlerTimeout bounds a single handler call.
+	HandlerTimeout time.Duration
+}
+
+const (
+	defaultWorkerConcurrency    = 4
+	defaultWorkerHandlerTimeout = 5 * time.Minute
+)
+
 type BrokerConfig struct {
 	Host     string
 	Port     int
@@ -130,22 +145,7 @@ func Validate(cfg Config) error {
 	if strings.TrimSpace(cfg.App.Host) == "" {
 		errs = append(errs, errors.New("APP_HOST is required"))
 	}
-
-	if strings.TrimSpace(cfg.DB.Host) == "" {
-		errs = append(errs, errors.New("DB_HOST is required"))
-	}
-	if cfg.DB.Port <= 0 || cfg.DB.Port > 65535 {
-		errs = append(errs, fmt.Errorf("DB_PORT out of range: %d", cfg.DB.Port))
-	}
-	if strings.TrimSpace(cfg.DB.Username) == "" {
-		errs = append(errs, errors.New("DB_USERNAME is required"))
-	}
-	if strings.TrimSpace(cfg.DB.Database) == "" {
-		errs = append(errs, errors.New("DB_DATABASE is required"))
-	}
-	if strings.TrimSpace(cfg.DB.Password) == "" {
-		errs = append(errs, errors.New("DB_PASSWORD is required"))
-	}
+	errs = append(errs, validateDB(cfg.DB)...)
 
 	if strings.TrimSpace(cfg.Redis.Host) == "" {
 		errs = append(errs, errors.New("REDIS_HOST is required"))
@@ -157,18 +157,7 @@ func Validate(cfg Config) error {
 		errs = append(errs, fmt.Errorf("REDIS_DATABASE must be >= 0, got: %d", cfg.Redis.Database))
 	}
 
-	if strings.TrimSpace(cfg.Broker.Host) == "" {
-		errs = append(errs, errors.New("BROKER_HOST is required"))
-	}
-	if cfg.Broker.Port <= 0 || cfg.Broker.Port > 65535 {
-		errs = append(errs, fmt.Errorf("BROKER_PORT out of range: %d", cfg.Broker.Port))
-	}
-	if strings.TrimSpace(cfg.Broker.Username) == "" {
-		errs = append(errs, errors.New("BROKER_USERNAME is required"))
-	}
-	if strings.TrimSpace(cfg.Broker.Password) == "" {
-		errs = append(errs, errors.New("BROKER_PASSWORD is required"))
-	}
+	errs = append(errs, validateBroker(cfg.Broker)...)
 
 	if strings.TrimSpace(cfg.Auth.RootUsername) == "" {
 		errs = append(errs, errors.New("ROOT_USERNAME is required"))
@@ -184,6 +173,108 @@ func Validate(cfg Config) error {
 	}
 
 	return joinErrors(errs)
+}
+
+// LoadWorker loads the configuration subset the background worker needs.
+func LoadWorker(opts LoadOptions) (Config, error) {
+	return LoadWorkerFrom(OSEnv{}, opts)
+}
+
+// LoadWorkerFrom loads only database, broker, storage and worker settings.
+// API-only settings (APP_PORT, TLS, root credentials, Redis) are not read.
+func LoadWorkerFrom(env EnvProvider, opts LoadOptions) (Config, error) {
+	if err := loadDotEnv(opts); err != nil {
+		return Config{}, err
+	}
+	runMode := RunMode(mustString(env, "RUN_MODE"))
+	if runMode != Development && runMode != Production && runMode != Testing {
+		runMode = Development
+	}
+	cfg := Config{
+		App:     AppConfig{RunMode: runMode, IsDev: runMode == Development},
+		DB:      loadDB(env, opts),
+		Broker:  loadBroker(env, opts),
+		Storage: StorageConfig{Path: mustString(env, "STORAGE_PATH")},
+		Worker:  loadWorker(env),
+	}
+	if err := ValidateWorker(cfg); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// ValidateWorker checks the settings LoadWorkerFrom reads.
+func ValidateWorker(cfg Config) error {
+	errs := validateDB(cfg.DB)
+	errs = append(errs, validateBroker(cfg.Broker)...)
+	if strings.TrimSpace(cfg.Storage.Path) == "" {
+		errs = append(errs, errors.New("STORAGE_PATH is required"))
+	}
+	if cfg.Worker.Concurrency <= 0 {
+		errs = append(errs, fmt.Errorf("WORKER_CONCURRENCY must be > 0, got: %d", cfg.Worker.Concurrency))
+	}
+	if cfg.Worker.HandlerTimeout <= 0 {
+		errs = append(errs, fmt.Errorf("WORKER_HANDLER_TIMEOUT must be a positive duration, got: %s", cfg.Worker.HandlerTimeout))
+	}
+	return joinErrors(errs)
+}
+
+func validateDB(db DBConfig) []error {
+	var errs []error
+	if strings.TrimSpace(db.Host) == "" {
+		errs = append(errs, errors.New("DB_HOST is required"))
+	}
+	if db.Port <= 0 || db.Port > 65535 {
+		errs = append(errs, fmt.Errorf("DB_PORT out of range: %d", db.Port))
+	}
+	if strings.TrimSpace(db.Username) == "" {
+		errs = append(errs, errors.New("DB_USERNAME is required"))
+	}
+	if strings.TrimSpace(db.Database) == "" {
+		errs = append(errs, errors.New("DB_DATABASE is required"))
+	}
+	if strings.TrimSpace(db.Password) == "" {
+		errs = append(errs, errors.New("DB_PASSWORD is required"))
+	}
+	return errs
+}
+
+func validateBroker(b BrokerConfig) []error {
+	var errs []error
+	if strings.TrimSpace(b.Host) == "" {
+		errs = append(errs, errors.New("BROKER_HOST is required"))
+	}
+	if b.Port <= 0 || b.Port > 65535 {
+		errs = append(errs, fmt.Errorf("BROKER_PORT out of range: %d", b.Port))
+	}
+	if strings.TrimSpace(b.Username) == "" {
+		errs = append(errs, errors.New("BROKER_USERNAME is required"))
+	}
+	if strings.TrimSpace(b.Password) == "" {
+		errs = append(errs, errors.New("BROKER_PASSWORD is required"))
+	}
+	return errs
+}
+
+// loadWorker applies defaults for unset values. Invalid values become zero so
+// ValidateWorker rejects them instead of silently falling back.
+func loadWorker(env EnvProvider) WorkerConfig {
+	cfg := WorkerConfig{Concurrency: defaultWorkerConcurrency, HandlerTimeout: defaultWorkerHandlerTimeout}
+	if v := mustString(env, "WORKER_CONCURRENCY"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			n = 0
+		}
+		cfg.Concurrency = n
+	}
+	if v := mustString(env, "WORKER_HANDLER_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			d = 0
+		}
+		cfg.HandlerTimeout = d
+	}
+	return cfg
 }
 
 func loadApp(env EnvProvider, opts LoadOptions) AppConfig {

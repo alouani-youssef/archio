@@ -87,6 +87,37 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["./archio-worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USERNAME: ${DB_USERNAME:-archio_user}
+      DB_PASSWORD: ${DB_PASSWORD:-archio_local_password}
+      DB_DATABASE: ${DB_DATABASE:-archio}
+      BROKER_HOST: rabbitmq
+      BROKER_PORT: "5672"
+      BROKER_USERNAME: ${BROKER_USERNAME:-archio}
+      BROKER_PASSWORD: ${BROKER_PASSWORD:-rabbitmq_local_password}
+      STORAGE_PATH: /data/objects
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      WORKER_HANDLER_TIMEOUT: ${WORKER_HANDLER_TIMEOUT:-5m}
+    volumes:
+      - object_data:/data/objects:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      api:
+        # The API applies the schema and declares the queues at startup.
+        condition: service_started
+
 volumes:
   object_data:
   postgres_data:

@@ -174,3 +174,30 @@ func TestLocal_PutMaxBytesError(t *testing.T) {
 	}
 	assertTmpEmpty(t, root)
 }
+
+func TestOpenLocalReadOnly(t *testing.T) {
+	writer, root := newTestLocal(t)
+	if _, _, err := writer.Put(context.Background(), "a/b", strings.NewReader("hello")); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenLocalReadOnly(root)
+	if err != nil {
+		t.Fatalf("OpenLocalReadOnly: %v", err)
+	}
+	f, err := reader.Open(context.Background(), "a/b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	got, _ := io.ReadAll(f)
+	if string(got) != "hello" {
+		t.Fatalf("got %q", got)
+	}
+
+	if _, err := OpenLocalReadOnly(filepath.Join(root, "missing")); err == nil {
+		t.Fatal("expected error for missing root")
+	}
+	if _, err := OpenLocalReadOnly(filepath.Join(root, "a", "b")); err == nil {
+		t.Fatal("expected error for file root")
+	}
+}

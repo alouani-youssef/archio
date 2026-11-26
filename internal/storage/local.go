@@ -39,6 +39,20 @@ func NewLocal(root string) (*Local, error) {
 	return &Local{root: root, tmp: tmp}, nil
 }
 
+// OpenLocalReadOnly opens an existing root without creating or writing anything,
+// for processes (such as the worker) that mount the object volume read-only.
+// Put and Delete on the result fail if the filesystem rejects writes.
+func OpenLocalReadOnly(root string) (*Local, error) {
+	info, err := os.Stat(root)
+	if err != nil {
+		return nil, fmt.Errorf("storage: open root: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("storage: root %q is not a directory", root)
+	}
+	return &Local{root: root, tmp: filepath.Join(root, ".tmp")}, nil
+}
+
 func (l *Local) path(key string) (string, error) {
 	if key == "" || filepath.IsAbs(key) || strings.HasPrefix(key, "/") {
 		return "", fmt.Errorf("storage: invalid key %q", key)
