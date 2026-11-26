@@ -52,7 +52,8 @@ func TestAMQPPublisher_Publish(t *testing.T) {
 	}
 	defer broker.Close()
 
-	publisher, err := NewPublisher(broker, NewTopology([]time.Duration{time.Second}))
+	topo, _ := testTopology(t, broker)
+	publisher, err := NewPublisher(broker, topo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func TestAMQPPublisher_Publish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ch.QueueBind(queue.Name, ObjectVersionCreated, Exchange, false, nil); err != nil {
+	if err := ch.QueueBind(queue.Name, topo.EntryKey, Exchange, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	deliveries, err := ch.Consume(queue.Name, "", true, true, false, false, nil)
@@ -76,7 +77,7 @@ func TestAMQPPublisher_Publish(t *testing.T) {
 	}
 
 	event := ObjectVersionCreatedEvent{VersionID: uuid.New(), ObjectKey: "k", BucketID: 1, BucketName: "b", GroupID: uuid.New(), Size: 3, ChecksumSHA256: "c", ContentType: "text/plain", CreatedAt: time.Now().UTC().Truncate(time.Second)}
-	if err := publisher.Publish(ctx, ObjectVersionCreated, event); err != nil {
+	if err := publisher.Publish(ctx, topo.EntryKey, event); err != nil {
 		t.Fatal(err)
 	}
 
@@ -133,14 +134,16 @@ func openTestBroker(t *testing.T, ctx context.Context) *Broker {
 func TestAMQPPublisher_PublishAfterClose(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	publisher, err := NewPublisher(openTestBroker(t, ctx), NewTopology([]time.Duration{time.Second}))
+	broker := openTestBroker(t, ctx)
+	topo, _ := testTopology(t, broker)
+	publisher, err := NewPublisher(broker, topo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := publisher.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := publisher.Publish(ctx, ObjectVersionCreated, "x"); err == nil {
+	if err := publisher.Publish(ctx, topo.EntryKey, "x"); err == nil {
 		t.Fatal("expected error publishing after Close")
 	}
 }
@@ -149,7 +152,8 @@ func TestAMQPPublisher_ConcurrentPublish(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	broker := openTestBroker(t, ctx)
-	publisher, err := NewPublisher(broker, NewTopology([]time.Duration{time.Second}))
+	topo, _ := testTopology(t, broker)
+	publisher, err := NewPublisher(broker, topo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +168,7 @@ func TestAMQPPublisher_ConcurrentPublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ch.QueueBind(queue.Name, ObjectVersionCreated, Exchange, false, nil); err != nil {
+	if err := ch.QueueBind(queue.Name, topo.EntryKey, Exchange, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	deliveries, err := ch.Consume(queue.Name, "", true, true, false, false, nil)
@@ -179,7 +183,7 @@ func TestAMQPPublisher_ConcurrentPublish(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			errs <- publisher.Publish(ctx, ObjectVersionCreated, map[string]int{"i": i})
+			errs <- publisher.Publish(ctx, topo.EntryKey, map[string]int{"i": i})
 		}(i)
 	}
 	wg.Wait()
