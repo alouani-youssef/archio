@@ -30,7 +30,7 @@ func (ObjectVersion) Fields() []ent.Field {
 func (ObjectVersion) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("object", Object.Type).Ref("versions").Unique().Required().Immutable(),
-		edge.To("processing", VersionProcessing.Type).Unique(),
+		edge.To("processing", VersionProcessing.Type).Unique().Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("duplicates", VersionProcessing.Type).Annotations(entsql.OnDelete(entsql.SetNull)),
 	}
 }

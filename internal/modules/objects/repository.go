@@ -12,6 +12,7 @@ import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
+	"archio/internal/ent/versionprocessing"
 	"github.com/google/uuid"
 )
 
@@ -81,6 +82,9 @@ func (r *repository) createVersion(ctx context.Context, bucketID int, key string
 	if err != nil {
 		return nil, err
 	}
+	if err = tx.VersionProcessing.Create().SetVersion(v).SetPhase(versionprocessing.PhaseDeduplication).Exec(ctx); err != nil {
+		return nil, err
+	}
 	if err = tx.Object.UpdateOne(o).SetCurrentVersion(v).Exec(ctx); err != nil {
 		return nil, err
 	}
@@ -133,6 +137,9 @@ func (r *repository) delete(ctx context.Context, bucketID int, key string) (stor
 	ofObject := object.ID(o.ID)
 	vs, err := tx.ObjectVersion.Query().Where(objectversion.HasObjectWith(ofObject)).All(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if _, err = tx.VersionProcessing.Delete().Where(versionprocessing.HasVersionWith(objectversion.HasObjectWith(ofObject))).Exec(ctx); err != nil {
 		return nil, err
 	}
 	if _, err = tx.ObjectVersion.Delete().Where(objectversion.HasObjectWith(ofObject)).Exec(ctx); err != nil {

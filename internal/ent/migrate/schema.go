@@ -260,7 +260,7 @@ var (
 				Symbol:     "version_processing_object_versions_processing",
 				Columns:    []*schema.Column{VersionProcessingColumns[11]},
 				RefColumns: []*schema.Column{ObjectVersionsColumns[0]},
-				OnDelete:   schema.NoAction,
+				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "version_processing_object_versions_duplicates",
