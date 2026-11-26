@@ -9,6 +9,7 @@ import (
 
 	"archio/internal/config"
 	"archio/internal/database"
+	"archio/internal/ent"
 	"archio/internal/events"
 	"archio/internal/storage"
 )
@@ -40,15 +41,19 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Worker, 
 		_ = connection.Close()
 		return nil, fmt.Errorf("initialize event broker: %w", err)
 	}
-	handler := NewVersionHandler(connection.Client(), blobs, logger)
-	adapted := events.HandlerFunc(func(ctx context.Context, m events.Message) (events.Result, error) {
-		return events.Result{}, handler.Handle(ctx, m.Event)
+	_ = blobs // read access to version bytes for later phases
+	topology := events.NewTopology(cfg.Worker.RetryDelays)
+	pipeline := NewPipeline(connection.Client(), PipelineOptions{
+		Phases:      defaultPhases(connection.Client()),
+		MaxAttempts: topology.MaxAttempts(),
+		LeaseTTL:    cfg.Worker.HandlerTimeout,
+		Logger:      logger,
 	})
-	consumer, err := events.NewConsumer(broker, adapted, events.ConsumerOptions{
+	consumer, err := events.NewConsumer(broker, pipeline, events.ConsumerOptions{
 		Concurrency:    cfg.Worker.Concurrency,
 		HandlerTimeout: cfg.Worker.HandlerTimeout,
 		Logger:         logger,
-		Topology:       events.NewTopology(cfg.Worker.RetryDelays),
+		Topology:       topology,
 	})
 	if err != nil {
 		_ = broker.Close()
@@ -70,4 +75,10 @@ func (w *Worker) Close() error {
 		return nil
 	}
 	return errors.Join(w.consumer.Close(), w.broker.Close(), w.database.Close())
+}
+
+// defaultPhases maps every phase to its production implementation.
+// Placeholder until the deduplication phase lands.
+func defaultPhases(*ent.Client) map[events.Phase]Phase {
+	return map[events.Phase]Phase{}
 }
