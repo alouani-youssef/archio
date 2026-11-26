@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"archio/internal/ent"
 	"archio/internal/ent/versionprocessing"
 	"archio/internal/events"
 	"github.com/google/uuid"
@@ -138,7 +139,9 @@ func TestPipeline_ReplayRestartsFailedPhase(t *testing.T) {
 	v := f.version(t, f.bucket, "c", 1)
 	f.withRow(t, v, versionprocessing.StatusFailed, 3, nil)
 	phase := &fakePhase{err: errors.New("still broken")}
-	res, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 3, false))
+	m := f.msg(v, 3, false)
+	m.Replayed = true
+	res, err := f.pipeline(phase).Handle(context.Background(), m)
 	if err == nil || res.Attempt != 1 || phase.calls.Load() != 1 {
 		t.Fatalf("res %+v err %v calls %d", res, err, phase.calls.Load())
 	}
@@ -168,8 +171,10 @@ func TestPipeline_ActiveLeaseRedeliveredIsDelayed(t *testing.T) {
 	if res, err := p.Handle(context.Background(), f.msg(v, 1, true)); err != nil || res != (events.Result{Delay: true}) {
 		t.Fatalf("redelivered: res %+v err %v", res, err)
 	}
-	if res, err := p.Handle(context.Background(), f.msg(v, 1, false)); err != nil || res != (events.Result{}) {
-		t.Fatalf("duplicate: res %+v err %v", res, err)
+	// The delayed copy comes back as a fresh delivery: it must not be acked away
+	// while the lease is still active, or a crashed run is never recovered.
+	if res, err := p.Handle(context.Background(), f.msg(v, 1, false)); err != nil || res != (events.Result{Delay: true}) {
+		t.Fatalf("delayed copy: res %+v err %v", res, err)
 	}
 	if phase.calls.Load() != 0 {
 		t.Fatalf("phase ran %d times while leased", phase.calls.Load())
@@ -210,4 +215,79 @@ func TestPipeline_ConcurrentRowCreation(t *testing.T) {
 		}
 	}
 	f.row(t, v) // exactly one row, or Only fails
+}
+
+func TestPipeline_FailedRowWithoutReplayIsDone(t *testing.T) {
+	f := newFixture(t)
+	v := f.version(t, f.bucket, "c", 1)
+	f.withRow(t, v, versionprocessing.StatusFailed, 3, nil)
+	phase := &fakePhase{}
+	res, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 3, false))
+	if err != nil || res != (events.Result{}) || phase.calls.Load() != 0 {
+		t.Fatalf("res %+v err %v calls %d", res, err, phase.calls.Load())
+	}
+}
+
+func TestPipeline_StaleSameAttemptRetryIsDropped(t *testing.T) {
+	f := newFixture(t)
+	v := f.version(t, f.bucket, "c", 1)
+	f.withRow(t, v, versionprocessing.StatusRetrying, 2, nil)
+	phase := &fakePhase{}
+	p := f.pipeline(phase)
+	// A second copy of attempt 2 (fresh delivery) after attempt 2 already failed: drop it.
+	if res, err := p.Handle(context.Background(), f.msg(v, 2, false)); err != nil || res != (events.Result{}) || phase.calls.Load() != 0 {
+		t.Fatalf("fresh copy: res %+v err %v calls %d", res, err, phase.calls.Load())
+	}
+	// A redelivery of attempt 2 may be the only copy (its retry publish failed): run it.
+	if _, err := p.Handle(context.Background(), f.msg(v, 2, true)); err != nil || phase.calls.Load() != 1 {
+		t.Fatalf("redelivery: err %v calls %d", err, phase.calls.Load())
+	}
+}
+
+// blockingPhase waits until its context is done, then fails with the context error.
+type blockingPhase struct{}
+
+func (blockingPhase) Run(ctx context.Context, _ *ent.ObjectVersion, _ events.ObjectVersionCreatedEvent) (PhaseOutcome, error) {
+	<-ctx.Done()
+	return PhaseOutcome{}, ctx.Err()
+}
+
+func TestPipeline_TimeoutIsRecorded(t *testing.T) {
+	f := newFixture(t)
+	v := f.version(t, f.bucket, "c", 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	res, err := f.pipeline(blockingPhase{}).Handle(ctx, f.msg(v, 1, false))
+	if err == nil || res.Attempt != 1 {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	row := f.row(t, v)
+	if row.Status != versionprocessing.StatusRetrying || row.LastError == nil || row.LeaseUntil != nil {
+		t.Fatalf("row = %+v, want retrying with last_error", row)
+	}
+}
+
+// takeoverPhase simulates another delivery claiming the row while it runs.
+type takeoverPhase struct {
+	client *ent.Client
+	rowOf  func() *ent.VersionProcessing
+}
+
+func (p takeoverPhase) Run(ctx context.Context, _ *ent.ObjectVersion, _ events.ObjectVersionCreatedEvent) (PhaseOutcome, error) {
+	row := p.rowOf()
+	p.client.VersionProcessing.UpdateOneID(row.ID).SetAttempts(row.Attempts + 1).SetLeaseUntil(testNow.Add(time.Hour)).ExecX(ctx)
+	return PhaseOutcome{}, nil
+}
+
+func TestPipeline_RecordSkippedWhenRowTakenOver(t *testing.T) {
+	f := newFixture(t)
+	v := f.version(t, f.bucket, "c", 1)
+	phase := takeoverPhase{client: f.client, rowOf: func() *ent.VersionProcessing { return f.row(t, v) }}
+	res, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 1, false))
+	if err != nil || res != (events.Result{}) {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	if row := f.row(t, v); row.Status != versionprocessing.StatusRunning || row.Attempts != 2 {
+		t.Fatalf("row = %+v, want the other delivery's running claim untouched", row)
+	}
 }

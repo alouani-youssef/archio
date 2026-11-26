@@ -431,3 +431,33 @@ func TestConsumer_FailingHandlerGoesThroughRetriesToDLQ(t *testing.T) {
 		t.Fatalf("attempts = %v, want [1 2 3]", attempts)
 	}
 }
+
+func TestMessageReplayedFromXDeath(t *testing.T) {
+	q := unitTopology.Queue(PhaseDeduplication)
+	cases := []struct {
+		name    string
+		headers amqp.Table
+		want    bool
+	}{
+		{"no x-death", nil, false},
+		{"expired from retry queue", amqp.Table{"x-death": []interface{}{amqp.Table{"reason": "expired", "queue": unitTopology.RetryQueue(PhaseDeduplication, 1)}}}, false},
+		{"rejected from phase queue", amqp.Table{"x-death": []interface{}{amqp.Table{"reason": "rejected", "queue": q}}}, true},
+		{"rejected from another queue", amqp.Table{"x-death": []interface{}{amqp.Table{"reason": "rejected", "queue": "other"}}}, false},
+	}
+	for _, c := range cases {
+		if got := replayed(c.headers, q); got != c.want {
+			t.Errorf("%s: replayed = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestConsumerProcess_SetsReplayed(t *testing.T) {
+	var got Message
+	c := testConsumer(HandlerFunc(func(_ context.Context, m Message) (Result, error) { got = m; return Result{}, nil }), &fakePublisher{})
+	d := delivery(t, &fakeAcknowledger{}, int32(3))
+	d.Headers["x-death"] = []interface{}{amqp.Table{"reason": "rejected", "queue": unitTopology.Queue(PhaseDeduplication)}}
+	c.process(context.Background(), PhaseDeduplication, d)
+	if !got.Replayed {
+		t.Fatal("message dead-lettered from the phase queue should be marked replayed")
+	}
+}

@@ -23,7 +23,10 @@ type Message struct {
 	// Attempt is the 1-based attempt from HeaderAttempt; 1 when missing or invalid.
 	Attempt     int
 	Redelivered bool
-	Event       ObjectVersionCreatedEvent
+	// Replayed is true when the message was dead-lettered from this phase's
+	// queue and moved back by an operator (x-death reason "rejected").
+	Replayed bool
+	Event    ObjectVersionCreatedEvent
 }
 
 // Result tells the consumer how to settle a handled message.
@@ -246,7 +249,13 @@ func (c *Consumer) process(ctx context.Context, p Phase, d amqp.Delivery) {
 		c.settle(log, d.Nack(false, false))
 		return
 	}
-	m := Message{Phase: p, Attempt: attemptOf(d.Headers), Redelivered: d.Redelivered, Event: event}
+	m := Message{
+		Phase:       p,
+		Attempt:     attemptOf(d.Headers),
+		Redelivered: d.Redelivered,
+		Replayed:    replayed(d.Headers, c.opts.Topology.Queue(p)),
+		Event:       event,
+	}
 	log = log.With("versionId", event.VersionID, "attempt", m.Attempt)
 
 	// Handlers finish even when shutdown starts; only the timeout bounds them.
@@ -327,6 +336,21 @@ func attemptOf(headers amqp.Table) int {
 		return 1
 	}
 	return int(n)
+}
+
+// replayed reports whether headers carry an x-death entry for a rejection
+// from queue: the message went to the DLQ from that work queue and was moved
+// back. Retry copies never carry it, because the consumer republishes them
+// with fresh headers.
+func replayed(headers amqp.Table, queue string) bool {
+	deaths, _ := headers["x-death"].([]interface{})
+	for _, d := range deaths {
+		t, ok := d.(amqp.Table)
+		if ok && t["reason"] == "rejected" && t["queue"] == queue {
+			return true
+		}
+	}
+	return false
 }
 
 // decodeEvent parses body, rejecting JSON that doesn't identify a version.

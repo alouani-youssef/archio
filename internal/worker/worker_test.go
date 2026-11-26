@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -90,4 +91,68 @@ func deleteTopology(t *testing.T, b *events.Broker, topo events.Topology) {
 	}
 	_ = ch.ExchangeDelete(topo.RetryExchange(), false, false)
 	_ = ch.ExchangeDelete(topo.DeadLetterExchange(), false, false)
+}
+
+type alwaysFails struct{}
+
+func (alwaysFails) Run(context.Context, *ent.ObjectVersion, events.ObjectVersionCreatedEvent) (PhaseOutcome, error) {
+	return PhaseOutcome{}, errors.New("always fails")
+}
+
+func TestWorker_FailingPhaseEndsFailedWithOneDLQMessage(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	broker, err := events.Open(ctx, config.BrokerConfig{Host: "127.0.0.1", Port: 5672, Username: "archio", Password: "rabbitmq_local_password"})
+	if err != nil {
+		t.Skipf("rabbitmq unavailable: %v", err)
+	}
+	t.Cleanup(func() { _ = broker.Close() })
+
+	prefix := "test." + uuid.NewString()[:8] + "."
+	topo := events.NewTopology([]time.Duration{100 * time.Millisecond, 100 * time.Millisecond})
+	topo.Prefix, topo.EntryKey = prefix, prefix+events.ObjectVersionCreated
+	t.Cleanup(func() { deleteTopology(t, broker, topo) })
+
+	pipeline := NewPipeline(f.client, PipelineOptions{Phases: map[events.Phase]Phase{events.PhaseDeduplication: alwaysFails{}}, MaxAttempts: topo.MaxAttempts(), LeaseTTL: time.Minute, Logger: quietLogger()})
+	consumer, err := events.NewConsumer(broker, pipeline, events.ConsumerOptions{Concurrency: 2, HandlerTimeout: 5 * time.Second, Logger: quietLogger(), Topology: topo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- consumer.Run(runCtx) }()
+	t.Cleanup(func() { stop(); <-done; _ = consumer.Close() })
+
+	publisher, err := events.NewPublisher(broker, topo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publisher.Close()
+	v := f.version(t, f.bucket, "c", 1)
+	f.withRow(t, v, versionprocessing.StatusPending, 0, nil)
+	if err := publisher.Publish(ctx, topo.EntryKey, f.event(v)); err != nil {
+		t.Fatal(err)
+	}
+	for f.row(t, v).Status != versionprocessing.StatusFailed {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("row = %+v, want failed", f.row(t, v))
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	row := f.row(t, v)
+	if row.Attempts != topo.MaxAttempts() || row.LastError == nil || row.FinishedAt == nil {
+		t.Fatalf("row = %+v", row)
+	}
+	ch, err := broker.Connection().Channel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ch.Close()
+	time.Sleep(300 * time.Millisecond)
+	q, err := ch.QueueDeclarePassive(topo.DeadLetterQueue(events.PhaseDeduplication), true, false, false, false, nil)
+	if err != nil || q.Messages != 1 {
+		t.Fatalf("dlq messages = %d, err %v; want 1", q.Messages, err)
+	}
 }

@@ -17,8 +17,12 @@ import (
 	"github.com/google/uuid"
 )
 
-// maxLastErrorBytes bounds the stored last_error.
-const maxLastErrorBytes = 4096
+const (
+	// maxLastErrorBytes bounds the stored last_error.
+	maxLastErrorBytes = 4096
+	// recordTimeout bounds writing a phase result after the handler context ended.
+	recordTimeout = 10 * time.Second
+)
 
 // Phase runs one processing step for a version. It must be idempotent: a
 // crash after it ran but before its result was recorded runs it again.
@@ -71,6 +75,7 @@ type claim struct {
 	attempt int
 	result  events.Result
 	rowID   int
+	lease   time.Time // the lease written by this claim; record only writes while it still holds
 }
 
 // Handle implements events.Handler.
@@ -102,9 +107,16 @@ func (p *Pipeline) Handle(ctx context.Context, m events.Message) (events.Result,
 	if runErr == nil {
 		runErr = validateOutcome(outcome)
 	}
-	res, err := p.record(ctx, c, m.Phase, outcome, runErr)
+	// Record even when the handler deadline has passed, so timeouts are stored.
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
+	res, owned, err := p.record(recordCtx, c, m.Phase, outcome, runErr)
 	if err != nil {
 		return events.Result{Attempt: c.attempt}, fmt.Errorf("record phase result: %w", err)
+	}
+	if !owned {
+		log.Warn("row was taken over by another delivery, discarding this result", "error", runErr)
+		return events.Result{}, nil
 	}
 	if runErr != nil {
 		return events.Result{Attempt: c.attempt}, runErr
@@ -153,24 +165,33 @@ func (p *Pipeline) claim(ctx context.Context, versionID uuid.UUID, m events.Mess
 			c.result = events.Result{Next: events.Phase(row.Phase)}
 		}
 	case row.Status == versionprocessing.StatusFailed:
-		// A dead-lettered message was replayed: restart the phase.
-		c.run, c.attempt = true, 1
+		// Only an operator replay from the DLQ restarts a failed phase; any
+		// other copy is a leftover duplicate.
+		if m.Replayed {
+			c.run, c.attempt = true, 1
+		}
 	case row.Status == versionprocessing.StatusRunning && row.LeaseUntil != nil && row.LeaseUntil.After(now):
-		// Another delivery owns the phase. A redelivery may be the only copy
-		// left (its consumer died), so bring it back after the lease.
-		c.result = events.Result{Delay: m.Redelivered}
+		// Another delivery owns the phase. This copy may be the only one left
+		// (its owner crashed), so keep bringing it back until the lease ends.
+		c.result = events.Result{Delay: true}
 	case m.Attempt < row.Attempts:
 		// Stale duplicate of an attempt that already moved on.
+	case row.Status == versionprocessing.StatusRetrying && m.Attempt == row.Attempts && !m.Redelivered:
+		// A second copy of an attempt that already failed and scheduled its
+		// retry (e.g. its ack was lost). A redelivery is kept: its retry
+		// publish may have failed, making it the only copy.
 	default:
 		c.run, c.attempt = true, max(m.Attempt, row.Attempts, 1)
 	}
 	if !c.run {
 		return c, tx.Commit()
 	}
+	// Postgres stores microseconds; truncate so record's ownership check matches.
+	c.lease = now.Add(p.opts.LeaseTTL).Truncate(time.Microsecond)
 	upd := tx.VersionProcessing.UpdateOneID(row.ID).
 		SetStatus(versionprocessing.StatusRunning).
 		SetAttempts(c.attempt).
-		SetLeaseUntil(now.Add(p.opts.LeaseTTL)).
+		SetLeaseUntil(c.lease).
 		ClearFinishedAt()
 	if row.StartedAt == nil {
 		upd.SetStartedAt(now)
@@ -188,11 +209,19 @@ func lockRow(ctx context.Context, tx *ent.Tx, versionID uuid.UUID) (*ent.Version
 		Only(ctx)
 }
 
-// record stores the phase result and returns how to settle the message.
-func (p *Pipeline) record(ctx context.Context, c claim, phase events.Phase, outcome PhaseOutcome, runErr error) (events.Result, error) {
+// record stores the phase result and returns how to settle the message. It
+// writes only while this claim still owns the row (same status, attempt and
+// lease); owned is false when another delivery has taken it over.
+func (p *Pipeline) record(ctx context.Context, c claim, phase events.Phase, outcome PhaseOutcome, runErr error) (res events.Result, owned bool, err error) {
 	now := p.opts.Now()
-	upd := p.client.VersionProcessing.UpdateOneID(c.rowID).ClearLeaseUntil()
-	var res events.Result
+	upd := p.client.VersionProcessing.Update().
+		Where(
+			versionprocessing.ID(c.rowID),
+			versionprocessing.StatusEQ(versionprocessing.StatusRunning),
+			versionprocessing.Attempts(c.attempt),
+			versionprocessing.LeaseUntil(c.lease),
+		).
+		ClearLeaseUntil()
 	switch {
 	case runErr != nil:
 		upd.SetLastError(truncateError(runErr.Error()))
@@ -214,7 +243,11 @@ func (p *Pipeline) record(ctx context.Context, c claim, phase events.Phase, outc
 			upd.SetStatus(versionprocessing.StatusCompleted).ClearLastError().SetFinishedAt(now)
 		}
 	}
-	return res, upd.Exec(ctx)
+	n, err := upd.Save(ctx)
+	if err != nil {
+		return events.Result{}, false, err
+	}
+	return res, n == 1, nil
 }
 
 // validateOutcome enforces: duplicate_of only with skip reason duplicate.
