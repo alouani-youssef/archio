@@ -395,3 +395,56 @@ func TestLoadWorkerFrom_RequiresDBBrokerStorage(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadWorker_RetryDelaysDefault(t *testing.T) {
+	cfg, err := LoadWorkerFrom(workerEnv(), loadOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.Minute}
+	if fmt.Sprint(cfg.Worker.RetryDelays) != fmt.Sprint(want) {
+		t.Fatalf("RetryDelays = %v, want %v", cfg.Worker.RetryDelays, want)
+	}
+}
+
+func TestLoadWorker_RetryDelaysParsed(t *testing.T) {
+	env := workerEnv()
+	env["WORKER_RETRY_DELAYS"] = "1s, 10s"
+	cfg, err := LoadWorkerFrom(env, loadOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Duration{time.Second, 10 * time.Second}
+	if fmt.Sprint(cfg.Worker.RetryDelays) != fmt.Sprint(want) {
+		t.Fatalf("RetryDelays = %v, want %v", cfg.Worker.RetryDelays, want)
+	}
+}
+
+func TestLoadWorker_RetryDelaysInvalid(t *testing.T) {
+	for _, v := range []string{"abc", "1s,,2s", "0s", "-1s", ","} {
+		t.Run(v, func(t *testing.T) {
+			env := workerEnv()
+			env["WORKER_RETRY_DELAYS"] = v
+			_, err := LoadWorkerFrom(env, loadOpts())
+			if err == nil || !strings.Contains(err.Error(), "WORKER_RETRY_DELAYS") {
+				t.Fatalf("got %v, want WORKER_RETRY_DELAYS error", err)
+			}
+		})
+	}
+}
+
+func TestLoad_APIReadsRetryDelays(t *testing.T) {
+	env := baseValidEnv()
+	env["WORKER_RETRY_DELAYS"] = "3s"
+	cfg, err := LoadFrom(env, LoadOptions{AllowEmptyOptional: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(cfg.Worker.RetryDelays) != fmt.Sprint([]time.Duration{3 * time.Second}) {
+		t.Fatalf("RetryDelays = %v", cfg.Worker.RetryDelays)
+	}
+	env["WORKER_RETRY_DELAYS"] = "nope"
+	if _, err := LoadFrom(env, LoadOptions{AllowEmptyOptional: true}); err == nil || !strings.Contains(err.Error(), "WORKER_RETRY_DELAYS") {
+		t.Fatalf("API should reject invalid delays, got %v", err)
+	}
+}

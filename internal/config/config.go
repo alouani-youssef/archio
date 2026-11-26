@@ -98,12 +98,18 @@ type WorkerConfig struct {
 	Concurrency int
 	// HandlerTimeout bounds a single handler call.
 	HandlerTimeout time.Duration
+	// RetryDelays are the waits before each retry of a failed phase; the
+	// number of attempts is len(RetryDelays)+1. The API reads them too,
+	// because both processes declare the retry queues.
+	RetryDelays []time.Duration
 }
 
 const (
 	defaultWorkerConcurrency    = 4
 	defaultWorkerHandlerTimeout = 5 * time.Minute
 )
+
+var defaultWorkerRetryDelays = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.Minute}
 
 type BrokerConfig struct {
 	Host     string
@@ -127,6 +133,7 @@ func LoadFrom(env EnvProvider, opts LoadOptions) (Config, error) {
 		Broker: loadBroker(env, opts),
 		TLS:    loadTLS(env, opts),
 		Auth:   loadAuth(env),
+		Worker: loadWorker(env),
 	}
 	cfg.Storage = loadStorage(env, cfg.App, cfg.TLS)
 
@@ -171,6 +178,7 @@ func Validate(cfg Config) error {
 	if cfg.Storage.MaxUploadBytes <= 0 {
 		errs = append(errs, fmt.Errorf("MAX_UPLOAD_BYTES must be > 0, got: %d", cfg.Storage.MaxUploadBytes))
 	}
+	errs = append(errs, validateRetryDelays(cfg.Worker.RetryDelays)...)
 
 	return joinErrors(errs)
 }
@@ -216,7 +224,35 @@ func ValidateWorker(cfg Config) error {
 	if cfg.Worker.HandlerTimeout <= 0 {
 		errs = append(errs, fmt.Errorf("WORKER_HANDLER_TIMEOUT must be a positive duration, got: %s", cfg.Worker.HandlerTimeout))
 	}
+	errs = append(errs, validateRetryDelays(cfg.Worker.RetryDelays)...)
 	return joinErrors(errs)
+}
+
+// validateRetryDelays requires at least one delay, all positive.
+func validateRetryDelays(delays []time.Duration) []error {
+	if len(delays) == 0 {
+		return []error{errors.New("WORKER_RETRY_DELAYS must be a comma-separated list of positive durations")}
+	}
+	for _, d := range delays {
+		if d <= 0 {
+			return []error{fmt.Errorf("WORKER_RETRY_DELAYS must contain only positive durations, got: %s", d)}
+		}
+	}
+	return nil
+}
+
+// parseRetryDelays parses a comma-separated duration list; any invalid or
+// empty entry makes the whole list nil so validation rejects it.
+func parseRetryDelays(v string) []time.Duration {
+	var delays []time.Duration
+	for _, part := range strings.Split(v, ",") {
+		d, err := time.ParseDuration(strings.TrimSpace(part))
+		if err != nil {
+			return nil
+		}
+		delays = append(delays, d)
+	}
+	return delays
 }
 
 func validateDB(db DBConfig) []error {
@@ -273,6 +309,10 @@ func loadWorker(env EnvProvider) WorkerConfig {
 			d = 0
 		}
 		cfg.HandlerTimeout = d
+	}
+	cfg.RetryDelays = append([]time.Duration(nil), defaultWorkerRetryDelays...)
+	if v := mustString(env, "WORKER_RETRY_DELAYS"); v != "" {
+		cfg.RetryDelays = parseRetryDelays(v)
 	}
 	return cfg
 }
