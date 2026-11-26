@@ -41,7 +41,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Worker, 
 		_ = connection.Close()
 		return nil, fmt.Errorf("initialize event broker: %w", err)
 	}
-	_ = blobs // read access to version bytes for later phases
+	_ = blobs // read access to version bytes, for later phases
 	topology := events.NewTopology(cfg.Worker.RetryDelays)
 	pipeline := NewPipeline(connection.Client(), PipelineOptions{
 		Phases:      defaultPhases(connection.Client()),
@@ -77,8 +77,9 @@ func (w *Worker) Close() error {
 	return errors.Join(w.consumer.Close(), w.broker.Close(), w.database.Close())
 }
 
-// defaultPhases maps every phase to its production implementation.
-// Placeholder until the deduplication phase lands.
-func defaultPhases(*ent.Client) map[events.Phase]Phase {
-	return map[events.Phase]Phase{}
+// defaultPhases maps every phase in events.Phases to its implementation.
+func defaultPhases(client *ent.Client) map[events.Phase]Phase {
+	return map[events.Phase]Phase{
+		events.PhaseDeduplication: NewDeduplication(client),
+	}
 }

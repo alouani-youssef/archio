@@ -77,6 +77,7 @@ services:
       PUBLIC_BASE_URL: http://127.0.0.1:${APP_PORT:-3000}
       ROOT_USERNAME: ${ROOT_USERNAME:-}
       ROOT_PASSWORD: ${ROOT_PASSWORD:-}
+      WORKER_RETRY_DELAYS: ${WORKER_RETRY_DELAYS:-5s,30s,2m}
     volumes:
       - object_data:/data/objects
     depends_on:
@@ -107,6 +108,7 @@ services:
       STORAGE_PATH: /data/objects
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
       WORKER_HANDLER_TIMEOUT: ${WORKER_HANDLER_TIMEOUT:-5m}
+      WORKER_RETRY_DELAYS: ${WORKER_RETRY_DELAYS:-5s,30s,2m}
     volumes:
       - object_data:/data/objects:ro
     depends_on:

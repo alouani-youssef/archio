@@ -33,7 +33,7 @@ func run(logger *slog.Logger) (runErr error) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	logger.Info("worker started", "concurrency", cfg.Worker.Concurrency, "handlerTimeout", cfg.Worker.HandlerTimeout)
+	logger.Info("worker started", "concurrency", cfg.Worker.Concurrency, "handlerTimeout", cfg.Worker.HandlerTimeout, "retryDelays", cfg.Worker.RetryDelays)
 	if err := w.Run(ctx); err != nil {
 		return err
 	}

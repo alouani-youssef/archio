@@ -84,7 +84,8 @@ The worker reads only the database, broker and `STORAGE_PATH` settings plus:
 | Variable | Required | Description |
 |---|---|---|
 | `WORKER_CONCURRENCY` | no | Messages handled at once (also the RabbitMQ prefetch). Defaults to `4`. |
-| `WORKER_HANDLER_TIMEOUT` | no | Time limit for handling one message, as a Go duration. Defaults to `5m`. |
+| `WORKER_HANDLER_TIMEOUT` | no | Time limit for handling one message, as a Go duration. Defaults to `5m`. Also the lease a running phase holds on its version. |
+| `WORKER_RETRY_DELAYS` | no | Comma-separated Go durations to wait before each retry of a failed phase. Defaults to `5s,30s,2m` (4 attempts in total). The API reads it too and both must use the same value, because both declare the retry queues. |
 
 It does not need `APP_PORT`, TLS, Redis or the root credentials, and it never migrates the schema (the API does).
 
@@ -118,20 +119,48 @@ After each upload, Archio publishes `object.version.created` on the durable topi
 
 ## Background Worker
 
-`cmd/worker` (`archio-worker`) consumes upload events and is where metadata extraction, processing and chunking will run. For now it loads each new version and logs it. Both the API and the worker declare this RabbitMQ topology at startup, so events published while the worker is down wait in the queue:
+`cmd/worker` (`archio-worker`) runs every new object version through a pipeline of **phases**. Today there is one phase, `deduplication`; extraction, chunking and embeddings will be added as further phases.
+
+### State: the `version_processing` table
+
+Every version has one `version_processing` row, created by the API in the same transaction as the version. It is the source of truth for where the version is:
+
+| Column | Meaning |
+|---|---|
+| `phase` | Current phase (`deduplication`). |
+| `status` | `pending` (queued), `running`, `retrying` (failed, waiting in a retry queue), `completed` (all phases done), `failed` (out of attempts, parked in the DLQ) or `skipped`. |
+| `skip_reason` | Set only when `skipped`: `duplicate` (with `duplicate_of` pointing at the original version) or `unsupported_content_type` (reserved for later phases). |
+| `attempts`, `last_error` | Attempts of the current phase and the last failure message. |
+| `lease_until` | While `running`, how long the worker that claimed the phase owns it. |
+| `started_at`, `finished_at` | Pipeline start and end. |
+
+Deduplication marks a version `skipped / duplicate` when another version **in the same bucket** with the same SHA-256 and size has already `completed`. The stored bytes are not touched. If the original is deleted, `duplicate_of` becomes empty and the duplicate stays skipped.
+
+### Delivery: per-phase RabbitMQ queues
+
+RabbitMQ guarantees every version gets processed and handles retries and parking. Both the API and the worker declare this topology at startup, so events published while the worker is down wait in the queues. For each phase `<p>`:
 
 | Name | Kind | Notes |
 |---|---|---|
-| `archio.events` | topic exchange | Upload events are published here. |
-| `objects.processing` | durable queue | Bound on `object.version.created`; dead-letters to `archio.events.dlx`. |
-| `archio.events.dlx` | durable fanout exchange | Dead-letter target. |
-| `objects.processing.dlq` | durable queue | Messages that could not be processed. |
+| `archio.events` | topic exchange | Upload events and phase hand-offs are published here. |
+| `objects.processing.<p>` | durable queue | Work queue, bound on `object.processing.<p>`. The first phase is also bound on `object.version.created`. |
+| `archio.processing.retry` | direct exchange | Receives messages waiting for a retry. |
+| `objects.processing.<p>.retry.<n>` | durable queue | Holds a failed message for the `n`-th retry delay, then expires it back into `objects.processing.<p>`. |
+| `archio.processing.dlx` | direct exchange | Dead-letter target of the work queues. |
+| `objects.processing.<p>.dlq` | durable queue | Messages of `<p>` that used all their attempts (or had an invalid body). |
 
-Delivery rules: a message is acked when its handler succeeds. A body that isn't a valid event (bad JSON or no `versionId`) goes straight to the DLQ. A handler error or panic requeues the message once; if it fails again on redelivery it goes to the DLQ. A message redelivered because a worker stopped before acking it also counts as its retry. A version deleted before the worker gets to it is logged and acked.
+Delivery rules:
+
+- The worker first loads the row. A row that is already `completed` or `skipped`, or a duplicate of a message another worker is handling, is acked without running anything, so redeliveries are harmless.
+- On success the worker records the result, publishes to the next phase (with publisher confirms), then acks. If that publish fails the message is requeued; the redelivery sees the recorded result and only re-publishes.
+- On failure the message goes to the retry queue for its attempt, with `x-archio-attempt` incremented. After the last attempt it goes to the phase's DLQ and the row becomes `failed`.
+- A version deleted before the worker gets to it is logged and acked.
 
 On `SIGINT`/`SIGTERM` the worker stops taking messages, finishes the ones it holds and exits. If the broker connection drops it exits with an error and Compose restarts it.
 
-To inspect parked messages, open the management UI at `http://127.0.0.1:15672`, go to **Queues and Streams**, select `objects.processing.dlq` and use **Get messages**. To retry them, move them back with the shovel plugin or republish them to `archio.events` with routing key `object.version.created`.
+To inspect parked messages, open the management UI at `http://127.0.0.1:15672`, go to **Queues and Streams**, select `objects.processing.<p>.dlq` and use **Get messages**. To replay them, use **Move messages** to send them to `objects.processing.<p>`: the worker sees the `failed` row and restarts that phase from attempt 1.
+
+Upgrading from the single `objects.processing` queue: the old `objects.processing`, `objects.processing.dlq` and `archio.events.dlx` are no longer used. Delete them in the management UI, or reset local data with `docker compose down -v`.
 
 ### Quickstart
 
