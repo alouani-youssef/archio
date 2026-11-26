@@ -11,6 +11,7 @@ import (
 	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
+	"archio/internal/ent/versionprocessing"
 	"context"
 	"errors"
 	"fmt"
@@ -80,14 +81,15 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			apikey.Table:           apikey.ValidColumn,
-			bucket.Table:           bucket.ValidColumn,
-			chunk.Table:            chunk.ValidColumn,
-			exactsearchvalue.Table: exactsearchvalue.ValidColumn,
-			group.Table:            group.ValidColumn,
-			metadata.Table:         metadata.ValidColumn,
-			object.Table:           object.ValidColumn,
-			objectversion.Table:    objectversion.ValidColumn,
+			apikey.Table:            apikey.ValidColumn,
+			bucket.Table:            bucket.ValidColumn,
+			chunk.Table:             chunk.ValidColumn,
+			exactsearchvalue.Table:  exactsearchvalue.ValidColumn,
+			group.Table:             group.ValidColumn,
+			metadata.Table:          metadata.ValidColumn,
+			object.Table:            object.ValidColumn,
+			objectversion.Table:     objectversion.ValidColumn,
+			versionprocessing.Table: versionprocessing.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

@@ -379,6 +379,52 @@ func HasObjectWith(preds ...predicate.Object) predicate.ObjectVersion {
 	})
 }
 
+// HasProcessing applies the HasEdge predicate on the "processing" edge.
+func HasProcessing() predicate.ObjectVersion {
+	return predicate.ObjectVersion(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, ProcessingTable, ProcessingColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasProcessingWith applies the HasEdge predicate on the "processing" edge with a given conditions (other predicates).
+func HasProcessingWith(preds ...predicate.VersionProcessing) predicate.ObjectVersion {
+	return predicate.ObjectVersion(func(s *sql.Selector) {
+		step := newProcessingStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasDuplicates applies the HasEdge predicate on the "duplicates" edge.
+func HasDuplicates() predicate.ObjectVersion {
+	return predicate.ObjectVersion(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, DuplicatesTable, DuplicatesColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasDuplicatesWith applies the HasEdge predicate on the "duplicates" edge with a given conditions (other predicates).
+func HasDuplicatesWith(preds ...predicate.VersionProcessing) predicate.ObjectVersion {
+	return predicate.ObjectVersion(func(s *sql.Selector) {
+		step := newDuplicatesStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.ObjectVersion) predicate.ObjectVersion {
 	return predicate.ObjectVersion(sql.AndPredicates(predicates...))

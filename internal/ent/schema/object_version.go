@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
@@ -29,11 +30,14 @@ func (ObjectVersion) Fields() []ent.Field {
 func (ObjectVersion) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("object", Object.Type).Ref("versions").Unique().Required().Immutable(),
+		edge.To("processing", VersionProcessing.Type).Unique(),
+		edge.To("duplicates", VersionProcessing.Type).Annotations(entsql.OnDelete(entsql.SetNull)),
 	}
 }
 
 func (ObjectVersion) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("created_at").Edges("object"),
+		index.Fields("checksum_sha256", "size"),
 	}
 }

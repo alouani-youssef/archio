@@ -12,6 +12,7 @@ import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/schema"
+	"archio/internal/ent/versionprocessing"
 	"time"
 
 	"github.com/google/uuid"
@@ -167,4 +168,22 @@ func init() {
 	objectversionDescID := objectversionFields[0].Descriptor()
 	// objectversion.DefaultID holds the default value on creation for the id field.
 	objectversion.DefaultID = objectversionDescID.Default.(func() uuid.UUID)
+	versionprocessingFields := schema.VersionProcessing{}.Fields()
+	_ = versionprocessingFields
+	// versionprocessingDescAttempts is the schema descriptor for attempts field.
+	versionprocessingDescAttempts := versionprocessingFields[3].Descriptor()
+	// versionprocessing.DefaultAttempts holds the default value on creation for the attempts field.
+	versionprocessing.DefaultAttempts = versionprocessingDescAttempts.Default.(int)
+	// versionprocessing.AttemptsValidator is a validator for the "attempts" field. It is called by the builders before save.
+	versionprocessing.AttemptsValidator = versionprocessingDescAttempts.Validators[0].(func(int) error)
+	// versionprocessingDescCreatedAt is the schema descriptor for created_at field.
+	versionprocessingDescCreatedAt := versionprocessingFields[8].Descriptor()
+	// versionprocessing.DefaultCreatedAt holds the default value on creation for the created_at field.
+	versionprocessing.DefaultCreatedAt = versionprocessingDescCreatedAt.Default.(func() time.Time)
+	// versionprocessingDescUpdatedAt is the schema descriptor for updated_at field.
+	versionprocessingDescUpdatedAt := versionprocessingFields[9].Descriptor()
+	// versionprocessing.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	versionprocessing.DefaultUpdatedAt = versionprocessingDescUpdatedAt.Default.(func() time.Time)
+	// versionprocessing.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	versionprocessing.UpdateDefaultUpdatedAt = versionprocessingDescUpdatedAt.UpdateDefault.(func() time.Time)
 }

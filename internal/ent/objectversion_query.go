@@ -6,11 +6,14 @@ import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
+	"archio/internal/ent/versionprocessing"
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"math"
 
 	"entgo.io/ent"
+	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -20,12 +23,15 @@ import (
 // ObjectVersionQuery is the builder for querying ObjectVersion entities.
 type ObjectVersionQuery struct {
 	config
-	ctx        *QueryContext
-	order      []objectversion.OrderOption
-	inters     []Interceptor
-	predicates []predicate.ObjectVersion
-	withObject *ObjectQuery
-	withFKs    bool
+	ctx            *QueryContext
+	order          []objectversion.OrderOption
+	inters         []Interceptor
+	predicates     []predicate.ObjectVersion
+	withObject     *ObjectQuery
+	withProcessing *VersionProcessingQuery
+	withDuplicates *VersionProcessingQuery
+	withFKs        bool
+	modifiers      []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -77,6 +83,50 @@ func (_q *ObjectVersionQuery) QueryObject() *ObjectQuery {
 			sqlgraph.From(objectversion.Table, objectversion.FieldID, selector),
 			sqlgraph.To(object.Table, object.FieldID),
 			sqlgraph.Edge(sqlgraph.M2O, true, objectversion.ObjectTable, objectversion.ObjectColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryProcessing chains the current query on the "processing" edge.
+func (_q *ObjectVersionQuery) QueryProcessing() *VersionProcessingQuery {
+	query := (&VersionProcessingClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(objectversion.Table, objectversion.FieldID, selector),
+			sqlgraph.To(versionprocessing.Table, versionprocessing.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, objectversion.ProcessingTable, objectversion.ProcessingColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryDuplicates chains the current query on the "duplicates" edge.
+func (_q *ObjectVersionQuery) QueryDuplicates() *VersionProcessingQuery {
+	query := (&VersionProcessingClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(objectversion.Table, objectversion.FieldID, selector),
+			sqlgraph.To(versionprocessing.Table, versionprocessing.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, objectversion.DuplicatesTable, objectversion.DuplicatesColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -271,12 +321,14 @@ func (_q *ObjectVersionQuery) Clone() *ObjectVersionQuery {
 		return nil
 	}
 	return &ObjectVersionQuery{
-		config:     _q.config,
-		ctx:        _q.ctx.Clone(),
-		order:      append([]objectversion.OrderOption{}, _q.order...),
-		inters:     append([]Interceptor{}, _q.inters...),
-		predicates: append([]predicate.ObjectVersion{}, _q.predicates...),
-		withObject: _q.withObject.Clone(),
+		config:         _q.config,
+		ctx:            _q.ctx.Clone(),
+		order:          append([]objectversion.OrderOption{}, _q.order...),
+		inters:         append([]Interceptor{}, _q.inters...),
+		predicates:     append([]predicate.ObjectVersion{}, _q.predicates...),
+		withObject:     _q.withObject.Clone(),
+		withProcessing: _q.withProcessing.Clone(),
+		withDuplicates: _q.withDuplicates.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -291,6 +343,28 @@ func (_q *ObjectVersionQuery) WithObject(opts ...func(*ObjectQuery)) *ObjectVers
 		opt(query)
 	}
 	_q.withObject = query
+	return _q
+}
+
+// WithProcessing tells the query-builder to eager-load the nodes that are connected to
+// the "processing" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ObjectVersionQuery) WithProcessing(opts ...func(*VersionProcessingQuery)) *ObjectVersionQuery {
+	query := (&VersionProcessingClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withProcessing = query
+	return _q
+}
+
+// WithDuplicates tells the query-builder to eager-load the nodes that are connected to
+// the "duplicates" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ObjectVersionQuery) WithDuplicates(opts ...func(*VersionProcessingQuery)) *ObjectVersionQuery {
+	query := (&VersionProcessingClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withDuplicates = query
 	return _q
 }
 
@@ -373,8 +447,10 @@ func (_q *ObjectVersionQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([
 		nodes       = []*ObjectVersion{}
 		withFKs     = _q.withFKs
 		_spec       = _q.querySpec()
-		loadedTypes = [1]bool{
+		loadedTypes = [3]bool{
 			_q.withObject != nil,
+			_q.withProcessing != nil,
+			_q.withDuplicates != nil,
 		}
 	)
 	if _q.withObject != nil {
@@ -392,6 +468,9 @@ func (_q *ObjectVersionQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([
 		node.Edges.loadedTypes = loadedTypes
 		return node.assignValues(columns, values)
 	}
+	if len(_q.modifiers) > 0 {
+		_spec.Modifiers = _q.modifiers
+	}
 	for i := range hooks {
 		hooks[i](ctx, _spec)
 	}
@@ -404,6 +483,19 @@ func (_q *ObjectVersionQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([
 	if query := _q.withObject; query != nil {
 		if err := _q.loadObject(ctx, query, nodes, nil,
 			func(n *ObjectVersion, e *Object) { n.Edges.Object = e }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withProcessing; query != nil {
+		if err := _q.loadProcessing(ctx, query, nodes, nil,
+			func(n *ObjectVersion, e *VersionProcessing) { n.Edges.Processing = e }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withDuplicates; query != nil {
+		if err := _q.loadDuplicates(ctx, query, nodes,
+			func(n *ObjectVersion) { n.Edges.Duplicates = []*VersionProcessing{} },
+			func(n *ObjectVersion, e *VersionProcessing) { n.Edges.Duplicates = append(n.Edges.Duplicates, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -442,9 +534,71 @@ func (_q *ObjectVersionQuery) loadObject(ctx context.Context, query *ObjectQuery
 	}
 	return nil
 }
+func (_q *ObjectVersionQuery) loadProcessing(ctx context.Context, query *VersionProcessingQuery, nodes []*ObjectVersion, init func(*ObjectVersion), assign func(*ObjectVersion, *VersionProcessing)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*ObjectVersion)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+	}
+	query.withFKs = true
+	query.Where(predicate.VersionProcessing(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(objectversion.ProcessingColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.object_version_processing
+		if fk == nil {
+			return fmt.Errorf(`foreign-key "object_version_processing" is nil for node %v`, n.ID)
+		}
+		node, ok := nodeids[*fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "object_version_processing" returned %v for node %v`, *fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *ObjectVersionQuery) loadDuplicates(ctx context.Context, query *VersionProcessingQuery, nodes []*ObjectVersion, init func(*ObjectVersion), assign func(*ObjectVersion, *VersionProcessing)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*ObjectVersion)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	query.withFKs = true
+	query.Where(predicate.VersionProcessing(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(objectversion.DuplicatesColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.object_version_duplicates
+		if fk == nil {
+			return fmt.Errorf(`foreign-key "object_version_duplicates" is nil for node %v`, n.ID)
+		}
+		node, ok := nodeids[*fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "object_version_duplicates" returned %v for node %v`, *fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
 
 func (_q *ObjectVersionQuery) sqlCount(ctx context.Context) (int, error) {
 	_spec := _q.querySpec()
+	if len(_q.modifiers) > 0 {
+		_spec.Modifiers = _q.modifiers
+	}
 	_spec.Node.Columns = _q.ctx.Fields
 	if len(_q.ctx.Fields) > 0 {
 		_spec.Unique = _q.ctx.Unique != nil && *_q.ctx.Unique
@@ -507,6 +661,9 @@ func (_q *ObjectVersionQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	if _q.ctx.Unique != nil && *_q.ctx.Unique {
 		selector.Distinct()
 	}
+	for _, m := range _q.modifiers {
+		m(selector)
+	}
 	for _, p := range _q.predicates {
 		p(selector)
 	}
@@ -522,6 +679,32 @@ func (_q *ObjectVersionQuery) sqlQuery(ctx context.Context) *sql.Selector {
 		selector.Limit(*limit)
 	}
 	return selector
+}
+
+// ForUpdate locks the selected rows against concurrent updates, and prevent them from being
+// updated, deleted or "selected ... for update" by other sessions, until the transaction is
+// either committed or rolled-back.
+func (_q *ObjectVersionQuery) ForUpdate(opts ...sql.LockOption) *ObjectVersionQuery {
+	if _q.driver.Dialect() == dialect.Postgres {
+		_q.Unique(false)
+	}
+	_q.modifiers = append(_q.modifiers, func(s *sql.Selector) {
+		s.ForUpdate(opts...)
+	})
+	return _q
+}
+
+// ForShare behaves similarly to ForUpdate, except that it acquires a shared mode lock
+// on any rows that are read. Other sessions can read the rows, but cannot modify them
+// until your transaction commits.
+func (_q *ObjectVersionQuery) ForShare(opts ...sql.LockOption) *ObjectVersionQuery {
+	if _q.driver.Dialect() == dialect.Postgres {
+		_q.Unique(false)
+	}
+	_q.modifiers = append(_q.modifiers, func(s *sql.Selector) {
+		s.ForShare(opts...)
+	})
+	return _q
 }
 
 // ObjectVersionGroupBy is the group-by builder for ObjectVersion entities.

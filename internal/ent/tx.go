@@ -28,6 +28,8 @@ type Tx struct {
 	Object *ObjectClient
 	// ObjectVersion is the client for interacting with the ObjectVersion builders.
 	ObjectVersion *ObjectVersionClient
+	// VersionProcessing is the client for interacting with the VersionProcessing builders.
+	VersionProcessing *VersionProcessingClient
 
 	// lazily loaded.
 	client     *Client
@@ -167,6 +169,7 @@ func (tx *Tx) init() {
 	tx.MetaData = NewMetaDataClient(tx.config)
 	tx.Object = NewObjectClient(tx.config)
 	tx.ObjectVersion = NewObjectVersionClient(tx.config)
+	tx.VersionProcessing = NewVersionProcessingClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.

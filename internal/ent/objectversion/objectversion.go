@@ -27,6 +27,10 @@ const (
 	FieldCreatedAt = "created_at"
 	// EdgeObject holds the string denoting the object edge name in mutations.
 	EdgeObject = "object"
+	// EdgeProcessing holds the string denoting the processing edge name in mutations.
+	EdgeProcessing = "processing"
+	// EdgeDuplicates holds the string denoting the duplicates edge name in mutations.
+	EdgeDuplicates = "duplicates"
 	// Table holds the table name of the objectversion in the database.
 	Table = "object_versions"
 	// ObjectTable is the table that holds the object relation/edge.
@@ -36,6 +40,20 @@ const (
 	ObjectInverseTable = "objects"
 	// ObjectColumn is the table column denoting the object relation/edge.
 	ObjectColumn = "object_versions"
+	// ProcessingTable is the table that holds the processing relation/edge.
+	ProcessingTable = "version_processing"
+	// ProcessingInverseTable is the table name for the VersionProcessing entity.
+	// It exists in this package in order to avoid circular dependency with the "versionprocessing" package.
+	ProcessingInverseTable = "version_processing"
+	// ProcessingColumn is the table column denoting the processing relation/edge.
+	ProcessingColumn = "object_version_processing"
+	// DuplicatesTable is the table that holds the duplicates relation/edge.
+	DuplicatesTable = "version_processing"
+	// DuplicatesInverseTable is the table name for the VersionProcessing entity.
+	// It exists in this package in order to avoid circular dependency with the "versionprocessing" package.
+	DuplicatesInverseTable = "version_processing"
+	// DuplicatesColumn is the table column denoting the duplicates relation/edge.
+	DuplicatesColumn = "object_version_duplicates"
 )
 
 // Columns holds all SQL columns for objectversion fields.
@@ -123,10 +141,45 @@ func ByObjectField(field string, opts ...sql.OrderTermOption) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newObjectStep(), sql.OrderByField(field, opts...))
 	}
 }
+
+// ByProcessingField orders the results by processing field.
+func ByProcessingField(field string, opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newProcessingStep(), sql.OrderByField(field, opts...))
+	}
+}
+
+// ByDuplicatesCount orders the results by duplicates count.
+func ByDuplicatesCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newDuplicatesStep(), opts...)
+	}
+}
+
+// ByDuplicates orders the results by duplicates terms.
+func ByDuplicates(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newDuplicatesStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newObjectStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(ObjectInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.M2O, true, ObjectTable, ObjectColumn),
+	)
+}
+func newProcessingStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(ProcessingInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2O, false, ProcessingTable, ProcessingColumn),
+	)
+}
+func newDuplicatesStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(DuplicatesInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, DuplicatesTable, DuplicatesColumn),
 	)
 }

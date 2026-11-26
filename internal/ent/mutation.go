@@ -12,6 +12,7 @@ import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
+	"archio/internal/ent/versionprocessing"
 	"context"
 	"errors"
 	"fmt"
@@ -33,14 +34,15 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeApiKey           = "ApiKey"
-	TypeBucket           = "Bucket"
-	TypeChunk            = "Chunk"
-	TypeExactSearchValue = "ExactSearchValue"
-	TypeGroup            = "Group"
-	TypeMetaData         = "MetaData"
-	TypeObject           = "Object"
-	TypeObjectVersion    = "ObjectVersion"
+	TypeApiKey            = "ApiKey"
+	TypeBucket            = "Bucket"
+	TypeChunk             = "Chunk"
+	TypeExactSearchValue  = "ExactSearchValue"
+	TypeGroup             = "Group"
+	TypeMetaData          = "MetaData"
+	TypeObject            = "Object"
+	TypeObjectVersion     = "ObjectVersion"
+	TypeVersionProcessing = "VersionProcessing"
 )
 
 // ApiKeyMutation represents an operation that mutates the ApiKey nodes in the graph.
@@ -4822,21 +4824,26 @@ func (m *ObjectMutation) ResetEdge(name string) error {
 // ObjectVersionMutation represents an operation that mutates the ObjectVersion nodes in the graph.
 type ObjectVersionMutation struct {
 	config
-	op              Op
-	typ             string
-	id              *uuid.UUID
-	size            *int64
-	addsize         *int64
-	checksum_sha256 *string
-	content_type    *string
-	storage_key     *string
-	created_at      *time.Time
-	clearedFields   map[string]struct{}
-	object          *int
-	clearedobject   bool
-	done            bool
-	oldValue        func(context.Context) (*ObjectVersion, error)
-	predicates      []predicate.ObjectVersion
+	op                Op
+	typ               string
+	id                *uuid.UUID
+	size              *int64
+	addsize           *int64
+	checksum_sha256   *string
+	content_type      *string
+	storage_key       *string
+	created_at        *time.Time
+	clearedFields     map[string]struct{}
+	object            *int
+	clearedobject     bool
+	processing        *int
+	clearedprocessing bool
+	duplicates        map[int]struct{}
+	removedduplicates map[int]struct{}
+	clearedduplicates bool
+	done              bool
+	oldValue          func(context.Context) (*ObjectVersion, error)
+	predicates        []predicate.ObjectVersion
 }
 
 var _ ent.Mutation = (*ObjectVersionMutation)(nil)
@@ -5182,6 +5189,99 @@ func (m *ObjectVersionMutation) ResetObject() {
 	m.clearedobject = false
 }
 
+// SetProcessingID sets the "processing" edge to the VersionProcessing entity by id.
+func (m *ObjectVersionMutation) SetProcessingID(id int) {
+	m.processing = &id
+}
+
+// ClearProcessing clears the "processing" edge to the VersionProcessing entity.
+func (m *ObjectVersionMutation) ClearProcessing() {
+	m.clearedprocessing = true
+}
+
+// ProcessingCleared reports if the "processing" edge to the VersionProcessing entity was cleared.
+func (m *ObjectVersionMutation) ProcessingCleared() bool {
+	return m.clearedprocessing
+}
+
+// ProcessingID returns the "processing" edge ID in the mutation.
+func (m *ObjectVersionMutation) ProcessingID() (id int, exists bool) {
+	if m.processing != nil {
+		return *m.processing, true
+	}
+	return
+}
+
+// ProcessingIDs returns the "processing" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ProcessingID instead. It exists only for internal usage by the builders.
+func (m *ObjectVersionMutation) ProcessingIDs() (ids []int) {
+	if id := m.processing; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetProcessing resets all changes to the "processing" edge.
+func (m *ObjectVersionMutation) ResetProcessing() {
+	m.processing = nil
+	m.clearedprocessing = false
+}
+
+// AddDuplicateIDs adds the "duplicates" edge to the VersionProcessing entity by ids.
+func (m *ObjectVersionMutation) AddDuplicateIDs(ids ...int) {
+	if m.duplicates == nil {
+		m.duplicates = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.duplicates[ids[i]] = struct{}{}
+	}
+}
+
+// ClearDuplicates clears the "duplicates" edge to the VersionProcessing entity.
+func (m *ObjectVersionMutation) ClearDuplicates() {
+	m.clearedduplicates = true
+}
+
+// DuplicatesCleared reports if the "duplicates" edge to the VersionProcessing entity was cleared.
+func (m *ObjectVersionMutation) DuplicatesCleared() bool {
+	return m.clearedduplicates
+}
+
+// RemoveDuplicateIDs removes the "duplicates" edge to the VersionProcessing entity by IDs.
+func (m *ObjectVersionMutation) RemoveDuplicateIDs(ids ...int) {
+	if m.removedduplicates == nil {
+		m.removedduplicates = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.duplicates, ids[i])
+		m.removedduplicates[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedDuplicates returns the removed IDs of the "duplicates" edge to the VersionProcessing entity.
+func (m *ObjectVersionMutation) RemovedDuplicatesIDs() (ids []int) {
+	for id := range m.removedduplicates {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// DuplicatesIDs returns the "duplicates" edge IDs in the mutation.
+func (m *ObjectVersionMutation) DuplicatesIDs() (ids []int) {
+	for id := range m.duplicates {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetDuplicates resets all changes to the "duplicates" edge.
+func (m *ObjectVersionMutation) ResetDuplicates() {
+	m.duplicates = nil
+	m.clearedduplicates = false
+	m.removedduplicates = nil
+}
+
 // Where appends a list predicates to the ObjectVersionMutation builder.
 func (m *ObjectVersionMutation) Where(ps ...predicate.ObjectVersion) {
 	m.predicates = append(m.predicates, ps...)
@@ -5398,9 +5498,15 @@ func (m *ObjectVersionMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ObjectVersionMutation) AddedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 3)
 	if m.object != nil {
 		edges = append(edges, objectversion.EdgeObject)
+	}
+	if m.processing != nil {
+		edges = append(edges, objectversion.EdgeProcessing)
+	}
+	if m.duplicates != nil {
+		edges = append(edges, objectversion.EdgeDuplicates)
 	}
 	return edges
 }
@@ -5413,27 +5519,54 @@ func (m *ObjectVersionMutation) AddedIDs(name string) []ent.Value {
 		if id := m.object; id != nil {
 			return []ent.Value{*id}
 		}
+	case objectversion.EdgeProcessing:
+		if id := m.processing; id != nil {
+			return []ent.Value{*id}
+		}
+	case objectversion.EdgeDuplicates:
+		ids := make([]ent.Value, 0, len(m.duplicates))
+		for id := range m.duplicates {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ObjectVersionMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 3)
+	if m.removedduplicates != nil {
+		edges = append(edges, objectversion.EdgeDuplicates)
+	}
 	return edges
 }
 
 // RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
 // the given name in this mutation.
 func (m *ObjectVersionMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case objectversion.EdgeDuplicates:
+		ids := make([]ent.Value, 0, len(m.removedduplicates))
+		for id := range m.removedduplicates {
+			ids = append(ids, id)
+		}
+		return ids
+	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ObjectVersionMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 3)
 	if m.clearedobject {
 		edges = append(edges, objectversion.EdgeObject)
+	}
+	if m.clearedprocessing {
+		edges = append(edges, objectversion.EdgeProcessing)
+	}
+	if m.clearedduplicates {
+		edges = append(edges, objectversion.EdgeDuplicates)
 	}
 	return edges
 }
@@ -5444,6 +5577,10 @@ func (m *ObjectVersionMutation) EdgeCleared(name string) bool {
 	switch name {
 	case objectversion.EdgeObject:
 		return m.clearedobject
+	case objectversion.EdgeProcessing:
+		return m.clearedprocessing
+	case objectversion.EdgeDuplicates:
+		return m.clearedduplicates
 	}
 	return false
 }
@@ -5454,6 +5591,9 @@ func (m *ObjectVersionMutation) ClearEdge(name string) error {
 	switch name {
 	case objectversion.EdgeObject:
 		m.ClearObject()
+		return nil
+	case objectversion.EdgeProcessing:
+		m.ClearProcessing()
 		return nil
 	}
 	return fmt.Errorf("unknown ObjectVersion unique edge %s", name)
@@ -5466,6 +5606,1084 @@ func (m *ObjectVersionMutation) ResetEdge(name string) error {
 	case objectversion.EdgeObject:
 		m.ResetObject()
 		return nil
+	case objectversion.EdgeProcessing:
+		m.ResetProcessing()
+		return nil
+	case objectversion.EdgeDuplicates:
+		m.ResetDuplicates()
+		return nil
 	}
 	return fmt.Errorf("unknown ObjectVersion edge %s", name)
+}
+
+// VersionProcessingMutation represents an operation that mutates the VersionProcessing nodes in the graph.
+type VersionProcessingMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *int
+	phase               *versionprocessing.Phase
+	status              *versionprocessing.Status
+	skip_reason         *versionprocessing.SkipReason
+	attempts            *int
+	addattempts         *int
+	last_error          *string
+	lease_until         *time.Time
+	started_at          *time.Time
+	finished_at         *time.Time
+	created_at          *time.Time
+	updated_at          *time.Time
+	clearedFields       map[string]struct{}
+	version             *uuid.UUID
+	clearedversion      bool
+	duplicate_of        *uuid.UUID
+	clearedduplicate_of bool
+	done                bool
+	oldValue            func(context.Context) (*VersionProcessing, error)
+	predicates          []predicate.VersionProcessing
+}
+
+var _ ent.Mutation = (*VersionProcessingMutation)(nil)
+
+// versionprocessingOption allows management of the mutation configuration using functional options.
+type versionprocessingOption func(*VersionProcessingMutation)
+
+// newVersionProcessingMutation creates new mutation for the VersionProcessing entity.
+func newVersionProcessingMutation(c config, op Op, opts ...versionprocessingOption) *VersionProcessingMutation {
+	m := &VersionProcessingMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeVersionProcessing,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withVersionProcessingID sets the ID field of the mutation.
+func withVersionProcessingID(id int) versionprocessingOption {
+	return func(m *VersionProcessingMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *VersionProcessing
+		)
+		m.oldValue = func(ctx context.Context) (*VersionProcessing, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().VersionProcessing.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withVersionProcessing sets the old VersionProcessing of the mutation.
+func withVersionProcessing(node *VersionProcessing) versionprocessingOption {
+	return func(m *VersionProcessingMutation) {
+		m.oldValue = func(context.Context) (*VersionProcessing, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m VersionProcessingMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m VersionProcessingMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *VersionProcessingMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *VersionProcessingMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().VersionProcessing.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetPhase sets the "phase" field.
+func (m *VersionProcessingMutation) SetPhase(v versionprocessing.Phase) {
+	m.phase = &v
+}
+
+// Phase returns the value of the "phase" field in the mutation.
+func (m *VersionProcessingMutation) Phase() (r versionprocessing.Phase, exists bool) {
+	v := m.phase
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPhase returns the old "phase" field's value of the VersionProcessing entity.
+// If the VersionProcessing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionProcessingMutation) OldPhase(ctx context.Context) (v versionprocessing.Phase, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPhase is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPhase requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPhase: %w", err)
+	}
+	return oldValue.Phase, nil
+}
+
+// ResetPhase resets all changes to the "phase" field.
+func (m *VersionProcessingMutation) ResetPhase() {
+	m.phase = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *VersionProcessingMutation) SetStatus(v versionprocessing.Status) {
+	m.status = &v
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *VersionProcessingMutation) Status() (r versionprocessing.Status, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the VersionProcessing entity.
+// If the VersionProcessing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionProcessingMutation) OldStatus(ctx context.Context) (v versionprocessing.Status, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *VersionProcessingMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetSkipReason sets the "skip_reason" field.
+func (m *VersionProcessingMutation) SetSkipReason(vr versionprocessing.SkipReason) {
+	m.skip_reason = &vr
+}
+
+// SkipReason returns the value of the "skip_reason" field in the mutation.
+func (m *VersionProcessingMutation) SkipReason() (r versionprocessing.SkipReason, exists bool) {
+	v := m.skip_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSkipReason returns the old "skip_reason" field's value of the VersionProcessing entity.
+// If the VersionProcessing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionProcessingMutation) OldSkipReason(ctx context.Context) (v *versionprocessing.SkipReason, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSkipReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSkipReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSkipReason: %w", err)
+	}
+	return oldValue.SkipReason, nil
+}
+
+// ClearSkipReason clears the value of the "skip_reason" field.
+func (m *VersionProcessingMutation) ClearSkipReason() {
+	m.skip_reason = nil
+	m.clearedFields[versionprocessing.FieldSkipReason] = struct{}{}
+}
+
+// SkipReasonCleared returns if the "skip_reason" field was cleared in this mutation.
+func (m *VersionProcessingMutation) SkipReasonCleared() bool {
+	_, ok := m.clearedFields[versionprocessing.FieldSkipReason]
+	return ok
+}
+
+// ResetSkipReason resets all changes to the "skip_reason" field.
+func (m *VersionProcessingMutation) ResetSkipReason() {
+	m.skip_reason = nil
+	delete(m.clearedFields, versionprocessing.FieldSkipReason)
+}
+
+// SetAttempts sets the "attempts" field.
+func (m *VersionProcessingMutation) SetAttempts(i int) {
+	m.attempts = &i
+	m.addattempts = nil
+}
+
+// Attempts returns the value of the "attempts" field in the mutation.
+func (m *VersionProcessingMutation) Attempts() (r int, exists bool) {
+	v := m.attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttempts returns the old "attempts" field's value of the VersionProcessing entity.
+// If the VersionProcessing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionProcessingMutation) OldAttempts(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttempts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttempts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttempts: %w", err)
+	}
+	return oldValue.Attempts, nil
+}
+
+// AddAttempts adds i to the "attempts" field.
+func (m *VersionProcessingMutation) AddAttempts(i int) {
+	if m.addattempts != nil {
+		*m.addattempts += i
+	} else {
+		m.addattempts = &i
+	}
+}
+
+// AddedAttempts returns the value that was added to the "attempts" field in this mutation.
+func (m *VersionProcessingMutation) AddedAttempts() (r int, exists bool) {
+	v := m.addattempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttempts resets all changes to the "attempts" field.
+func (m *VersionProcessingMutation) ResetAttempts() {
+	m.attempts = nil
+	m.addattempts = nil
+}
+
+// SetLastError sets the "last_error" field.
+func (m *VersionProcessingMutation) SetLastError(s string) {
+	m.last_error = &s
+}
+
+// LastError returns the value of the "last_error" field in the mutation.
+func (m *VersionProcessingMutation) LastError() (r string, exists bool) {
+	v := m.last_error
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastError returns the old "last_error" field's value of the VersionProcessing entity.
+// If the VersionProcessing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionProcessingMutation) OldLastError(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastError is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastError requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastError: %w", err)
+	}
+	return oldValue.LastError, nil
+}
+
+// ClearLastError clears the value of the "last_error" field.
+func (m *VersionProcessingMutation) ClearLastError() {
+	m.last_error = nil
+	m.clearedFields[versionprocessing.FieldLastError] = struct{}{}
+}
+
+// LastErrorCleared returns if the "last_error" field was cleared in this mutation.
+func (m *VersionProcessingMutation) LastErrorCleared() bool {
+	_, ok := m.clearedFields[versionprocessing.FieldLastError]
+	return ok
+}
+
+// ResetLastError resets all changes to the "last_error" field.
+func (m *VersionProcessingMutation) ResetLastError() {
+	m.last_error = nil
+	delete(m.clearedFields, versionprocessing.FieldLastError)
+}
+
+// SetLeaseUntil sets the "lease_until" field.
+func (m *VersionProcessingMutation) SetLeaseUntil(t time.Time) {
+	m.lease_until = &t
+}
+
+// LeaseUntil returns the value of the "lease_until" field in the mutation.
+func (m *VersionProcessingMutation) LeaseUntil() (r time.Time, exists bool) {
+	v := m.lease_until
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLeaseUntil returns the old "lease_until" field's value of the VersionProcessing entity.
+// If the VersionProcessing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionProcessingMutation) OldLeaseUntil(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLeaseUntil is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLeaseUntil requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLeaseUntil: %w", err)
+	}
+	return oldValue.LeaseUntil, nil
+}
+
+// ClearLeaseUntil clears the value of the "lease_until" field.
+func (m *VersionProcessingMutation) ClearLeaseUntil() {
+	m.lease_until = nil
+	m.clearedFields[versionprocessing.FieldLeaseUntil] = struct{}{}
+}
+
+// LeaseUntilCleared returns if the "lease_until" field was cleared in this mutation.
+func (m *VersionProcessingMutation) LeaseUntilCleared() bool {
+	_, ok := m.clearedFields[versionprocessing.FieldLeaseUntil]
+	return ok
+}
+
+// ResetLeaseUntil resets all changes to the "lease_until" field.
+func (m *VersionProcessingMutation) ResetLeaseUntil() {
+	m.lease_until = nil
+	delete(m.clearedFields, versionprocessing.FieldLeaseUntil)
+}
+
+// SetStartedAt sets the "started_at" field.
+func (m *VersionProcessingMutation) SetStartedAt(t time.Time) {
+	m.started_at = &t
+}
+
+// StartedAt returns the value of the "started_at" field in the mutation.
+func (m *VersionProcessingMutation) StartedAt() (r time.Time, exists bool) {
+	v := m.started_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStartedAt returns the old "started_at" field's value of the VersionProcessing entity.
+// If the VersionProcessing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionProcessingMutation) OldStartedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStartedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStartedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStartedAt: %w", err)
+	}
+	return oldValue.StartedAt, nil
+}
+
+// ClearStartedAt clears the value of the "started_at" field.
+func (m *VersionProcessingMutation) ClearStartedAt() {
+	m.started_at = nil
+	m.clearedFields[versionprocessing.FieldStartedAt] = struct{}{}
+}
+
+// StartedAtCleared returns if the "started_at" field was cleared in this mutation.
+func (m *VersionProcessingMutation) StartedAtCleared() bool {
+	_, ok := m.clearedFields[versionprocessing.FieldStartedAt]
+	return ok
+}
+
+// ResetStartedAt resets all changes to the "started_at" field.
+func (m *VersionProcessingMutation) ResetStartedAt() {
+	m.started_at = nil
+	delete(m.clearedFields, versionprocessing.FieldStartedAt)
+}
+
+// SetFinishedAt sets the "finished_at" field.
+func (m *VersionProcessingMutation) SetFinishedAt(t time.Time) {
+	m.finished_at = &t
+}
+
+// FinishedAt returns the value of the "finished_at" field in the mutation.
+func (m *VersionProcessingMutation) FinishedAt() (r time.Time, exists bool) {
+	v := m.finished_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFinishedAt returns the old "finished_at" field's value of the VersionProcessing entity.
+// If the VersionProcessing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionProcessingMutation) OldFinishedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFinishedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFinishedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFinishedAt: %w", err)
+	}
+	return oldValue.FinishedAt, nil
+}
+
+// ClearFinishedAt clears the value of the "finished_at" field.
+func (m *VersionProcessingMutation) ClearFinishedAt() {
+	m.finished_at = nil
+	m.clearedFields[versionprocessing.FieldFinishedAt] = struct{}{}
+}
+
+// FinishedAtCleared returns if the "finished_at" field was cleared in this mutation.
+func (m *VersionProcessingMutation) FinishedAtCleared() bool {
+	_, ok := m.clearedFields[versionprocessing.FieldFinishedAt]
+	return ok
+}
+
+// ResetFinishedAt resets all changes to the "finished_at" field.
+func (m *VersionProcessingMutation) ResetFinishedAt() {
+	m.finished_at = nil
+	delete(m.clearedFields, versionprocessing.FieldFinishedAt)
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *VersionProcessingMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *VersionProcessingMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the VersionProcessing entity.
+// If the VersionProcessing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionProcessingMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *VersionProcessingMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *VersionProcessingMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *VersionProcessingMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the VersionProcessing entity.
+// If the VersionProcessing object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionProcessingMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *VersionProcessingMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetVersionID sets the "version" edge to the ObjectVersion entity by id.
+func (m *VersionProcessingMutation) SetVersionID(id uuid.UUID) {
+	m.version = &id
+}
+
+// ClearVersion clears the "version" edge to the ObjectVersion entity.
+func (m *VersionProcessingMutation) ClearVersion() {
+	m.clearedversion = true
+}
+
+// VersionCleared reports if the "version" edge to the ObjectVersion entity was cleared.
+func (m *VersionProcessingMutation) VersionCleared() bool {
+	return m.clearedversion
+}
+
+// VersionID returns the "version" edge ID in the mutation.
+func (m *VersionProcessingMutation) VersionID() (id uuid.UUID, exists bool) {
+	if m.version != nil {
+		return *m.version, true
+	}
+	return
+}
+
+// VersionIDs returns the "version" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// VersionID instead. It exists only for internal usage by the builders.
+func (m *VersionProcessingMutation) VersionIDs() (ids []uuid.UUID) {
+	if id := m.version; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetVersion resets all changes to the "version" edge.
+func (m *VersionProcessingMutation) ResetVersion() {
+	m.version = nil
+	m.clearedversion = false
+}
+
+// SetDuplicateOfID sets the "duplicate_of" edge to the ObjectVersion entity by id.
+func (m *VersionProcessingMutation) SetDuplicateOfID(id uuid.UUID) {
+	m.duplicate_of = &id
+}
+
+// ClearDuplicateOf clears the "duplicate_of" edge to the ObjectVersion entity.
+func (m *VersionProcessingMutation) ClearDuplicateOf() {
+	m.clearedduplicate_of = true
+}
+
+// DuplicateOfCleared reports if the "duplicate_of" edge to the ObjectVersion entity was cleared.
+func (m *VersionProcessingMutation) DuplicateOfCleared() bool {
+	return m.clearedduplicate_of
+}
+
+// DuplicateOfID returns the "duplicate_of" edge ID in the mutation.
+func (m *VersionProcessingMutation) DuplicateOfID() (id uuid.UUID, exists bool) {
+	if m.duplicate_of != nil {
+		return *m.duplicate_of, true
+	}
+	return
+}
+
+// DuplicateOfIDs returns the "duplicate_of" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// DuplicateOfID instead. It exists only for internal usage by the builders.
+func (m *VersionProcessingMutation) DuplicateOfIDs() (ids []uuid.UUID) {
+	if id := m.duplicate_of; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetDuplicateOf resets all changes to the "duplicate_of" edge.
+func (m *VersionProcessingMutation) ResetDuplicateOf() {
+	m.duplicate_of = nil
+	m.clearedduplicate_of = false
+}
+
+// Where appends a list predicates to the VersionProcessingMutation builder.
+func (m *VersionProcessingMutation) Where(ps ...predicate.VersionProcessing) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the VersionProcessingMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *VersionProcessingMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.VersionProcessing, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *VersionProcessingMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *VersionProcessingMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (VersionProcessing).
+func (m *VersionProcessingMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *VersionProcessingMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.phase != nil {
+		fields = append(fields, versionprocessing.FieldPhase)
+	}
+	if m.status != nil {
+		fields = append(fields, versionprocessing.FieldStatus)
+	}
+	if m.skip_reason != nil {
+		fields = append(fields, versionprocessing.FieldSkipReason)
+	}
+	if m.attempts != nil {
+		fields = append(fields, versionprocessing.FieldAttempts)
+	}
+	if m.last_error != nil {
+		fields = append(fields, versionprocessing.FieldLastError)
+	}
+	if m.lease_until != nil {
+		fields = append(fields, versionprocessing.FieldLeaseUntil)
+	}
+	if m.started_at != nil {
+		fields = append(fields, versionprocessing.FieldStartedAt)
+	}
+	if m.finished_at != nil {
+		fields = append(fields, versionprocessing.FieldFinishedAt)
+	}
+	if m.created_at != nil {
+		fields = append(fields, versionprocessing.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, versionprocessing.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *VersionProcessingMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case versionprocessing.FieldPhase:
+		return m.Phase()
+	case versionprocessing.FieldStatus:
+		return m.Status()
+	case versionprocessing.FieldSkipReason:
+		return m.SkipReason()
+	case versionprocessing.FieldAttempts:
+		return m.Attempts()
+	case versionprocessing.FieldLastError:
+		return m.LastError()
+	case versionprocessing.FieldLeaseUntil:
+		return m.LeaseUntil()
+	case versionprocessing.FieldStartedAt:
+		return m.StartedAt()
+	case versionprocessing.FieldFinishedAt:
+		return m.FinishedAt()
+	case versionprocessing.FieldCreatedAt:
+		return m.CreatedAt()
+	case versionprocessing.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *VersionProcessingMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case versionprocessing.FieldPhase:
+		return m.OldPhase(ctx)
+	case versionprocessing.FieldStatus:
+		return m.OldStatus(ctx)
+	case versionprocessing.FieldSkipReason:
+		return m.OldSkipReason(ctx)
+	case versionprocessing.FieldAttempts:
+		return m.OldAttempts(ctx)
+	case versionprocessing.FieldLastError:
+		return m.OldLastError(ctx)
+	case versionprocessing.FieldLeaseUntil:
+		return m.OldLeaseUntil(ctx)
+	case versionprocessing.FieldStartedAt:
+		return m.OldStartedAt(ctx)
+	case versionprocessing.FieldFinishedAt:
+		return m.OldFinishedAt(ctx)
+	case versionprocessing.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case versionprocessing.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown VersionProcessing field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *VersionProcessingMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case versionprocessing.FieldPhase:
+		v, ok := value.(versionprocessing.Phase)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPhase(v)
+		return nil
+	case versionprocessing.FieldStatus:
+		v, ok := value.(versionprocessing.Status)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case versionprocessing.FieldSkipReason:
+		v, ok := value.(versionprocessing.SkipReason)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSkipReason(v)
+		return nil
+	case versionprocessing.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttempts(v)
+		return nil
+	case versionprocessing.FieldLastError:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastError(v)
+		return nil
+	case versionprocessing.FieldLeaseUntil:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLeaseUntil(v)
+		return nil
+	case versionprocessing.FieldStartedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStartedAt(v)
+		return nil
+	case versionprocessing.FieldFinishedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFinishedAt(v)
+		return nil
+	case versionprocessing.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case versionprocessing.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown VersionProcessing field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *VersionProcessingMutation) AddedFields() []string {
+	var fields []string
+	if m.addattempts != nil {
+		fields = append(fields, versionprocessing.FieldAttempts)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *VersionProcessingMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case versionprocessing.FieldAttempts:
+		return m.AddedAttempts()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *VersionProcessingMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case versionprocessing.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttempts(v)
+		return nil
+	}
+	return fmt.Errorf("unknown VersionProcessing numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *VersionProcessingMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(versionprocessing.FieldSkipReason) {
+		fields = append(fields, versionprocessing.FieldSkipReason)
+	}
+	if m.FieldCleared(versionprocessing.FieldLastError) {
+		fields = append(fields, versionprocessing.FieldLastError)
+	}
+	if m.FieldCleared(versionprocessing.FieldLeaseUntil) {
+		fields = append(fields, versionprocessing.FieldLeaseUntil)
+	}
+	if m.FieldCleared(versionprocessing.FieldStartedAt) {
+		fields = append(fields, versionprocessing.FieldStartedAt)
+	}
+	if m.FieldCleared(versionprocessing.FieldFinishedAt) {
+		fields = append(fields, versionprocessing.FieldFinishedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *VersionProcessingMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *VersionProcessingMutation) ClearField(name string) error {
+	switch name {
+	case versionprocessing.FieldSkipReason:
+		m.ClearSkipReason()
+		return nil
+	case versionprocessing.FieldLastError:
+		m.ClearLastError()
+		return nil
+	case versionprocessing.FieldLeaseUntil:
+		m.ClearLeaseUntil()
+		return nil
+	case versionprocessing.FieldStartedAt:
+		m.ClearStartedAt()
+		return nil
+	case versionprocessing.FieldFinishedAt:
+		m.ClearFinishedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown VersionProcessing nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *VersionProcessingMutation) ResetField(name string) error {
+	switch name {
+	case versionprocessing.FieldPhase:
+		m.ResetPhase()
+		return nil
+	case versionprocessing.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case versionprocessing.FieldSkipReason:
+		m.ResetSkipReason()
+		return nil
+	case versionprocessing.FieldAttempts:
+		m.ResetAttempts()
+		return nil
+	case versionprocessing.FieldLastError:
+		m.ResetLastError()
+		return nil
+	case versionprocessing.FieldLeaseUntil:
+		m.ResetLeaseUntil()
+		return nil
+	case versionprocessing.FieldStartedAt:
+		m.ResetStartedAt()
+		return nil
+	case versionprocessing.FieldFinishedAt:
+		m.ResetFinishedAt()
+		return nil
+	case versionprocessing.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case versionprocessing.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown VersionProcessing field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *VersionProcessingMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.version != nil {
+		edges = append(edges, versionprocessing.EdgeVersion)
+	}
+	if m.duplicate_of != nil {
+		edges = append(edges, versionprocessing.EdgeDuplicateOf)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *VersionProcessingMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case versionprocessing.EdgeVersion:
+		if id := m.version; id != nil {
+			return []ent.Value{*id}
+		}
+	case versionprocessing.EdgeDuplicateOf:
+		if id := m.duplicate_of; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *VersionProcessingMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *VersionProcessingMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *VersionProcessingMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedversion {
+		edges = append(edges, versionprocessing.EdgeVersion)
+	}
+	if m.clearedduplicate_of {
+		edges = append(edges, versionprocessing.EdgeDuplicateOf)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *VersionProcessingMutation) EdgeCleared(name string) bool {
+	switch name {
+	case versionprocessing.EdgeVersion:
+		return m.clearedversion
+	case versionprocessing.EdgeDuplicateOf:
+		return m.clearedduplicate_of
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *VersionProcessingMutation) ClearEdge(name string) error {
+	switch name {
+	case versionprocessing.EdgeVersion:
+		m.ClearVersion()
+		return nil
+	case versionprocessing.EdgeDuplicateOf:
+		m.ClearDuplicateOf()
+		return nil
+	}
+	return fmt.Errorf("unknown VersionProcessing unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *VersionProcessingMutation) ResetEdge(name string) error {
+	switch name {
+	case versionprocessing.EdgeVersion:
+		m.ResetVersion()
+		return nil
+	case versionprocessing.EdgeDuplicateOf:
+		m.ResetDuplicateOf()
+		return nil
+	}
+	return fmt.Errorf("unknown VersionProcessing edge %s", name)
 }

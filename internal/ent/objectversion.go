@@ -5,6 +5,7 @@ package ent
 import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
+	"archio/internal/ent/versionprocessing"
 	"fmt"
 	"strings"
 	"time"
@@ -40,9 +41,13 @@ type ObjectVersion struct {
 type ObjectVersionEdges struct {
 	// Object holds the value of the object edge.
 	Object *Object `json:"object,omitempty"`
+	// Processing holds the value of the processing edge.
+	Processing *VersionProcessing `json:"processing,omitempty"`
+	// Duplicates holds the value of the duplicates edge.
+	Duplicates []*VersionProcessing `json:"duplicates,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [1]bool
+	loadedTypes [3]bool
 }
 
 // ObjectOrErr returns the Object value or an error if the edge
@@ -54,6 +59,26 @@ func (e ObjectVersionEdges) ObjectOrErr() (*Object, error) {
 		return nil, &NotFoundError{label: object.Label}
 	}
 	return nil, &NotLoadedError{edge: "object"}
+}
+
+// ProcessingOrErr returns the Processing value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e ObjectVersionEdges) ProcessingOrErr() (*VersionProcessing, error) {
+	if e.Processing != nil {
+		return e.Processing, nil
+	} else if e.loadedTypes[1] {
+		return nil, &NotFoundError{label: versionprocessing.Label}
+	}
+	return nil, &NotLoadedError{edge: "processing"}
+}
+
+// DuplicatesOrErr returns the Duplicates value or an error if the edge
+// was not loaded in eager-loading.
+func (e ObjectVersionEdges) DuplicatesOrErr() ([]*VersionProcessing, error) {
+	if e.loadedTypes[2] {
+		return e.Duplicates, nil
+	}
+	return nil, &NotLoadedError{edge: "duplicates"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -145,6 +170,16 @@ func (_m *ObjectVersion) Value(name string) (ent.Value, error) {
 // QueryObject queries the "object" edge of the ObjectVersion entity.
 func (_m *ObjectVersion) QueryObject() *ObjectQuery {
 	return NewObjectVersionClient(_m.config).QueryObject(_m)
+}
+
+// QueryProcessing queries the "processing" edge of the ObjectVersion entity.
+func (_m *ObjectVersion) QueryProcessing() *VersionProcessingQuery {
+	return NewObjectVersionClient(_m.config).QueryProcessing(_m)
+}
+
+// QueryDuplicates queries the "duplicates" edge of the ObjectVersion entity.
+func (_m *ObjectVersion) QueryDuplicates() *VersionProcessingQuery {
+	return NewObjectVersionClient(_m.config).QueryDuplicates(_m)
 }
 
 // Update returns a builder for updating this ObjectVersion.

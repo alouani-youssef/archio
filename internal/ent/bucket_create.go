@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
@@ -21,6 +22,7 @@ type BucketCreate struct {
 	config
 	mutation *BucketMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetName sets the "name" field.
@@ -208,6 +210,7 @@ func (_c *BucketCreate) createSpec() (*Bucket, *sqlgraph.CreateSpec) {
 		_node = &Bucket{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(bucket.Table, sqlgraph.NewFieldSpec(bucket.FieldID, field.TypeInt))
 	)
+	_spec.OnConflict = _c.conflict
 	if value, ok := _c.mutation.Name(); ok {
 		_spec.SetField(bucket.FieldName, field.TypeString, value)
 		_node.Name = value
@@ -264,11 +267,256 @@ func (_c *BucketCreate) createSpec() (*Bucket, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Bucket.Create().
+//		SetName(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.BucketUpsert) {
+//			SetName(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *BucketCreate) OnConflict(opts ...sql.ConflictOption) *BucketUpsertOne {
+	_c.conflict = opts
+	return &BucketUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Bucket.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *BucketCreate) OnConflictColumns(columns ...string) *BucketUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &BucketUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// BucketUpsertOne is the builder for "upsert"-ing
+	//  one Bucket node.
+	BucketUpsertOne struct {
+		create *BucketCreate
+	}
+
+	// BucketUpsert is the "OnConflict" setter.
+	BucketUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetName sets the "name" field.
+func (u *BucketUpsert) SetName(v string) *BucketUpsert {
+	u.Set(bucket.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *BucketUpsert) UpdateName() *BucketUpsert {
+	u.SetExcluded(bucket.FieldName)
+	return u
+}
+
+// SetSchemaType sets the "schema_type" field.
+func (u *BucketUpsert) SetSchemaType(v string) *BucketUpsert {
+	u.Set(bucket.FieldSchemaType, v)
+	return u
+}
+
+// UpdateSchemaType sets the "schema_type" field to the value that was provided on create.
+func (u *BucketUpsert) UpdateSchemaType() *BucketUpsert {
+	u.SetExcluded(bucket.FieldSchemaType)
+	return u
+}
+
+// SetDescription sets the "description" field.
+func (u *BucketUpsert) SetDescription(v string) *BucketUpsert {
+	u.Set(bucket.FieldDescription, v)
+	return u
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *BucketUpsert) UpdateDescription() *BucketUpsert {
+	u.SetExcluded(bucket.FieldDescription)
+	return u
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *BucketUpsert) ClearDescription() *BucketUpsert {
+	u.SetNull(bucket.FieldDescription)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BucketUpsert) SetUpdatedAt(v time.Time) *BucketUpsert {
+	u.Set(bucket.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BucketUpsert) UpdateUpdatedAt() *BucketUpsert {
+	u.SetExcluded(bucket.FieldUpdatedAt)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create.
+// Using this option is equivalent to using:
+//
+//	client.Bucket.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//		).
+//		Exec(ctx)
+func (u *BucketUpsertOne) UpdateNewValues() *BucketUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(bucket.FieldCreatedAt)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Bucket.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *BucketUpsertOne) Ignore() *BucketUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *BucketUpsertOne) DoNothing() *BucketUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the BucketCreate.OnConflict
+// documentation for more info.
+func (u *BucketUpsertOne) Update(set func(*BucketUpsert)) *BucketUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&BucketUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *BucketUpsertOne) SetName(v string) *BucketUpsertOne {
+	return u.Update(func(s *BucketUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *BucketUpsertOne) UpdateName() *BucketUpsertOne {
+	return u.Update(func(s *BucketUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetSchemaType sets the "schema_type" field.
+func (u *BucketUpsertOne) SetSchemaType(v string) *BucketUpsertOne {
+	return u.Update(func(s *BucketUpsert) {
+		s.SetSchemaType(v)
+	})
+}
+
+// UpdateSchemaType sets the "schema_type" field to the value that was provided on create.
+func (u *BucketUpsertOne) UpdateSchemaType() *BucketUpsertOne {
+	return u.Update(func(s *BucketUpsert) {
+		s.UpdateSchemaType()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *BucketUpsertOne) SetDescription(v string) *BucketUpsertOne {
+	return u.Update(func(s *BucketUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *BucketUpsertOne) UpdateDescription() *BucketUpsertOne {
+	return u.Update(func(s *BucketUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *BucketUpsertOne) ClearDescription() *BucketUpsertOne {
+	return u.Update(func(s *BucketUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BucketUpsertOne) SetUpdatedAt(v time.Time) *BucketUpsertOne {
+	return u.Update(func(s *BucketUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BucketUpsertOne) UpdateUpdatedAt() *BucketUpsertOne {
+	return u.Update(func(s *BucketUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// Exec executes the query.
+func (u *BucketUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for BucketCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *BucketUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *BucketUpsertOne) ID(ctx context.Context) (id int, err error) {
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *BucketUpsertOne) IDX(ctx context.Context) int {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // BucketCreateBulk is the builder for creating many Bucket entities in bulk.
 type BucketCreateBulk struct {
 	config
 	err      error
 	builders []*BucketCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Bucket entities in the database.
@@ -298,6 +546,7 @@ func (_c *BucketCreateBulk) Save(ctx context.Context) ([]*Bucket, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -348,6 +597,180 @@ func (_c *BucketCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *BucketCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Bucket.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.BucketUpsert) {
+//			SetName(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *BucketCreateBulk) OnConflict(opts ...sql.ConflictOption) *BucketUpsertBulk {
+	_c.conflict = opts
+	return &BucketUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Bucket.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *BucketCreateBulk) OnConflictColumns(columns ...string) *BucketUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &BucketUpsertBulk{
+		create: _c,
+	}
+}
+
+// BucketUpsertBulk is the builder for "upsert"-ing
+// a bulk of Bucket nodes.
+type BucketUpsertBulk struct {
+	create *BucketCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Bucket.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//		).
+//		Exec(ctx)
+func (u *BucketUpsertBulk) UpdateNewValues() *BucketUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(bucket.FieldCreatedAt)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Bucket.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *BucketUpsertBulk) Ignore() *BucketUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *BucketUpsertBulk) DoNothing() *BucketUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the BucketCreateBulk.OnConflict
+// documentation for more info.
+func (u *BucketUpsertBulk) Update(set func(*BucketUpsert)) *BucketUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&BucketUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *BucketUpsertBulk) SetName(v string) *BucketUpsertBulk {
+	return u.Update(func(s *BucketUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *BucketUpsertBulk) UpdateName() *BucketUpsertBulk {
+	return u.Update(func(s *BucketUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetSchemaType sets the "schema_type" field.
+func (u *BucketUpsertBulk) SetSchemaType(v string) *BucketUpsertBulk {
+	return u.Update(func(s *BucketUpsert) {
+		s.SetSchemaType(v)
+	})
+}
+
+// UpdateSchemaType sets the "schema_type" field to the value that was provided on create.
+func (u *BucketUpsertBulk) UpdateSchemaType() *BucketUpsertBulk {
+	return u.Update(func(s *BucketUpsert) {
+		s.UpdateSchemaType()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *BucketUpsertBulk) SetDescription(v string) *BucketUpsertBulk {
+	return u.Update(func(s *BucketUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *BucketUpsertBulk) UpdateDescription() *BucketUpsertBulk {
+	return u.Update(func(s *BucketUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *BucketUpsertBulk) ClearDescription() *BucketUpsertBulk {
+	return u.Update(func(s *BucketUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BucketUpsertBulk) SetUpdatedAt(v time.Time) *BucketUpsertBulk {
+	return u.Update(func(s *BucketUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BucketUpsertBulk) UpdateUpdatedAt() *BucketUpsertBulk {
+	return u.Update(func(s *BucketUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// Exec executes the query.
+func (u *BucketUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the BucketCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for BucketCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *BucketUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

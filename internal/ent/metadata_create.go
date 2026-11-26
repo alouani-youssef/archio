@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 )
@@ -19,6 +20,7 @@ type MetaDataCreate struct {
 	config
 	mutation *MetaDataMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetSchemaType sets the "schema_type" field.
@@ -162,6 +164,7 @@ func (_c *MetaDataCreate) createSpec() (*MetaData, *sqlgraph.CreateSpec) {
 		_node = &MetaData{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(metadata.Table, sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt))
 	)
+	_spec.OnConflict = _c.conflict
 	if value, ok := _c.mutation.SchemaType(); ok {
 		_spec.SetField(metadata.FieldSchemaType, field.TypeString, value)
 		_node.SchemaType = value
@@ -198,11 +201,230 @@ func (_c *MetaDataCreate) createSpec() (*MetaData, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.MetaData.Create().
+//		SetSchemaType(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.MetaDataUpsert) {
+//			SetSchemaType(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *MetaDataCreate) OnConflict(opts ...sql.ConflictOption) *MetaDataUpsertOne {
+	_c.conflict = opts
+	return &MetaDataUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.MetaData.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *MetaDataCreate) OnConflictColumns(columns ...string) *MetaDataUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &MetaDataUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// MetaDataUpsertOne is the builder for "upsert"-ing
+	//  one MetaData node.
+	MetaDataUpsertOne struct {
+		create *MetaDataCreate
+	}
+
+	// MetaDataUpsert is the "OnConflict" setter.
+	MetaDataUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetSchemaType sets the "schema_type" field.
+func (u *MetaDataUpsert) SetSchemaType(v string) *MetaDataUpsert {
+	u.Set(metadata.FieldSchemaType, v)
+	return u
+}
+
+// UpdateSchemaType sets the "schema_type" field to the value that was provided on create.
+func (u *MetaDataUpsert) UpdateSchemaType() *MetaDataUpsert {
+	u.SetExcluded(metadata.FieldSchemaType)
+	return u
+}
+
+// SetPropertyIri sets the "property_iri" field.
+func (u *MetaDataUpsert) SetPropertyIri(v string) *MetaDataUpsert {
+	u.Set(metadata.FieldPropertyIri, v)
+	return u
+}
+
+// UpdatePropertyIri sets the "property_iri" field to the value that was provided on create.
+func (u *MetaDataUpsert) UpdatePropertyIri() *MetaDataUpsert {
+	u.SetExcluded(metadata.FieldPropertyIri)
+	return u
+}
+
+// SetValue sets the "value" field.
+func (u *MetaDataUpsert) SetValue(v map[string]interface{}) *MetaDataUpsert {
+	u.Set(metadata.FieldValue, v)
+	return u
+}
+
+// UpdateValue sets the "value" field to the value that was provided on create.
+func (u *MetaDataUpsert) UpdateValue() *MetaDataUpsert {
+	u.SetExcluded(metadata.FieldValue)
+	return u
+}
+
+// ClearValue clears the value of the "value" field.
+func (u *MetaDataUpsert) ClearValue() *MetaDataUpsert {
+	u.SetNull(metadata.FieldValue)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create.
+// Using this option is equivalent to using:
+//
+//	client.MetaData.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//		).
+//		Exec(ctx)
+func (u *MetaDataUpsertOne) UpdateNewValues() *MetaDataUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(metadata.FieldCreatedAt)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.MetaData.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *MetaDataUpsertOne) Ignore() *MetaDataUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *MetaDataUpsertOne) DoNothing() *MetaDataUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the MetaDataCreate.OnConflict
+// documentation for more info.
+func (u *MetaDataUpsertOne) Update(set func(*MetaDataUpsert)) *MetaDataUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&MetaDataUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetSchemaType sets the "schema_type" field.
+func (u *MetaDataUpsertOne) SetSchemaType(v string) *MetaDataUpsertOne {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.SetSchemaType(v)
+	})
+}
+
+// UpdateSchemaType sets the "schema_type" field to the value that was provided on create.
+func (u *MetaDataUpsertOne) UpdateSchemaType() *MetaDataUpsertOne {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.UpdateSchemaType()
+	})
+}
+
+// SetPropertyIri sets the "property_iri" field.
+func (u *MetaDataUpsertOne) SetPropertyIri(v string) *MetaDataUpsertOne {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.SetPropertyIri(v)
+	})
+}
+
+// UpdatePropertyIri sets the "property_iri" field to the value that was provided on create.
+func (u *MetaDataUpsertOne) UpdatePropertyIri() *MetaDataUpsertOne {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.UpdatePropertyIri()
+	})
+}
+
+// SetValue sets the "value" field.
+func (u *MetaDataUpsertOne) SetValue(v map[string]interface{}) *MetaDataUpsertOne {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.SetValue(v)
+	})
+}
+
+// UpdateValue sets the "value" field to the value that was provided on create.
+func (u *MetaDataUpsertOne) UpdateValue() *MetaDataUpsertOne {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.UpdateValue()
+	})
+}
+
+// ClearValue clears the value of the "value" field.
+func (u *MetaDataUpsertOne) ClearValue() *MetaDataUpsertOne {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.ClearValue()
+	})
+}
+
+// Exec executes the query.
+func (u *MetaDataUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for MetaDataCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *MetaDataUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *MetaDataUpsertOne) ID(ctx context.Context) (id int, err error) {
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *MetaDataUpsertOne) IDX(ctx context.Context) int {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // MetaDataCreateBulk is the builder for creating many MetaData entities in bulk.
 type MetaDataCreateBulk struct {
 	config
 	err      error
 	builders []*MetaDataCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the MetaData entities in the database.
@@ -232,6 +454,7 @@ func (_c *MetaDataCreateBulk) Save(ctx context.Context) ([]*MetaData, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -282,6 +505,166 @@ func (_c *MetaDataCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *MetaDataCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.MetaData.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.MetaDataUpsert) {
+//			SetSchemaType(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *MetaDataCreateBulk) OnConflict(opts ...sql.ConflictOption) *MetaDataUpsertBulk {
+	_c.conflict = opts
+	return &MetaDataUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.MetaData.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *MetaDataCreateBulk) OnConflictColumns(columns ...string) *MetaDataUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &MetaDataUpsertBulk{
+		create: _c,
+	}
+}
+
+// MetaDataUpsertBulk is the builder for "upsert"-ing
+// a bulk of MetaData nodes.
+type MetaDataUpsertBulk struct {
+	create *MetaDataCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.MetaData.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//		).
+//		Exec(ctx)
+func (u *MetaDataUpsertBulk) UpdateNewValues() *MetaDataUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(metadata.FieldCreatedAt)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.MetaData.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *MetaDataUpsertBulk) Ignore() *MetaDataUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *MetaDataUpsertBulk) DoNothing() *MetaDataUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the MetaDataCreateBulk.OnConflict
+// documentation for more info.
+func (u *MetaDataUpsertBulk) Update(set func(*MetaDataUpsert)) *MetaDataUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&MetaDataUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetSchemaType sets the "schema_type" field.
+func (u *MetaDataUpsertBulk) SetSchemaType(v string) *MetaDataUpsertBulk {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.SetSchemaType(v)
+	})
+}
+
+// UpdateSchemaType sets the "schema_type" field to the value that was provided on create.
+func (u *MetaDataUpsertBulk) UpdateSchemaType() *MetaDataUpsertBulk {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.UpdateSchemaType()
+	})
+}
+
+// SetPropertyIri sets the "property_iri" field.
+func (u *MetaDataUpsertBulk) SetPropertyIri(v string) *MetaDataUpsertBulk {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.SetPropertyIri(v)
+	})
+}
+
+// UpdatePropertyIri sets the "property_iri" field to the value that was provided on create.
+func (u *MetaDataUpsertBulk) UpdatePropertyIri() *MetaDataUpsertBulk {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.UpdatePropertyIri()
+	})
+}
+
+// SetValue sets the "value" field.
+func (u *MetaDataUpsertBulk) SetValue(v map[string]interface{}) *MetaDataUpsertBulk {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.SetValue(v)
+	})
+}
+
+// UpdateValue sets the "value" field to the value that was provided on create.
+func (u *MetaDataUpsertBulk) UpdateValue() *MetaDataUpsertBulk {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.UpdateValue()
+	})
+}
+
+// ClearValue clears the value of the "value" field.
+func (u *MetaDataUpsertBulk) ClearValue() *MetaDataUpsertBulk {
+	return u.Update(func(s *MetaDataUpsert) {
+		s.ClearValue()
+	})
+}
+
+// Exec executes the query.
+func (u *MetaDataUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the MetaDataCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for MetaDataCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *MetaDataUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

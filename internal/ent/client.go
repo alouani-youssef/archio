@@ -19,6 +19,7 @@ import (
 	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
+	"archio/internal/ent/versionprocessing"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
@@ -48,6 +49,8 @@ type Client struct {
 	Object *ObjectClient
 	// ObjectVersion is the client for interacting with the ObjectVersion builders.
 	ObjectVersion *ObjectVersionClient
+	// VersionProcessing is the client for interacting with the VersionProcessing builders.
+	VersionProcessing *VersionProcessingClient
 }
 
 // NewClient creates a new client configured with the given options.
@@ -67,6 +70,7 @@ func (c *Client) init() {
 	c.MetaData = NewMetaDataClient(c.config)
 	c.Object = NewObjectClient(c.config)
 	c.ObjectVersion = NewObjectVersionClient(c.config)
+	c.VersionProcessing = NewVersionProcessingClient(c.config)
 }
 
 type (
@@ -157,16 +161,17 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:              ctx,
-		config:           cfg,
-		ApiKey:           NewApiKeyClient(cfg),
-		Bucket:           NewBucketClient(cfg),
-		Chunk:            NewChunkClient(cfg),
-		ExactSearchValue: NewExactSearchValueClient(cfg),
-		Group:            NewGroupClient(cfg),
-		MetaData:         NewMetaDataClient(cfg),
-		Object:           NewObjectClient(cfg),
-		ObjectVersion:    NewObjectVersionClient(cfg),
+		ctx:               ctx,
+		config:            cfg,
+		ApiKey:            NewApiKeyClient(cfg),
+		Bucket:            NewBucketClient(cfg),
+		Chunk:             NewChunkClient(cfg),
+		ExactSearchValue:  NewExactSearchValueClient(cfg),
+		Group:             NewGroupClient(cfg),
+		MetaData:          NewMetaDataClient(cfg),
+		Object:            NewObjectClient(cfg),
+		ObjectVersion:     NewObjectVersionClient(cfg),
+		VersionProcessing: NewVersionProcessingClient(cfg),
 	}, nil
 }
 
@@ -184,16 +189,17 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:              ctx,
-		config:           cfg,
-		ApiKey:           NewApiKeyClient(cfg),
-		Bucket:           NewBucketClient(cfg),
-		Chunk:            NewChunkClient(cfg),
-		ExactSearchValue: NewExactSearchValueClient(cfg),
-		Group:            NewGroupClient(cfg),
-		MetaData:         NewMetaDataClient(cfg),
-		Object:           NewObjectClient(cfg),
-		ObjectVersion:    NewObjectVersionClient(cfg),
+		ctx:               ctx,
+		config:            cfg,
+		ApiKey:            NewApiKeyClient(cfg),
+		Bucket:            NewBucketClient(cfg),
+		Chunk:             NewChunkClient(cfg),
+		ExactSearchValue:  NewExactSearchValueClient(cfg),
+		Group:             NewGroupClient(cfg),
+		MetaData:          NewMetaDataClient(cfg),
+		Object:            NewObjectClient(cfg),
+		ObjectVersion:     NewObjectVersionClient(cfg),
+		VersionProcessing: NewVersionProcessingClient(cfg),
 	}, nil
 }
 
@@ -224,7 +230,7 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.ApiKey, c.Bucket, c.Chunk, c.ExactSearchValue, c.Group, c.MetaData, c.Object,
-		c.ObjectVersion,
+		c.ObjectVersion, c.VersionProcessing,
 	} {
 		n.Use(hooks...)
 	}
@@ -235,7 +241,7 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.ApiKey, c.Bucket, c.Chunk, c.ExactSearchValue, c.Group, c.MetaData, c.Object,
-		c.ObjectVersion,
+		c.ObjectVersion, c.VersionProcessing,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -260,6 +266,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Object.mutate(ctx, m)
 	case *ObjectVersionMutation:
 		return c.ObjectVersion.mutate(ctx, m)
+	case *VersionProcessingMutation:
+		return c.VersionProcessing.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
 	}
@@ -1544,6 +1552,38 @@ func (c *ObjectVersionClient) QueryObject(_m *ObjectVersion) *ObjectQuery {
 	return query
 }
 
+// QueryProcessing queries the processing edge of a ObjectVersion.
+func (c *ObjectVersionClient) QueryProcessing(_m *ObjectVersion) *VersionProcessingQuery {
+	query := (&VersionProcessingClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(objectversion.Table, objectversion.FieldID, id),
+			sqlgraph.To(versionprocessing.Table, versionprocessing.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, objectversion.ProcessingTable, objectversion.ProcessingColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryDuplicates queries the duplicates edge of a ObjectVersion.
+func (c *ObjectVersionClient) QueryDuplicates(_m *ObjectVersion) *VersionProcessingQuery {
+	query := (&VersionProcessingClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(objectversion.Table, objectversion.FieldID, id),
+			sqlgraph.To(versionprocessing.Table, versionprocessing.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, objectversion.DuplicatesTable, objectversion.DuplicatesColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *ObjectVersionClient) Hooks() []Hook {
 	return c.hooks.ObjectVersion
@@ -1569,14 +1609,179 @@ func (c *ObjectVersionClient) mutate(ctx context.Context, m *ObjectVersionMutati
 	}
 }
 
+// VersionProcessingClient is a client for the VersionProcessing schema.
+type VersionProcessingClient struct {
+	config
+}
+
+// NewVersionProcessingClient returns a client for the VersionProcessing from the given config.
+func NewVersionProcessingClient(c config) *VersionProcessingClient {
+	return &VersionProcessingClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `versionprocessing.Hooks(f(g(h())))`.
+func (c *VersionProcessingClient) Use(hooks ...Hook) {
+	c.hooks.VersionProcessing = append(c.hooks.VersionProcessing, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `versionprocessing.Intercept(f(g(h())))`.
+func (c *VersionProcessingClient) Intercept(interceptors ...Interceptor) {
+	c.inters.VersionProcessing = append(c.inters.VersionProcessing, interceptors...)
+}
+
+// Create returns a builder for creating a VersionProcessing entity.
+func (c *VersionProcessingClient) Create() *VersionProcessingCreate {
+	mutation := newVersionProcessingMutation(c.config, OpCreate)
+	return &VersionProcessingCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of VersionProcessing entities.
+func (c *VersionProcessingClient) CreateBulk(builders ...*VersionProcessingCreate) *VersionProcessingCreateBulk {
+	return &VersionProcessingCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *VersionProcessingClient) MapCreateBulk(slice any, setFunc func(*VersionProcessingCreate, int)) *VersionProcessingCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &VersionProcessingCreateBulk{err: fmt.Errorf("calling to VersionProcessingClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*VersionProcessingCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &VersionProcessingCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for VersionProcessing.
+func (c *VersionProcessingClient) Update() *VersionProcessingUpdate {
+	mutation := newVersionProcessingMutation(c.config, OpUpdate)
+	return &VersionProcessingUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *VersionProcessingClient) UpdateOne(_m *VersionProcessing) *VersionProcessingUpdateOne {
+	mutation := newVersionProcessingMutation(c.config, OpUpdateOne, withVersionProcessing(_m))
+	return &VersionProcessingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *VersionProcessingClient) UpdateOneID(id int) *VersionProcessingUpdateOne {
+	mutation := newVersionProcessingMutation(c.config, OpUpdateOne, withVersionProcessingID(id))
+	return &VersionProcessingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for VersionProcessing.
+func (c *VersionProcessingClient) Delete() *VersionProcessingDelete {
+	mutation := newVersionProcessingMutation(c.config, OpDelete)
+	return &VersionProcessingDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *VersionProcessingClient) DeleteOne(_m *VersionProcessing) *VersionProcessingDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *VersionProcessingClient) DeleteOneID(id int) *VersionProcessingDeleteOne {
+	builder := c.Delete().Where(versionprocessing.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &VersionProcessingDeleteOne{builder}
+}
+
+// Query returns a query builder for VersionProcessing.
+func (c *VersionProcessingClient) Query() *VersionProcessingQuery {
+	return &VersionProcessingQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeVersionProcessing},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a VersionProcessing entity by its id.
+func (c *VersionProcessingClient) Get(ctx context.Context, id int) (*VersionProcessing, error) {
+	return c.Query().Where(versionprocessing.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *VersionProcessingClient) GetX(ctx context.Context, id int) *VersionProcessing {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryVersion queries the version edge of a VersionProcessing.
+func (c *VersionProcessingClient) QueryVersion(_m *VersionProcessing) *ObjectVersionQuery {
+	query := (&ObjectVersionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(versionprocessing.Table, versionprocessing.FieldID, id),
+			sqlgraph.To(objectversion.Table, objectversion.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, true, versionprocessing.VersionTable, versionprocessing.VersionColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryDuplicateOf queries the duplicate_of edge of a VersionProcessing.
+func (c *VersionProcessingClient) QueryDuplicateOf(_m *VersionProcessing) *ObjectVersionQuery {
+	query := (&ObjectVersionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(versionprocessing.Table, versionprocessing.FieldID, id),
+			sqlgraph.To(objectversion.Table, objectversion.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, versionprocessing.DuplicateOfTable, versionprocessing.DuplicateOfColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *VersionProcessingClient) Hooks() []Hook {
+	return c.hooks.VersionProcessing
+}
+
+// Interceptors returns the client interceptors.
+func (c *VersionProcessingClient) Interceptors() []Interceptor {
+	return c.inters.VersionProcessing
+}
+
+func (c *VersionProcessingClient) mutate(ctx context.Context, m *VersionProcessingMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&VersionProcessingCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&VersionProcessingUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&VersionProcessingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&VersionProcessingDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown VersionProcessing mutation op: %q", m.Op())
+	}
+}
+
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object,
-		ObjectVersion []ent.Hook
+		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object, ObjectVersion,
+		VersionProcessing []ent.Hook
 	}
 	inters struct {
-		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object,
-		ObjectVersion []ent.Interceptor
+		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object, ObjectVersion,
+		VersionProcessing []ent.Interceptor
 	}
 )

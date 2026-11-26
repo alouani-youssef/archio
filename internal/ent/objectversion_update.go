@@ -5,6 +5,7 @@ package ent
 import (
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
+	"archio/internal/ent/versionprocessing"
 	"context"
 	"errors"
 	"fmt"
@@ -27,9 +28,70 @@ func (_u *ObjectVersionUpdate) Where(ps ...predicate.ObjectVersion) *ObjectVersi
 	return _u
 }
 
+// SetProcessingID sets the "processing" edge to the VersionProcessing entity by ID.
+func (_u *ObjectVersionUpdate) SetProcessingID(id int) *ObjectVersionUpdate {
+	_u.mutation.SetProcessingID(id)
+	return _u
+}
+
+// SetNillableProcessingID sets the "processing" edge to the VersionProcessing entity by ID if the given value is not nil.
+func (_u *ObjectVersionUpdate) SetNillableProcessingID(id *int) *ObjectVersionUpdate {
+	if id != nil {
+		_u = _u.SetProcessingID(*id)
+	}
+	return _u
+}
+
+// SetProcessing sets the "processing" edge to the VersionProcessing entity.
+func (_u *ObjectVersionUpdate) SetProcessing(v *VersionProcessing) *ObjectVersionUpdate {
+	return _u.SetProcessingID(v.ID)
+}
+
+// AddDuplicateIDs adds the "duplicates" edge to the VersionProcessing entity by IDs.
+func (_u *ObjectVersionUpdate) AddDuplicateIDs(ids ...int) *ObjectVersionUpdate {
+	_u.mutation.AddDuplicateIDs(ids...)
+	return _u
+}
+
+// AddDuplicates adds the "duplicates" edges to the VersionProcessing entity.
+func (_u *ObjectVersionUpdate) AddDuplicates(v ...*VersionProcessing) *ObjectVersionUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddDuplicateIDs(ids...)
+}
+
 // Mutation returns the ObjectVersionMutation object of the builder.
 func (_u *ObjectVersionUpdate) Mutation() *ObjectVersionMutation {
 	return _u.mutation
+}
+
+// ClearProcessing clears the "processing" edge to the VersionProcessing entity.
+func (_u *ObjectVersionUpdate) ClearProcessing() *ObjectVersionUpdate {
+	_u.mutation.ClearProcessing()
+	return _u
+}
+
+// ClearDuplicates clears all "duplicates" edges to the VersionProcessing entity.
+func (_u *ObjectVersionUpdate) ClearDuplicates() *ObjectVersionUpdate {
+	_u.mutation.ClearDuplicates()
+	return _u
+}
+
+// RemoveDuplicateIDs removes the "duplicates" edge to VersionProcessing entities by IDs.
+func (_u *ObjectVersionUpdate) RemoveDuplicateIDs(ids ...int) *ObjectVersionUpdate {
+	_u.mutation.RemoveDuplicateIDs(ids...)
+	return _u
+}
+
+// RemoveDuplicates removes "duplicates" edges to VersionProcessing entities.
+func (_u *ObjectVersionUpdate) RemoveDuplicates(v ...*VersionProcessing) *ObjectVersionUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveDuplicateIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -79,6 +141,80 @@ func (_u *ObjectVersionUpdate) sqlSave(ctx context.Context) (_node int, err erro
 			}
 		}
 	}
+	if _u.mutation.ProcessingCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   objectversion.ProcessingTable,
+			Columns: []string{objectversion.ProcessingColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ProcessingIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   objectversion.ProcessingTable,
+			Columns: []string{objectversion.ProcessingColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.DuplicatesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.DuplicatesTable,
+			Columns: []string{objectversion.DuplicatesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedDuplicatesIDs(); len(nodes) > 0 && !_u.mutation.DuplicatesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.DuplicatesTable,
+			Columns: []string{objectversion.DuplicatesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.DuplicatesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.DuplicatesTable,
+			Columns: []string{objectversion.DuplicatesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{objectversion.Label}
@@ -99,9 +235,70 @@ type ObjectVersionUpdateOne struct {
 	mutation *ObjectVersionMutation
 }
 
+// SetProcessingID sets the "processing" edge to the VersionProcessing entity by ID.
+func (_u *ObjectVersionUpdateOne) SetProcessingID(id int) *ObjectVersionUpdateOne {
+	_u.mutation.SetProcessingID(id)
+	return _u
+}
+
+// SetNillableProcessingID sets the "processing" edge to the VersionProcessing entity by ID if the given value is not nil.
+func (_u *ObjectVersionUpdateOne) SetNillableProcessingID(id *int) *ObjectVersionUpdateOne {
+	if id != nil {
+		_u = _u.SetProcessingID(*id)
+	}
+	return _u
+}
+
+// SetProcessing sets the "processing" edge to the VersionProcessing entity.
+func (_u *ObjectVersionUpdateOne) SetProcessing(v *VersionProcessing) *ObjectVersionUpdateOne {
+	return _u.SetProcessingID(v.ID)
+}
+
+// AddDuplicateIDs adds the "duplicates" edge to the VersionProcessing entity by IDs.
+func (_u *ObjectVersionUpdateOne) AddDuplicateIDs(ids ...int) *ObjectVersionUpdateOne {
+	_u.mutation.AddDuplicateIDs(ids...)
+	return _u
+}
+
+// AddDuplicates adds the "duplicates" edges to the VersionProcessing entity.
+func (_u *ObjectVersionUpdateOne) AddDuplicates(v ...*VersionProcessing) *ObjectVersionUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddDuplicateIDs(ids...)
+}
+
 // Mutation returns the ObjectVersionMutation object of the builder.
 func (_u *ObjectVersionUpdateOne) Mutation() *ObjectVersionMutation {
 	return _u.mutation
+}
+
+// ClearProcessing clears the "processing" edge to the VersionProcessing entity.
+func (_u *ObjectVersionUpdateOne) ClearProcessing() *ObjectVersionUpdateOne {
+	_u.mutation.ClearProcessing()
+	return _u
+}
+
+// ClearDuplicates clears all "duplicates" edges to the VersionProcessing entity.
+func (_u *ObjectVersionUpdateOne) ClearDuplicates() *ObjectVersionUpdateOne {
+	_u.mutation.ClearDuplicates()
+	return _u
+}
+
+// RemoveDuplicateIDs removes the "duplicates" edge to VersionProcessing entities by IDs.
+func (_u *ObjectVersionUpdateOne) RemoveDuplicateIDs(ids ...int) *ObjectVersionUpdateOne {
+	_u.mutation.RemoveDuplicateIDs(ids...)
+	return _u
+}
+
+// RemoveDuplicates removes "duplicates" edges to VersionProcessing entities.
+func (_u *ObjectVersionUpdateOne) RemoveDuplicates(v ...*VersionProcessing) *ObjectVersionUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveDuplicateIDs(ids...)
 }
 
 // Where appends a list predicates to the ObjectVersionUpdate builder.
@@ -180,6 +377,80 @@ func (_u *ObjectVersionUpdateOne) sqlSave(ctx context.Context) (_node *ObjectVer
 				ps[i](selector)
 			}
 		}
+	}
+	if _u.mutation.ProcessingCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   objectversion.ProcessingTable,
+			Columns: []string{objectversion.ProcessingColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ProcessingIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   objectversion.ProcessingTable,
+			Columns: []string{objectversion.ProcessingColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.DuplicatesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.DuplicatesTable,
+			Columns: []string{objectversion.DuplicatesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedDuplicatesIDs(); len(nodes) > 0 && !_u.mutation.DuplicatesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.DuplicatesTable,
+			Columns: []string{objectversion.DuplicatesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.DuplicatesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.DuplicatesTable,
+			Columns: []string{objectversion.DuplicatesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	_node = &ObjectVersion{config: _u.config}
 	_spec.Assign = _node.assignValues

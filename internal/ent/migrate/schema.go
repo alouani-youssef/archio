@@ -3,6 +3,7 @@
 package migrate
 
 import (
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/dialect/sql/schema"
 	"entgo.io/ent/schema/field"
 )
@@ -226,6 +227,59 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{ObjectVersionsColumns[5], ObjectVersionsColumns[6]},
 			},
+			{
+				Name:    "objectversion_checksum_sha256_size",
+				Unique:  false,
+				Columns: []*schema.Column{ObjectVersionsColumns[2], ObjectVersionsColumns[1]},
+			},
+		},
+	}
+	// VersionProcessingColumns holds the columns for the "version_processing" table.
+	VersionProcessingColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "phase", Type: field.TypeEnum, Enums: []string{"deduplication"}},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"pending", "running", "retrying", "completed", "failed", "skipped"}, Default: "pending"},
+		{Name: "skip_reason", Type: field.TypeEnum, Nullable: true, Enums: []string{"duplicate", "unsupported_content_type"}},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "last_error", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "lease_until", Type: field.TypeTime, Nullable: true},
+		{Name: "started_at", Type: field.TypeTime, Nullable: true},
+		{Name: "finished_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "object_version_processing", Type: field.TypeUUID, Unique: true},
+		{Name: "object_version_duplicates", Type: field.TypeUUID, Nullable: true},
+	}
+	// VersionProcessingTable holds the schema information for the "version_processing" table.
+	VersionProcessingTable = &schema.Table{
+		Name:       "version_processing",
+		Columns:    VersionProcessingColumns,
+		PrimaryKey: []*schema.Column{VersionProcessingColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "version_processing_object_versions_processing",
+				Columns:    []*schema.Column{VersionProcessingColumns[11]},
+				RefColumns: []*schema.Column{ObjectVersionsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "version_processing_object_versions_duplicates",
+				Columns:    []*schema.Column{VersionProcessingColumns[12]},
+				RefColumns: []*schema.Column{ObjectVersionsColumns[0]},
+				OnDelete:   schema.SetNull,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "versionprocessing_object_version_processing",
+				Unique:  true,
+				Columns: []*schema.Column{VersionProcessingColumns[11]},
+			},
+			{
+				Name:    "versionprocessing_status_phase",
+				Unique:  false,
+				Columns: []*schema.Column{VersionProcessingColumns[2], VersionProcessingColumns[1]},
+			},
 		},
 	}
 	// Tables holds all the tables in the schema.
@@ -238,6 +292,7 @@ var (
 		MetaDataTable,
 		ObjectsTable,
 		ObjectVersionsTable,
+		VersionProcessingTable,
 	}
 )
 
@@ -250,4 +305,9 @@ func init() {
 	ObjectsTable.ForeignKeys[0].RefTable = BucketsTable
 	ObjectsTable.ForeignKeys[1].RefTable = ObjectVersionsTable
 	ObjectVersionsTable.ForeignKeys[0].RefTable = ObjectsTable
+	VersionProcessingTable.ForeignKeys[0].RefTable = ObjectVersionsTable
+	VersionProcessingTable.ForeignKeys[1].RefTable = ObjectVersionsTable
+	VersionProcessingTable.Annotation = &entsql.Annotation{
+		Table: "version_processing",
+	}
 }

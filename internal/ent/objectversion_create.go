@@ -5,11 +5,14 @@ package ent
 import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
+	"archio/internal/ent/versionprocessing"
 	"context"
 	"errors"
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
@@ -20,6 +23,7 @@ type ObjectVersionCreate struct {
 	config
 	mutation *ObjectVersionMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetSize sets the "size" field.
@@ -83,6 +87,40 @@ func (_c *ObjectVersionCreate) SetObjectID(id int) *ObjectVersionCreate {
 // SetObject sets the "object" edge to the Object entity.
 func (_c *ObjectVersionCreate) SetObject(v *Object) *ObjectVersionCreate {
 	return _c.SetObjectID(v.ID)
+}
+
+// SetProcessingID sets the "processing" edge to the VersionProcessing entity by ID.
+func (_c *ObjectVersionCreate) SetProcessingID(id int) *ObjectVersionCreate {
+	_c.mutation.SetProcessingID(id)
+	return _c
+}
+
+// SetNillableProcessingID sets the "processing" edge to the VersionProcessing entity by ID if the given value is not nil.
+func (_c *ObjectVersionCreate) SetNillableProcessingID(id *int) *ObjectVersionCreate {
+	if id != nil {
+		_c = _c.SetProcessingID(*id)
+	}
+	return _c
+}
+
+// SetProcessing sets the "processing" edge to the VersionProcessing entity.
+func (_c *ObjectVersionCreate) SetProcessing(v *VersionProcessing) *ObjectVersionCreate {
+	return _c.SetProcessingID(v.ID)
+}
+
+// AddDuplicateIDs adds the "duplicates" edge to the VersionProcessing entity by IDs.
+func (_c *ObjectVersionCreate) AddDuplicateIDs(ids ...int) *ObjectVersionCreate {
+	_c.mutation.AddDuplicateIDs(ids...)
+	return _c
+}
+
+// AddDuplicates adds the "duplicates" edges to the VersionProcessing entity.
+func (_c *ObjectVersionCreate) AddDuplicates(v ...*VersionProcessing) *ObjectVersionCreate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddDuplicateIDs(ids...)
 }
 
 // Mutation returns the ObjectVersionMutation object of the builder.
@@ -201,6 +239,7 @@ func (_c *ObjectVersionCreate) createSpec() (*ObjectVersion, *sqlgraph.CreateSpe
 		_node = &ObjectVersion{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(objectversion.Table, sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = &id
@@ -242,7 +281,189 @@ func (_c *ObjectVersionCreate) createSpec() (*ObjectVersion, *sqlgraph.CreateSpe
 		_node.object_versions = &nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
+	if nodes := _c.mutation.ProcessingIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   objectversion.ProcessingTable,
+			Columns: []string{objectversion.ProcessingColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.DuplicatesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.DuplicatesTable,
+			Columns: []string{objectversion.DuplicatesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
 	return _node, _spec
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.ObjectVersion.Create().
+//		SetSize(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ObjectVersionUpsert) {
+//			SetSize(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ObjectVersionCreate) OnConflict(opts ...sql.ConflictOption) *ObjectVersionUpsertOne {
+	_c.conflict = opts
+	return &ObjectVersionUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.ObjectVersion.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ObjectVersionCreate) OnConflictColumns(columns ...string) *ObjectVersionUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ObjectVersionUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// ObjectVersionUpsertOne is the builder for "upsert"-ing
+	//  one ObjectVersion node.
+	ObjectVersionUpsertOne struct {
+		create *ObjectVersionCreate
+	}
+
+	// ObjectVersionUpsert is the "OnConflict" setter.
+	ObjectVersionUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.ObjectVersion.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(objectversion.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ObjectVersionUpsertOne) UpdateNewValues() *ObjectVersionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(objectversion.FieldID)
+		}
+		if _, exists := u.create.mutation.Size(); exists {
+			s.SetIgnore(objectversion.FieldSize)
+		}
+		if _, exists := u.create.mutation.ChecksumSha256(); exists {
+			s.SetIgnore(objectversion.FieldChecksumSha256)
+		}
+		if _, exists := u.create.mutation.ContentType(); exists {
+			s.SetIgnore(objectversion.FieldContentType)
+		}
+		if _, exists := u.create.mutation.StorageKey(); exists {
+			s.SetIgnore(objectversion.FieldStorageKey)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(objectversion.FieldCreatedAt)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.ObjectVersion.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *ObjectVersionUpsertOne) Ignore() *ObjectVersionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ObjectVersionUpsertOne) DoNothing() *ObjectVersionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ObjectVersionCreate.OnConflict
+// documentation for more info.
+func (u *ObjectVersionUpsertOne) Update(set func(*ObjectVersionUpsert)) *ObjectVersionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ObjectVersionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// Exec executes the query.
+func (u *ObjectVersionUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ObjectVersionCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ObjectVersionUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *ObjectVersionUpsertOne) ID(ctx context.Context) (id uuid.UUID, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: ObjectVersionUpsertOne.ID is not supported by MySQL driver. Use ObjectVersionUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *ObjectVersionUpsertOne) IDX(ctx context.Context) uuid.UUID {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
 }
 
 // ObjectVersionCreateBulk is the builder for creating many ObjectVersion entities in bulk.
@@ -250,6 +471,7 @@ type ObjectVersionCreateBulk struct {
 	config
 	err      error
 	builders []*ObjectVersionCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the ObjectVersion entities in the database.
@@ -279,6 +501,7 @@ func (_c *ObjectVersionCreateBulk) Save(ctx context.Context) ([]*ObjectVersion, 
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -325,6 +548,135 @@ func (_c *ObjectVersionCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *ObjectVersionCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.ObjectVersion.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ObjectVersionUpsert) {
+//			SetSize(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ObjectVersionCreateBulk) OnConflict(opts ...sql.ConflictOption) *ObjectVersionUpsertBulk {
+	_c.conflict = opts
+	return &ObjectVersionUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.ObjectVersion.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ObjectVersionCreateBulk) OnConflictColumns(columns ...string) *ObjectVersionUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ObjectVersionUpsertBulk{
+		create: _c,
+	}
+}
+
+// ObjectVersionUpsertBulk is the builder for "upsert"-ing
+// a bulk of ObjectVersion nodes.
+type ObjectVersionUpsertBulk struct {
+	create *ObjectVersionCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.ObjectVersion.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(objectversion.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ObjectVersionUpsertBulk) UpdateNewValues() *ObjectVersionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(objectversion.FieldID)
+			}
+			if _, exists := b.mutation.Size(); exists {
+				s.SetIgnore(objectversion.FieldSize)
+			}
+			if _, exists := b.mutation.ChecksumSha256(); exists {
+				s.SetIgnore(objectversion.FieldChecksumSha256)
+			}
+			if _, exists := b.mutation.ContentType(); exists {
+				s.SetIgnore(objectversion.FieldContentType)
+			}
+			if _, exists := b.mutation.StorageKey(); exists {
+				s.SetIgnore(objectversion.FieldStorageKey)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(objectversion.FieldCreatedAt)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.ObjectVersion.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *ObjectVersionUpsertBulk) Ignore() *ObjectVersionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ObjectVersionUpsertBulk) DoNothing() *ObjectVersionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ObjectVersionCreateBulk.OnConflict
+// documentation for more info.
+func (u *ObjectVersionUpsertBulk) Update(set func(*ObjectVersionUpsert)) *ObjectVersionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ObjectVersionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// Exec executes the query.
+func (u *ObjectVersionUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the ObjectVersionCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ObjectVersionCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ObjectVersionUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }
