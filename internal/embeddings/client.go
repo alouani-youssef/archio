@@ -16,10 +16,11 @@ import (
 // Dimensions is the vector size of ibm-granite/granite-embedding-278m-multilingual.
 const Dimensions = 768
 
-const (
-	defaultBatchSize = 32
-	defaultTimeout   = 2 * time.Minute
-)
+// MaxBatch is the most inputs the client sends in one request. It matches
+// TEI's default --max-client-batch-size (32); larger requests are rejected.
+const MaxBatch = 32
+
+const defaultTimeout = 2 * time.Minute
 
 // ErrUnavailable marks failures that are worth retrying: network errors, 5xx and 429.
 var ErrUnavailable = errors.New("embeddings: service unavailable")
@@ -38,15 +39,16 @@ type Client struct {
 	http      *http.Client
 }
 
-// New builds a Client, applying defaults for BatchSize and HTTPClient.
+// New builds a Client. BatchSize is clamped to [1, MaxBatch], with 0 or less
+// meaning MaxBatch; a nil HTTPClient gets a default with a timeout.
 func New(cfg Config) *Client {
 	c := &Client{
 		baseURL:   strings.TrimRight(cfg.BaseURL, "/"),
 		batchSize: cfg.BatchSize,
 		http:      cfg.HTTPClient,
 	}
-	if c.batchSize <= 0 {
-		c.batchSize = defaultBatchSize
+	if c.batchSize <= 0 || c.batchSize > MaxBatch {
+		c.batchSize = MaxBatch
 	}
 	if c.http == nil {
 		c.http = &http.Client{Timeout: defaultTimeout}

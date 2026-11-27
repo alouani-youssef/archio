@@ -2,9 +2,13 @@ package embedding_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 
 	"archio/internal/embeddings"
@@ -50,6 +54,51 @@ func seed(t *testing.T, f *testutil.Fixture, contents ...string) *ent.ObjectVers
 func nullCount(t *testing.T, f *testutil.Fixture, v *ent.ObjectVersion) int {
 	t.Helper()
 	return f.Client.Chunk.Query().Where(chunk.HasVersionWith(objectversion.ID(v.ID)), chunk.EmbeddingIsNil()).CountX(context.Background())
+}
+
+// EMBEDDINGS_BATCH is the write-batch size and may exceed TEI's request
+// limit: the client splits each write batch into requests of at most 32.
+func TestEmbedding_WriteBatchLargerThanServerLimit(t *testing.T) {
+	f := testutil.NewFixture(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	var sizes []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Inputs []string }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		sizes = append(sizes, len(req.Inputs))
+		mu.Unlock()
+		if len(req.Inputs) > 32 {
+			http.Error(w, "batch size too large", http.StatusUnprocessableEntity)
+			return
+		}
+		out := make([][]float32, len(req.Inputs))
+		for i := range out {
+			out[i] = make([]float32, embeddings.Dimensions)
+			out[i][0] = 1
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	defer srv.Close()
+
+	contents := make([]string, 40)
+	for i := range contents {
+		contents[i] = fmt.Sprintf("chunk %d", i)
+	}
+	v := seed(t, f, contents...)
+	client := embeddings.New(embeddings.Config{BaseURL: srv.URL, BatchSize: 100})
+	if _, err := embedding.New(f.Client, client, 100).Run(ctx, v, f.Event(v)); err != nil {
+		t.Fatal(err)
+	}
+	if n := nullCount(t, f, v); n != 0 {
+		t.Fatalf("null chunks = %d, want 0", n)
+	}
+	if !slices.Equal(sizes, []int{32, 8}) {
+		t.Fatalf("request sizes = %v, want [32 8]", sizes)
+	}
 }
 
 func TestEmbedding_FillsNullOnly(t *testing.T) {

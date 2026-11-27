@@ -72,6 +72,56 @@ func TestEmbed_BatchesInOrder(t *testing.T) {
 	}
 }
 
+// TEI rejects requests with more than max-client-batch-size inputs (32 in
+// Compose), so the client never sends more than MaxBatch however it is configured.
+func TestEmbed_BatchSizeClampedToMax(t *testing.T) {
+	var mu sync.Mutex
+	var sizes []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req embedRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		sizes = append(sizes, len(req.Inputs))
+		mu.Unlock()
+		if len(req.Inputs) > MaxBatch {
+			http.Error(w, "batch size too large", http.StatusUnprocessableEntity)
+			return
+		}
+		out := make([][]float32, len(req.Inputs))
+		for i := range out {
+			out[i] = vec(Dimensions, 1)
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	defer srv.Close()
+
+	if MaxBatch != 32 {
+		t.Fatalf("MaxBatch = %d, want 32", MaxBatch)
+	}
+	for _, size := range []int{0, -1, 100} {
+		sizes = nil
+		got, err := New(Config{BaseURL: srv.URL, BatchSize: size}).Embed(context.Background(), make([]string, 70))
+		if err != nil {
+			t.Fatalf("BatchSize %d: %v", size, err)
+		}
+		if len(got) != 70 {
+			t.Fatalf("BatchSize %d: got %d vectors", size, len(got))
+		}
+		if len(sizes) != 3 || sizes[0] != 32 || sizes[1] != 32 || sizes[2] != 6 {
+			t.Fatalf("BatchSize %d: batch sizes = %v", size, sizes)
+		}
+	}
+	sizes = nil
+	if _, err := New(Config{BaseURL: srv.URL, BatchSize: 10}).Embed(context.Background(), make([]string, 25)); err != nil {
+		t.Fatal(err)
+	}
+	if len(sizes) != 3 || sizes[0] != 10 || sizes[2] != 5 {
+		t.Fatalf("BatchSize 10: batch sizes = %v", sizes)
+	}
+}
+
 func TestEmbed_DimensionMismatch(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode([][]float32{vec(767, 1)})
