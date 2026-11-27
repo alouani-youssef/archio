@@ -13,8 +13,10 @@ import (
 	"archio/internal/ent/chunk"
 	"archio/internal/ent/objectversion"
 	"archio/internal/processing"
+	"archio/internal/processing/indexing"
 	"archio/internal/processing/quality"
 	"archio/internal/testutil"
+	"archio/internal/textindex"
 	"github.com/pgvector/pgvector-go"
 )
 
@@ -141,5 +143,30 @@ func TestQualityPhase_ManyChunks(t *testing.T) {
 		if c.Quality == nil || *c.Quality != want {
 			t.Fatalf("chunk %d: %v, want %s", i, c.Quality, want)
 		}
+	}
+}
+
+func TestQualityPhase_RerunUnindexes(t *testing.T) {
+	f := testutil.NewFixture(t)
+	ctx := context.Background()
+	v := seed(t, f, paragraph)
+	run(t, f, chunkquality.DefaultConfig(), v)
+	vec := pgvector.NewVector(make([]float32, embeddings.Dimensions))
+	f.Client.Chunk.Update().Where(chunk.HasVersionWith(objectversion.ID(v.ID))).SetEmbedding(&vec).ExecX(ctx)
+	if _, err := indexing.New(f.Client).Run(ctx, v, f.Event(v)); err != nil {
+		t.Fatal(err)
+	}
+	strict := chunkquality.DefaultConfig()
+	strict.MinChars = 5000
+	run(t, f, strict, v)
+	s, err := textindex.LoadStats(ctx, f.Client, f.Bucket.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Chunks != 0 || s.Terms != 0 {
+		t.Fatalf("stats after stricter rerun = %d/%d, want 0/0", s.Chunks, s.Terms)
+	}
+	if err := textindex.Verify(ctx, f.Client, f.Bucket.ID); err != nil {
+		t.Fatalf("Verify: %v", err)
 	}
 }

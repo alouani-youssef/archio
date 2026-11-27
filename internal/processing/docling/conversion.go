@@ -20,6 +20,8 @@ import (
 	"archio/internal/processing"
 	"archio/internal/schemaorg"
 	"archio/internal/storage"
+	"archio/internal/textindex"
+	"github.com/google/uuid"
 )
 
 // chunkBatch bounds rows per bulk insert (PostgreSQL limits bind parameters).
@@ -99,6 +101,14 @@ func (c *Conversion) store(ctx context.Context, v *ent.ObjectVersion, contentTyp
 		}
 	}()
 
+	// A rerun replaces the chunks: their counts leave the lexical index first.
+	bucketID, err := tx.ObjectVersion.Query().Where(objectversion.ID(v.ID)).QueryObject().QueryBucket().OnlyID(ctx)
+	if err != nil {
+		return err
+	}
+	if err = textindex.Unindex(ctx, tx, bucketID, []uuid.UUID{v.ID}); err != nil {
+		return err
+	}
 	if _, err = tx.Chunk.Delete().Where(chunk.HasVersionWith(objectversion.ID(v.ID))).Exec(ctx); err != nil {
 		return err
 	}

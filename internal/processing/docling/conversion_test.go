@@ -18,8 +18,10 @@ import (
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/versionprocessing"
 	"archio/internal/processing"
+	"archio/internal/processing/indexing"
 	"archio/internal/storage"
 	"archio/internal/testutil"
+	"archio/internal/textindex"
 	"github.com/pgvector/pgvector-go"
 )
 
@@ -321,5 +323,37 @@ func TestConversion_RerunResetsQuality(t *testing.T) {
 		if ch.Quality != nil || ch.Embedding != nil {
 			t.Fatalf("chunk %d: quality %v, embedding set %v", ch.Position, ch.Quality, ch.Embedding != nil)
 		}
+	}
+}
+
+func TestConversion_RerunUnindexes(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	v := e.version(t, "application/pdf", "u.pdf")
+	c := NewConversion(e.Client, e.blobs, &fakeConverter{result: fixtureResult(t)})
+	if _, err := c.Run(ctx, v, e.Event(v)); err != nil {
+		t.Fatal(err)
+	}
+	vec := pgvector.NewVector(make([]float32, embeddings.Dimensions))
+	e.Client.Chunk.Update().Where(chunk.HasVersionWith(objectversion.ID(v.ID))).
+		SetQuality(chunk.QualityAccepted).SetEmbedding(&vec).ExecX(ctx)
+	if _, err := indexing.New(e.Client).Run(ctx, v, e.Event(v)); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := textindex.LoadStats(ctx, e.Client, e.Bucket.ID, nil); s.Chunks == 0 {
+		t.Fatal("nothing indexed before the rerun")
+	}
+	if _, err := c.Run(ctx, v, e.Event(v)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := textindex.LoadStats(ctx, e.Client, e.Bucket.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Chunks != 0 || s.Terms != 0 {
+		t.Fatalf("stats after rerun = %d/%d, want 0/0", s.Chunks, s.Terms)
+	}
+	if err := textindex.Verify(ctx, e.Client, e.Bucket.ID); err != nil {
+		t.Fatalf("Verify: %v", err)
 	}
 }

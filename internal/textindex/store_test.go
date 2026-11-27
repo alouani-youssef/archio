@@ -217,3 +217,13 @@ func TestIndex_OtherBucketUntouched(t *testing.T) {
 	verify(t, f)
 	verify(t, other)
 }
+
+func TestVerify_DetectsUnsearchableIndexedChunk(t *testing.T) {
+	f := testutil.NewFixture(t)
+	_, chunks := seedVersion(t, f, "meeting agenda")
+	index(t, f, chunks)
+	f.Client.Chunk.UpdateOneID(chunks[0].ID).SetQuality(chunk.QualityRejected).ClearEmbedding().ExecX(context.Background())
+	if err := textindex.Verify(context.Background(), f.Client, f.Bucket.ID); err == nil {
+		t.Fatal("Verify = nil, want an error for an indexed chunk that is no longer searchable")
+	}
+}

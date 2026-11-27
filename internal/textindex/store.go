@@ -222,8 +222,9 @@ WHERE chunk_id = ANY($1::bigint[]) AND term = ANY($2::text[])`, ids, terms)
 }
 
 // Verify recounts the bucket's document frequencies and totals from its
-// chunk_terms and indexed chunks and reports the first differences with the
-// stored counts. nil means the counts are exact.
+// chunk_terms and indexed chunks, reports the first differences with the
+// stored counts, and reports indexed chunks that are no longer searchable.
+// nil means the counts are exact.
 func Verify(ctx context.Context, db DB, bucketID int) error {
 	const inBucket = `FROM chunks c
 JOIN object_versions ov ON ov.id = c.object_version_chunks
@@ -269,6 +270,24 @@ ORDER BY 1 LIMIT 10`, bucketID)
 		}
 		if wantN != gotN || wantT != gotT {
 			diffs = append(diffs, fmt.Sprintf("totals stored %d chunks/%d terms, recount %d/%d", gotN, gotT, wantN, wantT))
+		}
+	}
+	if err := closeRows(rows); err != nil {
+		return err
+	}
+	rows, err = db.QueryContext(ctx, `SELECT count(*) `+inBucket+` AND c.term_count IS NOT NULL
+	AND (c.embedding IS NULL OR c.quality IS NULL OR c.quality NOT IN ('accepted', 'flagged'))`, bucketID)
+	if err != nil {
+		return fmt.Errorf("textindex: check searchability: %w", err)
+	}
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if n > 0 {
+			diffs = append(diffs, fmt.Sprintf("%d indexed chunks are not searchable", n))
 		}
 	}
 	if err := closeRows(rows); err != nil {

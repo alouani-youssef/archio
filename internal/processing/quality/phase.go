@@ -13,6 +13,8 @@ import (
 	"archio/internal/ent/objectversion"
 	"archio/internal/events"
 	"archio/internal/processing"
+	"archio/internal/textindex"
+	"github.com/google/uuid"
 )
 
 // updateBatch bounds the chunk ids per UPDATE (PostgreSQL bind parameters).
@@ -75,7 +77,11 @@ func (p *Phase) Run(ctx context.Context, v *ent.ObjectVersion, _ events.ObjectVe
 	}
 	sort.Strings(keys) // deterministic statement order
 
-	if err := p.write(ctx, keys, groups); err != nil {
+	bucketID, err := v.QueryObject().QueryBucket().OnlyID(ctx)
+	if err != nil {
+		return processing.PhaseOutcome{}, fmt.Errorf("load bucket of version: %w", err)
+	}
+	if err := p.write(ctx, v.ID, bucketID, keys, groups); err != nil {
 		return processing.PhaseOutcome{}, err
 	}
 	slog.Info("chunk quality", "versionId", v.ID, "accepted", counts[chunkquality.Accepted],
@@ -83,7 +89,7 @@ func (p *Phase) Run(ctx context.Context, v *ent.ObjectVersion, _ events.ObjectVe
 	return processing.PhaseOutcome{}, nil
 }
 
-func (p *Phase) write(ctx context.Context, keys []string, groups map[string]*group) (err error) {
+func (p *Phase) write(ctx context.Context, versionID uuid.UUID, bucketID int, keys []string, groups map[string]*group) (err error) {
 	tx, err := p.client.Tx(ctx)
 	if err != nil {
 		return fmt.Errorf("begin quality write: %w", err)
@@ -93,6 +99,11 @@ func (p *Phase) write(ctx context.Context, keys []string, groups map[string]*gro
 			_ = tx.Rollback()
 		}
 	}()
+	// New verdicts may make chunks unsearchable: the version leaves the
+	// lexical index until the indexing phase counts it again.
+	if err = textindex.Unindex(ctx, tx, bucketID, []uuid.UUID{versionID}); err != nil {
+		return err
+	}
 	for _, k := range keys {
 		g := groups[k]
 		for start := 0; start < len(g.ids); start += updateBatch {
