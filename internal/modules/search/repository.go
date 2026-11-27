@@ -33,7 +33,12 @@ type Hit struct {
 
 // repository runs the search SQL on the raw pool: pgvector ordering,
 // DISTINCT ON and CTEs are beyond Ent's query builder.
-type repository struct{ db *sql.DB }
+type repository struct {
+	db *sql.DB
+	// tune, when set (tests only), returns extra SET LOCAL statements run
+	// before the approximate query (exact=false) or its exact re-run.
+	tune func(exact bool) []string
+}
 
 // args collects positional parameters. Only placeholders ($n) are ever
 // formatted into SQL; every value travels as a parameter.
@@ -153,6 +158,8 @@ LIMIT ` + a.add(p.Limit)
 	} else {
 		// MATERIALIZED keeps the index-ordered LIMIT inside; relaxed_order
 		// iterative scans may return near-sorted rows, so re-sort outside.
+		// The inner ORDER BY must stay the bare distance: any extra sort key
+		// (even a tie-break) stops PostgreSQL from using the HNSW index.
 		q = with + `hits AS MATERIALIZED (
 	SELECT ` + hitColumns + `
 	` + hitFrom + filters.String() + `
@@ -180,8 +187,43 @@ func (r *repository) search(ctx context.Context, bucketID int, p Params, vec []f
 	if _, err := tx.ExecContext(ctx, "SET LOCAL hnsw.iterative_scan = relaxed_order"); err != nil {
 		return nil, fmt.Errorf("search: set iterative scan: %w", err)
 	}
+	if err := r.applyTune(ctx, tx, false); err != nil {
+		return nil, err
+	}
 
 	q, qargs := buildQuery(bucketID, p, vec)
+	hits, err := queryHits(ctx, tx, q, qargs)
+	if err != nil {
+		return nil, err
+	}
+	// The HNSW scan is approximate: with a selective filter on a large table
+	// it can stop before finding limit matches although more exist. A short
+	// chunk-mode result is therefore re-run once without index scans, which
+	// is exact (and cheap when few chunks match). Version mode never takes
+	// the HNSW path (it orders by version first).
+	if p.GroupBy == groupByChunk && len(hits) < p.Limit {
+		if _, err := tx.ExecContext(ctx, "SET LOCAL enable_indexscan = off"); err != nil {
+			return nil, fmt.Errorf("search: disable index scan: %w", err)
+		}
+		if err := r.applyTune(ctx, tx, true); err != nil {
+			return nil, err
+		}
+		if hits, err = queryHits(ctx, tx, q, qargs); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := loadMetadata(ctx, tx, hits); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("search: commit: %w", err)
+	}
+	return hits, nil
+}
+
+// queryHits runs the search SQL and scans its rows, ranked in order.
+func queryHits(ctx context.Context, tx *sql.Tx, q string, qargs []any) ([]Hit, error) {
 	rows, err := tx.QueryContext(ctx, q, qargs...)
 	if err != nil {
 		return nil, fmt.Errorf("search: query: %w", err)
@@ -223,13 +265,6 @@ func (r *repository) search(ctx context.Context, bucketID int, p Params, vec []f
 	}
 	if err := rows.Close(); err != nil {
 		return nil, fmt.Errorf("search: close rows: %w", err)
-	}
-
-	if err := loadMetadata(ctx, tx, hits); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("search: commit: %w", err)
 	}
 	return hits, nil
 }
@@ -286,6 +321,18 @@ func loadMetadata(ctx context.Context, tx *sql.Tx, hits []Hit) error {
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("search: metadata rows: %w", err)
+	}
+	return nil
+}
+
+func (r *repository) applyTune(ctx context.Context, tx *sql.Tx, exact bool) error {
+	if r.tune == nil {
+		return nil
+	}
+	for _, stmt := range r.tune(exact) {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("search: tune: %w", err)
+		}
 	}
 	return nil
 }
