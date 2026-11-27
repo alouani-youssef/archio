@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"archio/internal/chunkquality"
 	"archio/internal/ent/chunk"
 	"archio/internal/ent/objectversion"
 	"context"
@@ -45,6 +46,26 @@ func (_c *ChunkCreate) SetHeadings(v []string) *ChunkCreate {
 // SetPages sets the "pages" field.
 func (_c *ChunkCreate) SetPages(v []int) *ChunkCreate {
 	_c.mutation.SetPages(v)
+	return _c
+}
+
+// SetQuality sets the "quality" field.
+func (_c *ChunkCreate) SetQuality(v chunk.Quality) *ChunkCreate {
+	_c.mutation.SetQuality(v)
+	return _c
+}
+
+// SetNillableQuality sets the "quality" field if the given value is not nil.
+func (_c *ChunkCreate) SetNillableQuality(v *chunk.Quality) *ChunkCreate {
+	if v != nil {
+		_c.SetQuality(*v)
+	}
+	return _c
+}
+
+// SetQualityReasons sets the "quality_reasons" field.
+func (_c *ChunkCreate) SetQualityReasons(v []chunkquality.Reason) *ChunkCreate {
+	_c.mutation.SetQualityReasons(v)
 	return _c
 }
 
@@ -115,6 +136,11 @@ func (_c *ChunkCreate) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Chunk.content": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.Quality(); ok {
+		if err := chunk.QualityValidator(v); err != nil {
+			return &ValidationError{Name: "quality", err: fmt.Errorf(`ent: validator failed for field "Chunk.quality": %w`, err)}
+		}
+	}
 	if len(_c.mutation.VersionIDs()) == 0 {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required edge "Chunk.version"`)}
 	}
@@ -160,6 +186,14 @@ func (_c *ChunkCreate) createSpec() (*Chunk, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Pages(); ok {
 		_spec.SetField(chunk.FieldPages, field.TypeJSON, value)
 		_node.Pages = value
+	}
+	if value, ok := _c.mutation.Quality(); ok {
+		_spec.SetField(chunk.FieldQuality, field.TypeEnum, value)
+		_node.Quality = &value
+	}
+	if value, ok := _c.mutation.QualityReasons(); ok {
+		_spec.SetField(chunk.FieldQualityReasons, field.TypeJSON, value)
+		_node.QualityReasons = value
 	}
 	if value, ok := _c.mutation.Embedding(); ok {
 		_spec.SetField(chunk.FieldEmbedding, field.TypeOther, value)
@@ -300,6 +334,42 @@ func (u *ChunkUpsert) ClearPages() *ChunkUpsert {
 	return u
 }
 
+// SetQuality sets the "quality" field.
+func (u *ChunkUpsert) SetQuality(v chunk.Quality) *ChunkUpsert {
+	u.Set(chunk.FieldQuality, v)
+	return u
+}
+
+// UpdateQuality sets the "quality" field to the value that was provided on create.
+func (u *ChunkUpsert) UpdateQuality() *ChunkUpsert {
+	u.SetExcluded(chunk.FieldQuality)
+	return u
+}
+
+// ClearQuality clears the value of the "quality" field.
+func (u *ChunkUpsert) ClearQuality() *ChunkUpsert {
+	u.SetNull(chunk.FieldQuality)
+	return u
+}
+
+// SetQualityReasons sets the "quality_reasons" field.
+func (u *ChunkUpsert) SetQualityReasons(v []chunkquality.Reason) *ChunkUpsert {
+	u.Set(chunk.FieldQualityReasons, v)
+	return u
+}
+
+// UpdateQualityReasons sets the "quality_reasons" field to the value that was provided on create.
+func (u *ChunkUpsert) UpdateQualityReasons() *ChunkUpsert {
+	u.SetExcluded(chunk.FieldQualityReasons)
+	return u
+}
+
+// ClearQualityReasons clears the value of the "quality_reasons" field.
+func (u *ChunkUpsert) ClearQualityReasons() *ChunkUpsert {
+	u.SetNull(chunk.FieldQualityReasons)
+	return u
+}
+
 // SetEmbedding sets the "embedding" field.
 func (u *ChunkUpsert) SetEmbedding(v *pgvector.Vector) *ChunkUpsert {
 	u.Set(chunk.FieldEmbedding, v)
@@ -432,6 +502,48 @@ func (u *ChunkUpsertOne) UpdatePages() *ChunkUpsertOne {
 func (u *ChunkUpsertOne) ClearPages() *ChunkUpsertOne {
 	return u.Update(func(s *ChunkUpsert) {
 		s.ClearPages()
+	})
+}
+
+// SetQuality sets the "quality" field.
+func (u *ChunkUpsertOne) SetQuality(v chunk.Quality) *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.SetQuality(v)
+	})
+}
+
+// UpdateQuality sets the "quality" field to the value that was provided on create.
+func (u *ChunkUpsertOne) UpdateQuality() *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.UpdateQuality()
+	})
+}
+
+// ClearQuality clears the value of the "quality" field.
+func (u *ChunkUpsertOne) ClearQuality() *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.ClearQuality()
+	})
+}
+
+// SetQualityReasons sets the "quality_reasons" field.
+func (u *ChunkUpsertOne) SetQualityReasons(v []chunkquality.Reason) *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.SetQualityReasons(v)
+	})
+}
+
+// UpdateQualityReasons sets the "quality_reasons" field to the value that was provided on create.
+func (u *ChunkUpsertOne) UpdateQualityReasons() *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.UpdateQualityReasons()
+	})
+}
+
+// ClearQualityReasons clears the value of the "quality_reasons" field.
+func (u *ChunkUpsertOne) ClearQualityReasons() *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.ClearQualityReasons()
 	})
 }
 
@@ -733,6 +845,48 @@ func (u *ChunkUpsertBulk) UpdatePages() *ChunkUpsertBulk {
 func (u *ChunkUpsertBulk) ClearPages() *ChunkUpsertBulk {
 	return u.Update(func(s *ChunkUpsert) {
 		s.ClearPages()
+	})
+}
+
+// SetQuality sets the "quality" field.
+func (u *ChunkUpsertBulk) SetQuality(v chunk.Quality) *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.SetQuality(v)
+	})
+}
+
+// UpdateQuality sets the "quality" field to the value that was provided on create.
+func (u *ChunkUpsertBulk) UpdateQuality() *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.UpdateQuality()
+	})
+}
+
+// ClearQuality clears the value of the "quality" field.
+func (u *ChunkUpsertBulk) ClearQuality() *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.ClearQuality()
+	})
+}
+
+// SetQualityReasons sets the "quality_reasons" field.
+func (u *ChunkUpsertBulk) SetQualityReasons(v []chunkquality.Reason) *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.SetQualityReasons(v)
+	})
+}
+
+// UpdateQualityReasons sets the "quality_reasons" field to the value that was provided on create.
+func (u *ChunkUpsertBulk) UpdateQualityReasons() *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.UpdateQualityReasons()
+	})
+}
+
+// ClearQualityReasons clears the value of the "quality_reasons" field.
+func (u *ChunkUpsertBulk) ClearQualityReasons() *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.ClearQualityReasons()
 	})
 }
 

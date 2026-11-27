@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"archio/internal/chunkquality"
 	"archio/internal/ent/apikey"
 	"archio/internal/ent/bucket"
 	"archio/internal/ent/chunk"
@@ -1650,23 +1651,26 @@ func (m *BucketMutation) ResetEdge(name string) error {
 // ChunkMutation represents an operation that mutates the Chunk nodes in the graph.
 type ChunkMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *int
-	position       *int
-	addposition    *int
-	content        *string
-	headings       *[]string
-	appendheadings []string
-	pages          *[]int
-	appendpages    []int
-	embedding      **pgvector.Vector
-	clearedFields  map[string]struct{}
-	version        *uuid.UUID
-	clearedversion bool
-	done           bool
-	oldValue       func(context.Context) (*Chunk, error)
-	predicates     []predicate.Chunk
+	op                    Op
+	typ                   string
+	id                    *int
+	position              *int
+	addposition           *int
+	content               *string
+	headings              *[]string
+	appendheadings        []string
+	pages                 *[]int
+	appendpages           []int
+	quality               *chunk.Quality
+	quality_reasons       *[]chunkquality.Reason
+	appendquality_reasons []chunkquality.Reason
+	embedding             **pgvector.Vector
+	clearedFields         map[string]struct{}
+	version               *uuid.UUID
+	clearedversion        bool
+	done                  bool
+	oldValue              func(context.Context) (*Chunk, error)
+	predicates            []predicate.Chunk
 }
 
 var _ ent.Mutation = (*ChunkMutation)(nil)
@@ -1989,6 +1993,120 @@ func (m *ChunkMutation) ResetPages() {
 	delete(m.clearedFields, chunk.FieldPages)
 }
 
+// SetQuality sets the "quality" field.
+func (m *ChunkMutation) SetQuality(c chunk.Quality) {
+	m.quality = &c
+}
+
+// Quality returns the value of the "quality" field in the mutation.
+func (m *ChunkMutation) Quality() (r chunk.Quality, exists bool) {
+	v := m.quality
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldQuality returns the old "quality" field's value of the Chunk entity.
+// If the Chunk object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChunkMutation) OldQuality(ctx context.Context) (v *chunk.Quality, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldQuality is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldQuality requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldQuality: %w", err)
+	}
+	return oldValue.Quality, nil
+}
+
+// ClearQuality clears the value of the "quality" field.
+func (m *ChunkMutation) ClearQuality() {
+	m.quality = nil
+	m.clearedFields[chunk.FieldQuality] = struct{}{}
+}
+
+// QualityCleared returns if the "quality" field was cleared in this mutation.
+func (m *ChunkMutation) QualityCleared() bool {
+	_, ok := m.clearedFields[chunk.FieldQuality]
+	return ok
+}
+
+// ResetQuality resets all changes to the "quality" field.
+func (m *ChunkMutation) ResetQuality() {
+	m.quality = nil
+	delete(m.clearedFields, chunk.FieldQuality)
+}
+
+// SetQualityReasons sets the "quality_reasons" field.
+func (m *ChunkMutation) SetQualityReasons(c []chunkquality.Reason) {
+	m.quality_reasons = &c
+	m.appendquality_reasons = nil
+}
+
+// QualityReasons returns the value of the "quality_reasons" field in the mutation.
+func (m *ChunkMutation) QualityReasons() (r []chunkquality.Reason, exists bool) {
+	v := m.quality_reasons
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldQualityReasons returns the old "quality_reasons" field's value of the Chunk entity.
+// If the Chunk object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChunkMutation) OldQualityReasons(ctx context.Context) (v []chunkquality.Reason, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldQualityReasons is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldQualityReasons requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldQualityReasons: %w", err)
+	}
+	return oldValue.QualityReasons, nil
+}
+
+// AppendQualityReasons adds c to the "quality_reasons" field.
+func (m *ChunkMutation) AppendQualityReasons(c []chunkquality.Reason) {
+	m.appendquality_reasons = append(m.appendquality_reasons, c...)
+}
+
+// AppendedQualityReasons returns the list of values that were appended to the "quality_reasons" field in this mutation.
+func (m *ChunkMutation) AppendedQualityReasons() ([]chunkquality.Reason, bool) {
+	if len(m.appendquality_reasons) == 0 {
+		return nil, false
+	}
+	return m.appendquality_reasons, true
+}
+
+// ClearQualityReasons clears the value of the "quality_reasons" field.
+func (m *ChunkMutation) ClearQualityReasons() {
+	m.quality_reasons = nil
+	m.appendquality_reasons = nil
+	m.clearedFields[chunk.FieldQualityReasons] = struct{}{}
+}
+
+// QualityReasonsCleared returns if the "quality_reasons" field was cleared in this mutation.
+func (m *ChunkMutation) QualityReasonsCleared() bool {
+	_, ok := m.clearedFields[chunk.FieldQualityReasons]
+	return ok
+}
+
+// ResetQualityReasons resets all changes to the "quality_reasons" field.
+func (m *ChunkMutation) ResetQualityReasons() {
+	m.quality_reasons = nil
+	m.appendquality_reasons = nil
+	delete(m.clearedFields, chunk.FieldQualityReasons)
+}
+
 // SetEmbedding sets the "embedding" field.
 func (m *ChunkMutation) SetEmbedding(pg *pgvector.Vector) {
 	m.embedding = &pg
@@ -2111,7 +2229,7 @@ func (m *ChunkMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ChunkMutation) Fields() []string {
-	fields := make([]string, 0, 5)
+	fields := make([]string, 0, 7)
 	if m.position != nil {
 		fields = append(fields, chunk.FieldPosition)
 	}
@@ -2123,6 +2241,12 @@ func (m *ChunkMutation) Fields() []string {
 	}
 	if m.pages != nil {
 		fields = append(fields, chunk.FieldPages)
+	}
+	if m.quality != nil {
+		fields = append(fields, chunk.FieldQuality)
+	}
+	if m.quality_reasons != nil {
+		fields = append(fields, chunk.FieldQualityReasons)
 	}
 	if m.embedding != nil {
 		fields = append(fields, chunk.FieldEmbedding)
@@ -2143,6 +2267,10 @@ func (m *ChunkMutation) Field(name string) (ent.Value, bool) {
 		return m.Headings()
 	case chunk.FieldPages:
 		return m.Pages()
+	case chunk.FieldQuality:
+		return m.Quality()
+	case chunk.FieldQualityReasons:
+		return m.QualityReasons()
 	case chunk.FieldEmbedding:
 		return m.Embedding()
 	}
@@ -2162,6 +2290,10 @@ func (m *ChunkMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldHeadings(ctx)
 	case chunk.FieldPages:
 		return m.OldPages(ctx)
+	case chunk.FieldQuality:
+		return m.OldQuality(ctx)
+	case chunk.FieldQualityReasons:
+		return m.OldQualityReasons(ctx)
 	case chunk.FieldEmbedding:
 		return m.OldEmbedding(ctx)
 	}
@@ -2200,6 +2332,20 @@ func (m *ChunkMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPages(v)
+		return nil
+	case chunk.FieldQuality:
+		v, ok := value.(chunk.Quality)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetQuality(v)
+		return nil
+	case chunk.FieldQualityReasons:
+		v, ok := value.([]chunkquality.Reason)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetQualityReasons(v)
 		return nil
 	case chunk.FieldEmbedding:
 		v, ok := value.(*pgvector.Vector)
@@ -2259,6 +2405,12 @@ func (m *ChunkMutation) ClearedFields() []string {
 	if m.FieldCleared(chunk.FieldPages) {
 		fields = append(fields, chunk.FieldPages)
 	}
+	if m.FieldCleared(chunk.FieldQuality) {
+		fields = append(fields, chunk.FieldQuality)
+	}
+	if m.FieldCleared(chunk.FieldQualityReasons) {
+		fields = append(fields, chunk.FieldQualityReasons)
+	}
 	if m.FieldCleared(chunk.FieldEmbedding) {
 		fields = append(fields, chunk.FieldEmbedding)
 	}
@@ -2282,6 +2434,12 @@ func (m *ChunkMutation) ClearField(name string) error {
 	case chunk.FieldPages:
 		m.ClearPages()
 		return nil
+	case chunk.FieldQuality:
+		m.ClearQuality()
+		return nil
+	case chunk.FieldQualityReasons:
+		m.ClearQualityReasons()
+		return nil
 	case chunk.FieldEmbedding:
 		m.ClearEmbedding()
 		return nil
@@ -2304,6 +2462,12 @@ func (m *ChunkMutation) ResetField(name string) error {
 		return nil
 	case chunk.FieldPages:
 		m.ResetPages()
+		return nil
+	case chunk.FieldQuality:
+		m.ResetQuality()
+		return nil
+	case chunk.FieldQualityReasons:
+		m.ResetQualityReasons()
 		return nil
 	case chunk.FieldEmbedding:
 		m.ResetEmbedding()

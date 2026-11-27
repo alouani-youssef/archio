@@ -1,6 +1,7 @@
 package config
 
 import (
+	"archio/internal/chunkquality"
 	"archio/pkg/constants"
 	"fmt"
 	"strings"
@@ -646,5 +647,67 @@ func TestLoadFrom_RequiresEmbeddingsURL(t *testing.T) {
 		if _, err := LoadFrom(env, LoadOptions{AllowEmptyOptional: true}); err == nil || !strings.Contains(err.Error(), "EMBEDDINGS_URL") {
 			t.Fatalf("%q: got %v, want EMBEDDINGS_URL error", v, err)
 		}
+	}
+}
+
+func TestLoadWorker_ChunkQualityDefaults(t *testing.T) {
+	cfg, err := LoadWorkerFrom(workerEnv(), loadOpts())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Worker.ChunkQuality != chunkquality.DefaultConfig() {
+		t.Fatalf("got %+v", cfg.Worker.ChunkQuality)
+	}
+}
+
+func TestLoadWorker_ChunkQualityOverrides(t *testing.T) {
+	env := workerEnv()
+	for k, v := range map[string]string{
+		"CHUNK_QUALITY_ENABLED":                "false",
+		"CHUNK_QUALITY_MIN_CHARS":              "40",
+		"CHUNK_QUALITY_MIN_TOKENS":             "6",
+		"CHUNK_QUALITY_MIN_ALPHA_RATIO":        "0.25",
+		"CHUNK_QUALITY_REJECT_NUMERIC_ONLY":    "false",
+		"CHUNK_QUALITY_NUMERIC_ONLY_MAX_CHARS": "60",
+		"CHUNK_QUALITY_REPEAT_MIN":             "4",
+		"CHUNK_QUALITY_REPEAT_MAX_CHARS":       "150",
+		"CHUNK_QUALITY_MAX_STOPWORD_RATIO":     "0.7",
+		"CHUNK_QUALITY_MAX_SHORT_TOKEN_RATIO":  "0.55",
+		"CHUNK_QUALITY_MAX_MIXED_TOKEN_RATIO":  "0.35",
+		"CHUNK_QUALITY_SOLE_CHUNK_MIN_WORDS":   "3",
+	} {
+		env[k] = v
+	}
+	cfg, err := LoadWorkerFrom(env, loadOpts())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := chunkquality.Config{Enabled: false, MinChars: 40, MinTokens: 6, MinAlphaRatio: 0.25, RejectNumericOnly: false,
+		NumericOnlyMaxChars: 60, RepeatMin: 4, RepeatMaxChars: 150, MaxStopwordRatio: 0.7, MaxShortTokenRatio: 0.55,
+		MaxMixedTokenRatio: 0.35, SoleChunkMinWords: 3}
+	if cfg.Worker.ChunkQuality != want {
+		t.Fatalf("got %+v", cfg.Worker.ChunkQuality)
+	}
+}
+
+func TestLoadWorker_ChunkQualityInvalid(t *testing.T) {
+	for _, kv := range [][2]string{
+		{"CHUNK_QUALITY_MIN_ALPHA_RATIO", "1.5"},
+		{"CHUNK_QUALITY_MIN_CHARS", "-1"},
+		{"CHUNK_QUALITY_REPEAT_MIN", "1"},
+		{"CHUNK_QUALITY_MAX_STOPWORD_RATIO", "abc"},
+		{"CHUNK_QUALITY_MIN_TOKENS", "x"},
+		{"CHUNK_QUALITY_REPEAT_MAX_CHARS", "0"},
+		{"CHUNK_QUALITY_NUMERIC_ONLY_MAX_CHARS", "0"},
+		{"CHUNK_QUALITY_SOLE_CHUNK_MIN_WORDS", "-2"},
+		{"CHUNK_QUALITY_ENABLED", "maybe"},
+	} {
+		t.Run(kv[0]+"="+kv[1], func(t *testing.T) {
+			env := workerEnv()
+			env[kv[0]] = kv[1]
+			if _, err := LoadWorkerFrom(env, loadOpts()); err == nil || !strings.Contains(err.Error(), kv[0]) {
+				t.Fatalf("expected error mentioning %s, got %v", kv[0], err)
+			}
+		})
 	}
 }

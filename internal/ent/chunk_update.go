@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"archio/internal/chunkquality"
 	"archio/internal/ent/chunk"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
@@ -102,6 +103,44 @@ func (_u *ChunkUpdate) ClearPages() *ChunkUpdate {
 	return _u
 }
 
+// SetQuality sets the "quality" field.
+func (_u *ChunkUpdate) SetQuality(v chunk.Quality) *ChunkUpdate {
+	_u.mutation.SetQuality(v)
+	return _u
+}
+
+// SetNillableQuality sets the "quality" field if the given value is not nil.
+func (_u *ChunkUpdate) SetNillableQuality(v *chunk.Quality) *ChunkUpdate {
+	if v != nil {
+		_u.SetQuality(*v)
+	}
+	return _u
+}
+
+// ClearQuality clears the value of the "quality" field.
+func (_u *ChunkUpdate) ClearQuality() *ChunkUpdate {
+	_u.mutation.ClearQuality()
+	return _u
+}
+
+// SetQualityReasons sets the "quality_reasons" field.
+func (_u *ChunkUpdate) SetQualityReasons(v []chunkquality.Reason) *ChunkUpdate {
+	_u.mutation.SetQualityReasons(v)
+	return _u
+}
+
+// AppendQualityReasons appends value to the "quality_reasons" field.
+func (_u *ChunkUpdate) AppendQualityReasons(v []chunkquality.Reason) *ChunkUpdate {
+	_u.mutation.AppendQualityReasons(v)
+	return _u
+}
+
+// ClearQualityReasons clears the value of the "quality_reasons" field.
+func (_u *ChunkUpdate) ClearQualityReasons() *ChunkUpdate {
+	_u.mutation.ClearQualityReasons()
+	return _u
+}
+
 // SetEmbedding sets the "embedding" field.
 func (_u *ChunkUpdate) SetEmbedding(v *pgvector.Vector) *ChunkUpdate {
 	_u.mutation.SetEmbedding(v)
@@ -175,6 +214,11 @@ func (_u *ChunkUpdate) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Chunk.content": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Quality(); ok {
+		if err := chunk.QualityValidator(v); err != nil {
+			return &ValidationError{Name: "quality", err: fmt.Errorf(`ent: validator failed for field "Chunk.quality": %w`, err)}
+		}
+	}
 	if _u.mutation.VersionCleared() && len(_u.mutation.VersionIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Chunk.version"`)
 	}
@@ -223,6 +267,23 @@ func (_u *ChunkUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.PagesCleared() {
 		_spec.ClearField(chunk.FieldPages, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Quality(); ok {
+		_spec.SetField(chunk.FieldQuality, field.TypeEnum, value)
+	}
+	if _u.mutation.QualityCleared() {
+		_spec.ClearField(chunk.FieldQuality, field.TypeEnum)
+	}
+	if value, ok := _u.mutation.QualityReasons(); ok {
+		_spec.SetField(chunk.FieldQualityReasons, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedQualityReasons(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, chunk.FieldQualityReasons, value)
+		})
+	}
+	if _u.mutation.QualityReasonsCleared() {
+		_spec.ClearField(chunk.FieldQualityReasons, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.Embedding(); ok {
 		_spec.SetField(chunk.FieldEmbedding, field.TypeOther, value)
@@ -350,6 +411,44 @@ func (_u *ChunkUpdateOne) ClearPages() *ChunkUpdateOne {
 	return _u
 }
 
+// SetQuality sets the "quality" field.
+func (_u *ChunkUpdateOne) SetQuality(v chunk.Quality) *ChunkUpdateOne {
+	_u.mutation.SetQuality(v)
+	return _u
+}
+
+// SetNillableQuality sets the "quality" field if the given value is not nil.
+func (_u *ChunkUpdateOne) SetNillableQuality(v *chunk.Quality) *ChunkUpdateOne {
+	if v != nil {
+		_u.SetQuality(*v)
+	}
+	return _u
+}
+
+// ClearQuality clears the value of the "quality" field.
+func (_u *ChunkUpdateOne) ClearQuality() *ChunkUpdateOne {
+	_u.mutation.ClearQuality()
+	return _u
+}
+
+// SetQualityReasons sets the "quality_reasons" field.
+func (_u *ChunkUpdateOne) SetQualityReasons(v []chunkquality.Reason) *ChunkUpdateOne {
+	_u.mutation.SetQualityReasons(v)
+	return _u
+}
+
+// AppendQualityReasons appends value to the "quality_reasons" field.
+func (_u *ChunkUpdateOne) AppendQualityReasons(v []chunkquality.Reason) *ChunkUpdateOne {
+	_u.mutation.AppendQualityReasons(v)
+	return _u
+}
+
+// ClearQualityReasons clears the value of the "quality_reasons" field.
+func (_u *ChunkUpdateOne) ClearQualityReasons() *ChunkUpdateOne {
+	_u.mutation.ClearQualityReasons()
+	return _u
+}
+
 // SetEmbedding sets the "embedding" field.
 func (_u *ChunkUpdateOne) SetEmbedding(v *pgvector.Vector) *ChunkUpdateOne {
 	_u.mutation.SetEmbedding(v)
@@ -436,6 +535,11 @@ func (_u *ChunkUpdateOne) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Chunk.content": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Quality(); ok {
+		if err := chunk.QualityValidator(v); err != nil {
+			return &ValidationError{Name: "quality", err: fmt.Errorf(`ent: validator failed for field "Chunk.quality": %w`, err)}
+		}
+	}
 	if _u.mutation.VersionCleared() && len(_u.mutation.VersionIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Chunk.version"`)
 	}
@@ -501,6 +605,23 @@ func (_u *ChunkUpdateOne) sqlSave(ctx context.Context) (_node *Chunk, err error)
 	}
 	if _u.mutation.PagesCleared() {
 		_spec.ClearField(chunk.FieldPages, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Quality(); ok {
+		_spec.SetField(chunk.FieldQuality, field.TypeEnum, value)
+	}
+	if _u.mutation.QualityCleared() {
+		_spec.ClearField(chunk.FieldQuality, field.TypeEnum)
+	}
+	if value, ok := _u.mutation.QualityReasons(); ok {
+		_spec.SetField(chunk.FieldQualityReasons, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedQualityReasons(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, chunk.FieldQualityReasons, value)
+		})
+	}
+	if _u.mutation.QualityReasonsCleared() {
+		_spec.ClearField(chunk.FieldQualityReasons, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.Embedding(); ok {
 		_spec.SetField(chunk.FieldEmbedding, field.TypeOther, value)

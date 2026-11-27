@@ -113,6 +113,7 @@ The worker reads `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABAS
 | `EMBEDDINGS_BATCH` | no | Chunks embedded and written together (one transaction per batch); any positive value. Defaults to `32`. Independently, each request to the embeddings server carries at most 32 inputs (the client's `MaxBatch`, matching TEI's default `--max-client-batch-size` of 32), so a larger write batch is sent as several requests. |
 | `EMBEDDINGS_CONCURRENCY` | no | Embedding phases handled at once. Defaults to `2`. The phase's time limit is `WORKER_HANDLER_TIMEOUT`. |
 | `BROKER_CONSUMER_TIMEOUT` | no | The broker's delivery-acknowledgement timeout (RabbitMQ `consumer_timeout`), as a Go duration. Defaults to `30m`, RabbitMQ's default. Set it only when you change the broker's value. |
+| `CHUNK_QUALITY_*` | no | Thresholds of the chunk quality filter (see [Quality](#quality)); defaults in `.env.example`. `CHUNK_QUALITY_ENABLED=false` accepts every chunk. Invalid values stop the worker at startup. |
 | `WORKER_SHUTDOWN_GRACE` | no | On shutdown, how long in-flight messages may keep running, as a Go duration. Defaults to `20s`. After it, they are interrupted, their version is handed back without spending an attempt and the message is requeued. The process manager's stop timeout must exceed it by more than 10 seconds (time to record the release); Compose's `stop_grace_period` for the worker is `45s`, so raise both together. |
 
 ## Database tables
@@ -126,7 +127,7 @@ The API creates or updates the PostgreSQL schema at startup, including the `vect
 | `buckets` | Named object collections owned by a group. |
 | `objects` | Stable object identifiers within buckets, with a pointer to the current version. |
 | `object_versions` | Immutable upload records: content type, size, checksum and storage key. |
-| `version_processing` | One row per version tracking deduplication, conversion and embedding state, retries, leases and duplicate links. |
+| `version_processing` | One row per version tracking deduplication, conversion, quality and embedding state, retries, leases and duplicate links. |
 | `version_content` | Extracted Markdown for a version. |
 | `chunks` | Searchable document passages, headings, page references and 768 dimension embeddings. |
 | `metadata` | Extracted schema.org properties for a version. |
@@ -177,7 +178,7 @@ After each upload, Archio publishes `object.version.created` on the durable topi
 
 ## Background Worker
 
-`cmd/worker` (`archio-worker`) runs every new object version through a pipeline of **phases**. There are three phases, in order: `deduplication`, `conversion` and `embedding`.
+`cmd/worker` (`archio-worker`) runs every new object version through a pipeline of **phases**. There are four phases, in order: `deduplication`, `conversion`, `quality` and `embedding`.
 
 ### State: the `version_processing` table
 
@@ -185,7 +186,7 @@ Every version has one `version_processing` row, created by the API in the same t
 
 | Column | Meaning |
 |---|---|
-| `phase` | Current phase (`deduplication` or `conversion`). |
+| `phase` | Current phase (`deduplication`, `conversion`, `quality` or `embedding`). |
 | `status` | `pending` (queued), `running`, `retrying` (failed, waiting in a retry queue), `completed` (all phases done), `failed` (out of attempts, parked in the DLQ) or `skipped`. |
 | `skip_reason` | Set only when `skipped`: `duplicate` (with `duplicate_of` pointing at the original version) or `unsupported_content_type` (the conversion phase cannot convert it). |
 | `attempts`, `last_error` | Attempts of the current phase and the last failure message. |
@@ -199,16 +200,32 @@ Deduplication marks a version `skipped / duplicate` when another version **in th
 The `conversion` phase sends the stored bytes to docling-serve (asynchronous API, the filename is the last segment of the object identifier) and stores, for the version:
 
 - `version_content`: the document as Markdown.
-- `chunks`: retrieval chunks from docling's hybrid chunker, with `position`, `content`, `headings` and `pages`. `embedding` is filled by the next phase.
+- `chunks`: retrieval chunks from docling's hybrid chunker, with `position`, `content`, `headings` and `pages`. `quality` is filled by the next phase and `embedding` by the last one; a rerun recreates the chunks with both empty.
 - `meta_data` rows (schema.org `PropertyValue`, value stored as `{"value": ...}`): `https://schema.org/name` (the document title, falling back to the first section header), `numberOfPages`, `encodingFormat` and `wordCount`. Title and page count are omitted when docling reports none.
 
 Rerunning the phase replaces these rows (it only touches those four properties). All of them are deleted with their version.
 
 Supported formats: PDF, DOCX, PPTX, XLSX, HTML, Markdown, CSV, AsciiDoc and PNG, JPEG, TIFF, BMP and WebP images. A supported declared content type decides; when it is empty or not a supported type (for example `application/octet-stream`, or `text/plain` for a `.md` file), the object identifier's extension decides, and `encodingFormat` records the type the extension implies. Anything else, and files docling rejects as unsupported or corrupt, end `skipped / unsupported_content_type`. When docling is unreachable (connection refused, reset or timed out) or answers `502`, `503` or `504`, the version is handed back without spending an attempt (`retrying`, `last_error` set) and the message waits the first retry delay before trying again; this repeats for as long as the outage lasts, so an outage never fails documents. Other docling failures are retried like any phase failure. The conversion phase uses its own queue (`objects.processing.conversion` plus retry and DLQ queues), timeout (`DOCLING_TIMEOUT`) and concurrency (`DOCLING_CONCURRENCY`).
 
+### Quality
+
+The `quality` phase runs a deterministic, rule-based filter over all chunks of the version and stores, on each chunk, `quality` (`accepted`, `flagged` or `rejected`) and `quality_reasons` (every rule it failed, with the measured value and the threshold). Rules measure the chunk body without its heading lines:
+
+| Rule | Fails when | Verdict |
+|---|---|---|
+| `min_chars` | fewer than `CHUNK_QUALITY_MIN_CHARS` letters and digits | reject |
+| `min_tokens` | fewer than `CHUNK_QUALITY_MIN_TOKENS` tokens with a letter (each CJK character counts as one) | reject |
+| `alpha_ratio` | letters are under `CHUNK_QUALITY_MIN_ALPHA_RATIO` of the non-space characters (number-heavy tables) | flag |
+| `numeric_only` | only numbers, dates and times, at most `CHUNK_QUALITY_NUMERIC_ONLY_MAX_CHARS` characters | reject |
+| `repeated` | the same short body (digits ignored, at most `CHUNK_QUALITY_REPEAT_MAX_CHARS` characters) appears in `CHUNK_QUALITY_REPEAT_MIN` or more chunks: headers and footers | reject |
+| `stopword_ratio` | over `CHUNK_QUALITY_MAX_STOPWORD_RATIO` of the tokens are English or French stopwords | flag |
+| `ocr_short_tokens`, `ocr_mixed_tokens` | over `CHUNK_QUALITY_MAX_SHORT_TOKEN_RATIO` of the words are 1–2 letters, or over `CHUNK_QUALITY_MAX_MIXED_TOKEN_RATIO` mix letters and digits | flag |
+
+When a version has a single chunk that is only too short but has at least `CHUNK_QUALITY_SOLE_CHUNK_MIN_WORDS` real words (an image caption), it is flagged instead of rejected. Rejected chunks are never embedded or searched; flagged chunks are embedded and searched like accepted ones. Rerunning the phase overwrites every verdict and clears the embedding of chunks it now rejects. Changed thresholds apply to versions processed afterwards. The phase uses its own queue (`objects.processing.quality` plus retry and DLQ queues), timeout (`WORKER_HANDLER_TIMEOUT`) and concurrency (`WORKER_CONCURRENCY`).
+
 ### Embedding
 
-The `embedding` phase is the last phase. It embeds every chunk of the version whose `embedding` is empty (768-dimension vectors from the embeddings server), in batches of `EMBEDDINGS_BATCH`, each batch committed in its own transaction, so a rerun after a failure only embeds what is left. `chunks.embedding` is indexed with HNSW for cosine distance (`chunks_embedding_hnsw`, created by the API's migration). When the embeddings server is unreachable the version is handed back without spending an attempt, like docling. The phase uses its own queue (`objects.processing.embedding` plus retry and DLQ queues), timeout (`WORKER_HANDLER_TIMEOUT`) and concurrency (`EMBEDDINGS_CONCURRENCY`).
+The `embedding` phase is the last phase. It embeds every `accepted` or `flagged` chunk of the version whose `embedding` is empty (768-dimension vectors from the embeddings server), in batches of `EMBEDDINGS_BATCH`, each batch committed in its own transaction, so a rerun after a failure only embeds what is left. `chunks.embedding` is indexed with HNSW for cosine distance (`chunks_embedding_hnsw`, created by the API's migration). When the embeddings server is unreachable the version is handed back without spending an attempt, like docling. The phase uses its own queue (`objects.processing.embedding` plus retry and DLQ queues), timeout (`WORKER_HANDLER_TIMEOUT`) and concurrency (`EMBEDDINGS_CONCURRENCY`).
 
 When the original of a skipped duplicate is deleted, the duplicate is queued again and processed as a regular version.
 

@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"archio/internal/chunkquality"
 	"archio/internal/ent/chunk"
 	"archio/internal/ent/objectversion"
 	"encoding/json"
@@ -28,6 +29,10 @@ type Chunk struct {
 	Headings []string `json:"headings,omitempty"`
 	// Pages holds the value of the "pages" field.
 	Pages []int `json:"pages,omitempty"`
+	// Quality holds the value of the "quality" field.
+	Quality *chunk.Quality `json:"quality,omitempty"`
+	// QualityReasons holds the value of the "quality_reasons" field.
+	QualityReasons []chunkquality.Reason `json:"quality_reasons,omitempty"`
 	// Embedding holds the value of the "embedding" field.
 	Embedding *pgvector.Vector `json:"embedding,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -64,11 +69,11 @@ func (*Chunk) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case chunk.FieldEmbedding:
 			values[i] = &sql.NullScanner{S: new(pgvector.Vector)}
-		case chunk.FieldHeadings, chunk.FieldPages:
+		case chunk.FieldHeadings, chunk.FieldPages, chunk.FieldQualityReasons:
 			values[i] = new([]byte)
 		case chunk.FieldID, chunk.FieldPosition:
 			values[i] = new(sql.NullInt64)
-		case chunk.FieldContent:
+		case chunk.FieldContent, chunk.FieldQuality:
 			values[i] = new(sql.NullString)
 		case chunk.ForeignKeys[0]: // object_version_chunks
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
@@ -119,6 +124,21 @@ func (_m *Chunk) assignValues(columns []string, values []any) error {
 			} else if value != nil && len(*value) > 0 {
 				if err := json.Unmarshal(*value, &_m.Pages); err != nil {
 					return fmt.Errorf("unmarshal field pages: %w", err)
+				}
+			}
+		case chunk.FieldQuality:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field quality", values[i])
+			} else if value.Valid {
+				_m.Quality = new(chunk.Quality)
+				*_m.Quality = chunk.Quality(value.String)
+			}
+		case chunk.FieldQualityReasons:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field quality_reasons", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.QualityReasons); err != nil {
+					return fmt.Errorf("unmarshal field quality_reasons: %w", err)
 				}
 			}
 		case chunk.FieldEmbedding:
@@ -186,6 +206,14 @@ func (_m *Chunk) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("pages=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Pages))
+	builder.WriteString(", ")
+	if v := _m.Quality; v != nil {
+		builder.WriteString("quality=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("quality_reasons=")
+	builder.WriteString(fmt.Sprintf("%v", _m.QualityReasons))
 	builder.WriteString(", ")
 	if v := _m.Embedding; v != nil {
 		builder.WriteString("embedding=")

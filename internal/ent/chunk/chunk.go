@@ -3,6 +3,8 @@
 package chunk
 
 import (
+	"fmt"
+
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 )
@@ -20,6 +22,10 @@ const (
 	FieldHeadings = "headings"
 	// FieldPages holds the string denoting the pages field in the database.
 	FieldPages = "pages"
+	// FieldQuality holds the string denoting the quality field in the database.
+	FieldQuality = "quality"
+	// FieldQualityReasons holds the string denoting the quality_reasons field in the database.
+	FieldQualityReasons = "quality_reasons"
 	// FieldEmbedding holds the string denoting the embedding field in the database.
 	FieldEmbedding = "embedding"
 	// EdgeVersion holds the string denoting the version edge name in mutations.
@@ -42,6 +48,8 @@ var Columns = []string{
 	FieldContent,
 	FieldHeadings,
 	FieldPages,
+	FieldQuality,
+	FieldQualityReasons,
 	FieldEmbedding,
 }
 
@@ -73,6 +81,30 @@ var (
 	ContentValidator func(string) error
 )
 
+// Quality defines the type for the "quality" enum field.
+type Quality string
+
+// Quality values.
+const (
+	QualityAccepted Quality = "accepted"
+	QualityFlagged  Quality = "flagged"
+	QualityRejected Quality = "rejected"
+)
+
+func (q Quality) String() string {
+	return string(q)
+}
+
+// QualityValidator is a validator for the "quality" field enum values. It is called by the builders before save.
+func QualityValidator(q Quality) error {
+	switch q {
+	case QualityAccepted, QualityFlagged, QualityRejected:
+		return nil
+	default:
+		return fmt.Errorf("chunk: invalid enum value for quality field: %q", q)
+	}
+}
+
 // OrderOption defines the ordering options for the Chunk queries.
 type OrderOption func(*sql.Selector)
 
@@ -89,6 +121,11 @@ func ByPosition(opts ...sql.OrderTermOption) OrderOption {
 // ByContent orders the results by the content field.
 func ByContent(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldContent, opts...).ToFunc()
+}
+
+// ByQuality orders the results by the quality field.
+func ByQuality(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldQuality, opts...).ToFunc()
 }
 
 // ByEmbedding orders the results by the embedding field.

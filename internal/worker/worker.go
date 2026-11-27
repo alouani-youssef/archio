@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"archio/internal/chunkquality"
 	"archio/internal/config"
 	"archio/internal/database"
 	"archio/internal/embeddings"
@@ -17,6 +18,7 @@ import (
 	"archio/internal/processing/dedup"
 	"archio/internal/processing/docling"
 	"archio/internal/processing/embedding"
+	"archio/internal/processing/quality"
 	"archio/internal/storage"
 )
 
@@ -67,7 +69,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Worker, 
 	cancelPing()
 	topology := events.NewTopology(cfg.Worker.RetryDelays)
 	pipeline := NewPipeline(connection.Client(), PipelineOptions{
-		Phases:      defaultPhases(connection.Client(), blobs, doclingClient, embeddingsClient, cfg.Worker.EmbeddingsBatch),
+		Phases:      defaultPhases(connection.Client(), blobs, doclingClient, embeddingsClient, cfg.Worker.EmbeddingsBatch, cfg.Worker.ChunkQuality),
 		MaxAttempts: topology.MaxAttempts(),
 		LeaseTTL:    cfg.Worker.HandlerTimeout,
 		PhaseLeases: map[events.Phase]time.Duration{events.PhaseConversion: cfg.Worker.DoclingTimeout},
@@ -117,10 +119,11 @@ func doclingDocumentTimeout(total time.Duration) time.Duration {
 }
 
 // defaultPhases maps every phase in events.Phases to its implementation.
-func defaultPhases(client *ent.Client, blobs storage.Storage, conv docling.Converter, emb embedding.Embedder, embeddingBatch int) map[events.Phase]processing.Phase {
+func defaultPhases(client *ent.Client, blobs storage.Storage, conv docling.Converter, emb embedding.Embedder, embeddingBatch int, chunkQuality chunkquality.Config) map[events.Phase]processing.Phase {
 	return map[events.Phase]processing.Phase{
 		events.PhaseDeduplication: dedup.New(client),
 		events.PhaseConversion:    docling.NewConversion(client, blobs, conv),
+		events.PhaseQuality:       quality.NewPhase(client, chunkQuality),
 		events.PhaseEmbedding:     embedding.New(client, emb, embeddingBatch),
 	}
 }

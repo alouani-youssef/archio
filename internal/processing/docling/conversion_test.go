@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"archio/internal/embeddings"
 	"archio/internal/ent"
 	"archio/internal/ent/chunk"
 	"archio/internal/ent/metadata"
@@ -19,6 +20,7 @@ import (
 	"archio/internal/processing"
 	"archio/internal/storage"
 	"archio/internal/testutil"
+	"github.com/pgvector/pgvector-go"
 )
 
 type fakeConverter struct {
@@ -296,5 +298,28 @@ func TestConversion_MislabelledTypeUsesExtension(t *testing.T) {
 	}
 	if got := meta(t, e, v)["https://schema.org/encodingFormat"]; got != "text/markdown" {
 		t.Fatalf("encodingFormat = %v, want text/markdown", got)
+	}
+}
+
+// A reconversion recreates the chunks unassessed and unembedded, so nothing
+// stale stays searchable until the quality phase runs again.
+func TestConversion_RerunResetsQuality(t *testing.T) {
+	e := newEnv(t)
+	c := NewConversion(e.Client, e.blobs, &fakeConverter{result: fixtureResult(t)})
+	v := e.version(t, "application/pdf", "q.pdf")
+	ctx := context.Background()
+	if _, err := c.Run(ctx, v, e.Event(v)); err != nil {
+		t.Fatal(err)
+	}
+	vec := pgvector.NewVector(make([]float32, embeddings.Dimensions))
+	e.Client.Chunk.Update().Where(chunk.HasVersionWith(objectversion.ID(v.ID))).
+		SetQuality(chunk.QualityAccepted).SetEmbedding(&vec).ExecX(ctx)
+	if _, err := c.Run(ctx, v, e.Event(v)); err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range v.QueryChunks().AllX(ctx) {
+		if ch.Quality != nil || ch.Embedding != nil {
+			t.Fatalf("chunk %d: quality %v, embedding set %v", ch.Position, ch.Quality, ch.Embedding != nil)
+		}
 	}
 }

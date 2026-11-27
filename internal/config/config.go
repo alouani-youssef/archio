@@ -8,6 +8,7 @@
 package config
 
 import (
+	"archio/internal/chunkquality"
 	"archio/pkg/constants"
 	"errors"
 	"fmt"
@@ -125,6 +126,11 @@ type WorkerConfig struct {
 	EmbeddingsBatch int
 	// EmbeddingsConcurrency is the number of embedding phases handled at once.
 	EmbeddingsConcurrency int
+
+	// ChunkQuality holds the chunk quality filter's thresholds (CHUNK_QUALITY_*).
+	ChunkQuality chunkquality.Config
+	// chunkQualityErrs are the CHUNK_QUALITY_* values that did not parse.
+	chunkQualityErrs []error
 
 	// BrokerConsumerTimeout is the broker's delivery-ack timeout (RabbitMQ
 	// consumer_timeout). A delivery must be settled before it, so the handler
@@ -291,7 +297,96 @@ func ValidateWorker(cfg Config) error {
 		errs = append(errs, fmt.Errorf("EMBEDDINGS_CONCURRENCY must be > 0, got: %d", cfg.Worker.EmbeddingsConcurrency))
 	}
 	errs = append(errs, validateAckTimeout(cfg.Worker)...)
+	errs = append(errs, cfg.Worker.chunkQualityErrs...)
+	errs = append(errs, validateChunkQuality(cfg.Worker.ChunkQuality)...)
 	return joinErrors(errs)
+}
+
+// loadChunkQuality reads the CHUNK_QUALITY_* settings over the defaults.
+// Values that do not parse are returned as errors.
+func loadChunkQuality(env EnvProvider) (chunkquality.Config, []error) {
+	c := chunkquality.DefaultConfig()
+	var errs []error
+	lookup := func(key string) (string, bool) {
+		v, ok := env.LookupEnv(key)
+		v = strings.TrimSpace(v)
+		return v, ok && v != ""
+	}
+	intVar := func(key string, dst *int) {
+		if v, ok := lookup(key); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s must be an integer, got: %q", key, v))
+				return
+			}
+			*dst = n
+		}
+	}
+	floatVar := func(key string, dst *float64) {
+		if v, ok := lookup(key); ok {
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s must be a number, got: %q", key, v))
+				return
+			}
+			*dst = f
+		}
+	}
+	boolVar := func(key string, dst *bool) {
+		if v, ok := lookup(key); ok {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s must be true or false, got: %q", key, v))
+				return
+			}
+			*dst = b
+		}
+	}
+	boolVar("CHUNK_QUALITY_ENABLED", &c.Enabled)
+	intVar("CHUNK_QUALITY_MIN_CHARS", &c.MinChars)
+	intVar("CHUNK_QUALITY_MIN_TOKENS", &c.MinTokens)
+	floatVar("CHUNK_QUALITY_MIN_ALPHA_RATIO", &c.MinAlphaRatio)
+	boolVar("CHUNK_QUALITY_REJECT_NUMERIC_ONLY", &c.RejectNumericOnly)
+	intVar("CHUNK_QUALITY_NUMERIC_ONLY_MAX_CHARS", &c.NumericOnlyMaxChars)
+	intVar("CHUNK_QUALITY_REPEAT_MIN", &c.RepeatMin)
+	intVar("CHUNK_QUALITY_REPEAT_MAX_CHARS", &c.RepeatMaxChars)
+	floatVar("CHUNK_QUALITY_MAX_STOPWORD_RATIO", &c.MaxStopwordRatio)
+	floatVar("CHUNK_QUALITY_MAX_SHORT_TOKEN_RATIO", &c.MaxShortTokenRatio)
+	floatVar("CHUNK_QUALITY_MAX_MIXED_TOKEN_RATIO", &c.MaxMixedTokenRatio)
+	intVar("CHUNK_QUALITY_SOLE_CHUNK_MIN_WORDS", &c.SoleChunkMinWords)
+	return c, errs
+}
+
+func validateChunkQuality(c chunkquality.Config) []error {
+	var errs []error
+	nonNegative := func(key string, v int) {
+		if v < 0 {
+			errs = append(errs, fmt.Errorf("%s must be >= 0, got: %d", key, v))
+		}
+	}
+	positive := func(key string, v int) {
+		if v <= 0 {
+			errs = append(errs, fmt.Errorf("%s must be > 0, got: %d", key, v))
+		}
+	}
+	ratio := func(key string, v float64) {
+		if v < 0 || v > 1 {
+			errs = append(errs, fmt.Errorf("%s must be between 0 and 1, got: %g", key, v))
+		}
+	}
+	nonNegative("CHUNK_QUALITY_MIN_CHARS", c.MinChars)
+	nonNegative("CHUNK_QUALITY_MIN_TOKENS", c.MinTokens)
+	ratio("CHUNK_QUALITY_MIN_ALPHA_RATIO", c.MinAlphaRatio)
+	positive("CHUNK_QUALITY_NUMERIC_ONLY_MAX_CHARS", c.NumericOnlyMaxChars)
+	if c.RepeatMin != 0 && c.RepeatMin < 2 {
+		errs = append(errs, fmt.Errorf("CHUNK_QUALITY_REPEAT_MIN must be 0 (off) or >= 2, got: %d", c.RepeatMin))
+	}
+	positive("CHUNK_QUALITY_REPEAT_MAX_CHARS", c.RepeatMaxChars)
+	ratio("CHUNK_QUALITY_MAX_STOPWORD_RATIO", c.MaxStopwordRatio)
+	ratio("CHUNK_QUALITY_MAX_SHORT_TOKEN_RATIO", c.MaxShortTokenRatio)
+	ratio("CHUNK_QUALITY_MAX_MIXED_TOKEN_RATIO", c.MaxMixedTokenRatio)
+	nonNegative("CHUNK_QUALITY_SOLE_CHUNK_MIN_WORDS", c.SoleChunkMinWords)
+	return errs
 }
 
 // validateAckTimeout keeps every handler timeout, plus the time needed to
@@ -429,6 +524,7 @@ func loadWorker(env EnvProvider) WorkerConfig {
 		}
 		cfg.EmbeddingsConcurrency = n
 	}
+	cfg.ChunkQuality, cfg.chunkQualityErrs = loadChunkQuality(env)
 	cfg.DoclingTimeout = envDuration(env, "DOCLING_TIMEOUT", cfg.DoclingTimeout)
 	cfg.BrokerConsumerTimeout = envDuration(env, "BROKER_CONSUMER_TIMEOUT", cfg.BrokerConsumerTimeout)
 	cfg.DoclingPollInterval = envDuration(env, "DOCLING_POLL_INTERVAL", cfg.DoclingPollInterval)

@@ -114,6 +114,7 @@ type Phase string
 const (
 	PhaseDeduplication Phase = "deduplication"
 	PhaseConversion    Phase = "conversion"
+	PhaseQuality       Phase = "quality"
 	PhaseEmbedding     Phase = "embedding"
 )
 
@@ -124,7 +125,7 @@ func (ph Phase) String() string {
 // PhaseValidator is a validator for the "phase" field enum values. It is called by the builders before save.
 func PhaseValidator(ph Phase) error {
 	switch ph {
-	case PhaseDeduplication, PhaseConversion, PhaseEmbedding:
+	case PhaseDeduplication, PhaseConversion, PhaseQuality, PhaseEmbedding:
 		return nil
 	default:
 		return fmt.Errorf("versionprocessing: invalid enum value for phase field: %q", ph)

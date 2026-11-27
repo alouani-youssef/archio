@@ -195,6 +195,46 @@ func PagesNotNil() predicate.Chunk {
 	return predicate.Chunk(sql.FieldNotNull(FieldPages))
 }
 
+// QualityEQ applies the EQ predicate on the "quality" field.
+func QualityEQ(v Quality) predicate.Chunk {
+	return predicate.Chunk(sql.FieldEQ(FieldQuality, v))
+}
+
+// QualityNEQ applies the NEQ predicate on the "quality" field.
+func QualityNEQ(v Quality) predicate.Chunk {
+	return predicate.Chunk(sql.FieldNEQ(FieldQuality, v))
+}
+
+// QualityIn applies the In predicate on the "quality" field.
+func QualityIn(vs ...Quality) predicate.Chunk {
+	return predicate.Chunk(sql.FieldIn(FieldQuality, vs...))
+}
+
+// QualityNotIn applies the NotIn predicate on the "quality" field.
+func QualityNotIn(vs ...Quality) predicate.Chunk {
+	return predicate.Chunk(sql.FieldNotIn(FieldQuality, vs...))
+}
+
+// QualityIsNil applies the IsNil predicate on the "quality" field.
+func QualityIsNil() predicate.Chunk {
+	return predicate.Chunk(sql.FieldIsNull(FieldQuality))
+}
+
+// QualityNotNil applies the NotNil predicate on the "quality" field.
+func QualityNotNil() predicate.Chunk {
+	return predicate.Chunk(sql.FieldNotNull(FieldQuality))
+}
+
+// QualityReasonsIsNil applies the IsNil predicate on the "quality_reasons" field.
+func QualityReasonsIsNil() predicate.Chunk {
+	return predicate.Chunk(sql.FieldIsNull(FieldQualityReasons))
+}
+
+// QualityReasonsNotNil applies the NotNil predicate on the "quality_reasons" field.
+func QualityReasonsNotNil() predicate.Chunk {
+	return predicate.Chunk(sql.FieldNotNull(FieldQualityReasons))
+}
+
 // EmbeddingEQ applies the EQ predicate on the "embedding" field.
 func EmbeddingEQ(v *pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldEQ(FieldEmbedding, v))

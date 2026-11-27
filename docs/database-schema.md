@@ -13,7 +13,7 @@ Archio stores tenant and bucket data, immutable object versions, background proc
 | `object_versions` | Immutable upload facts: UUID, byte size, SHA-256 checksum, declared content type, storage key and creation time. | Belongs to one object. Owns one `version_processing` row and optional content, metadata and chunks. Deleting a version cascades to its extracted content and chunks. |
 | `version_processing` | Current pipeline phase and status, skip reason, attempt count, last error, lease and lifecycle timestamps. | One row per version. `duplicate_of` may point to another version; when that original is deleted, the link is set to null. See the [processing lifecycle](../README.md#background-worker). |
 | `version_content` | Markdown extracted from an object version and creation time. Empty Markdown is valid. | At most one row per version; removed when that version is deleted. |
-| `chunks` | Ordered text passages, headings, page numbers and an optional 768 dimension embedding. | Belongs to one version. Position is unique per version. Embeddings use an HNSW index with cosine distance. |
+| `chunks` | Ordered text passages, headings, page numbers, a quality verdict (`quality`: `accepted`, `flagged` or `rejected`, NULL until the quality phase runs) with its reasons (`quality_reasons`: `[{rule, verdict, value, threshold}]`), and an optional 768 dimension embedding. | Belongs to one version. Position is unique per version and covers rejected chunks too. Only accepted and flagged chunks are embedded and searched. Embeddings use an HNSW index with cosine distance. |
 | `metadata` | schema.org `PropertyValue` records: property IRI, JSON value and creation time. | Belongs to one version; indexed by property IRI and version. |
 | `exact_search_values` | A property's IRI, normalized scalar value and value type for exact object lookup. | Belongs to one object; indexed by property IRI, normalized value and object. |
 | `search_keys` | Bucket search key name, prefix, hash, creation, last-use and revocation timestamps. The plaintext key is never stored. | Belongs to one bucket. Revoked keys remain so search history retains its key association. |
@@ -40,6 +40,16 @@ erDiagram
     searches ||--o{ search_results : returns
     searches ||--o{ search_feedbacks : rates
     search_keys ||--o{ searches : authorizes
+```
+
+## Inspecting chunk quality
+
+List the chunks of a version that the quality filter flagged or rejected, with the rules they failed:
+
+```sql
+SELECT position, quality, quality_reasons, left(content, 80)
+FROM chunks WHERE object_version_chunks = '<version id>' AND quality <> 'accepted'
+ORDER BY position;
 ```
 
 ## Migration and reset behavior

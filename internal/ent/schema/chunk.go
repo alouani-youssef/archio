@@ -3,6 +3,7 @@ package schema
 import (
 	"fmt"
 
+	"archio/internal/chunkquality"
 	"archio/internal/embeddings"
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
@@ -14,7 +15,8 @@ import (
 )
 
 // Chunk stores an ordered passage extracted from one object version, including
-// headings, page references and an optional vector for semantic search.
+// headings, page references, its quality verdict and an optional vector for
+// semantic search.
 type Chunk struct {
 	ent.Schema
 }
@@ -25,6 +27,10 @@ func (Chunk) Fields() []ent.Field {
 		field.Text("content").NotEmpty(),
 		field.JSON("headings", []string{}).Optional(),
 		field.JSON("pages", []int{}).Optional(),
+		// quality is NULL until the quality phase assesses the chunk.
+		field.Enum("quality").Values("accepted", "flagged", "rejected").Optional().Nillable(),
+		// quality_reasons lists every rule the chunk failed; empty when accepted.
+		field.JSON("quality_reasons", []chunkquality.Reason{}).Optional(),
 		field.Other("embedding", &pgvector.Vector{}).Optional().Nillable().SchemaType(map[string]string{
 			dialect.Postgres: fmt.Sprintf("vector(%d)", embeddings.Dimensions),
 		}),
