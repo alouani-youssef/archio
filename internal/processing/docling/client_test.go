@@ -440,7 +440,8 @@ func TestConvert_Live(t *testing.T) {
 	if url == "" {
 		t.Skip("DOCLING_URL not set")
 	}
-	c := NewClient(Config{BaseURL: url, APIKey: os.Getenv("DOCLING_API_KEY")})
+	// Sends the per-document timeout too, so the live server validates the field names.
+	c := NewClient(Config{BaseURL: url, APIKey: os.Getenv("DOCLING_API_KEY"), DocumentTimeout: 720 * time.Second})
 	if err := c.Ping(context.Background()); err != nil {
 		t.Skipf("docling not reachable: %v", err)
 	}
