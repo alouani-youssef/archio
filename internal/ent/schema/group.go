@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Group owns buckets and API keys.
+// Group is the tenant boundary that owns buckets and group-scoped API keys.
 type Group struct {
 	ent.Schema
 }

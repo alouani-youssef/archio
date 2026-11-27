@@ -9,7 +9,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// ApiKey authenticates requests on behalf of a group.
+// ApiKey stores a hashed group-scoped API credential and its lifecycle timestamps.
+// The plaintext key is returned at creation and is never persisted.
 type ApiKey struct {
 	ent.Schema
 }

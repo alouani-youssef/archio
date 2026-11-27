@@ -11,7 +11,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// ObjectVersion is one immutable stored payload of an object.
+// ObjectVersion records one immutable upload of an object, including its
+// checksum, byte size, declared content type and storage key.
 type ObjectVersion struct {
 	ent.Schema
 }

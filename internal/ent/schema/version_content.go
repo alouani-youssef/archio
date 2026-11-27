@@ -11,7 +11,8 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// VersionContent is the markdown extracted from one object version.
+// VersionContent stores Markdown extracted from one object version, including
+// valid empty content when a converted document contains no text.
 type VersionContent struct {
 	ent.Schema
 }

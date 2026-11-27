@@ -10,7 +10,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// SearchKey authenticates search-only requests against a single bucket.
+// SearchKey stores a hashed credential that authorizes search-only requests
+// against one bucket; revocation timestamps preserve key history.
 type SearchKey struct {
 	ent.Schema
 }

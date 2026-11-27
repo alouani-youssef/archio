@@ -115,6 +115,29 @@ The worker reads `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABAS
 | `BROKER_CONSUMER_TIMEOUT` | no | The broker's delivery-acknowledgement timeout (RabbitMQ `consumer_timeout`), as a Go duration. Defaults to `30m`, RabbitMQ's default. Set it only when you change the broker's value. |
 | `WORKER_SHUTDOWN_GRACE` | no | On shutdown, how long in-flight messages may keep running, as a Go duration. Defaults to `20s`. After it, they are interrupted, their version is handed back without spending an attempt and the message is requeued. The process manager's stop timeout must exceed it by more than 10 seconds (time to record the release); Compose's `stop_grace_period` for the worker is `45s`, so raise both together. |
 
+## Database tables
+
+The API creates or updates the PostgreSQL schema at startup, including the `vector` extension and the HNSW index used for semantic search. The source definitions live in [`internal/ent/schema`](internal/ent/schema); see the [database schema guide](docs/database-schema.md) for each table's role, key fields and relationships.
+
+| Table | Purpose |
+|---|---|
+| `groups` | Tenant boundary that owns buckets and API keys. |
+| `api_keys` | Hashed credentials for group scoped API access, with usage and revocation timestamps. |
+| `buckets` | Named object collections owned by a group. |
+| `objects` | Stable object identifiers within buckets, with a pointer to the current version. |
+| `object_versions` | Immutable upload records: content type, size, checksum and storage key. |
+| `version_processing` | One row per version tracking deduplication, conversion and embedding state, retries, leases and duplicate links. |
+| `version_content` | Extracted Markdown for a version. |
+| `chunks` | Searchable document passages, headings, page references and 768 dimension embeddings. |
+| `metadata` | Extracted schema.org properties for a version. |
+| `exact_search_values` | Normalized scalar properties used for exact object lookup. |
+| `search_keys` | Hashed credentials limited to one bucket's semantic search. |
+| `searches` | Search query, filters and performance/outcome record. |
+| `search_results` | Ranked search hits retained as history, even if the source version is later removed. |
+| `search_feedbacks` | Relevance ratings and comments attached to a ranked hit. |
+
+Schema edits belong in `internal/ent/schema`. Regenerate Ent code with `go generate ./internal/ent`, then restart the API to apply the schema update. Because the API's automatic migration may drop columns or indexes removed from the Ent schema, back up important data before schema changes.
+
 RabbitMQ closes the channel of a consumer that holds a delivery longer than its `consumer_timeout` (30 minutes by default), so a message must be acknowledged before then. The worker refuses to start unless `WORKER_HANDLER_TIMEOUT + 2m` and `DOCLING_TIMEOUT + 2m` are both below `BROKER_CONSUMER_TIMEOUT` (the 2 minutes cover recording the result and publishing the follow-up). To allow longer conversions, raise `consumer_timeout` in the broker's `rabbitmq.conf` (in milliseconds, for example `consumer_timeout = 7200000` for 2 hours) and set `BROKER_CONSUMER_TIMEOUT` to the same value (`2h`) before raising `DOCLING_TIMEOUT`.
 
 It does not need `APP_PORT`, TLS, Redis or the root credentials, and it never migrates the schema (the API does).

@@ -11,7 +11,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// Search records one semantic search request: its query, parameters and outcome.
+// Search records a bucket-scoped semantic search request, its immutable query
+// parameters and outcome, and the key that authorized the request.
 type Search struct {
 	ent.Schema
 }

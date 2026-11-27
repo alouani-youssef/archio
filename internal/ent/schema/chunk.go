@@ -13,7 +13,8 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
-// Chunk stores one version's semantic-search text and optional embedding.
+// Chunk stores an ordered passage extracted from one object version, including
+// headings, page references and an optional vector for semantic search.
 type Chunk struct {
 	ent.Schema
 }

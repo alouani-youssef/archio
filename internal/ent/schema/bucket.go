@@ -10,7 +10,8 @@ import (
 	"entgo.io/ent/schema/field"
 )
 
-// Bucket groups objects and is represented by schema.org's DataCatalog concept.
+// Bucket is a named group-owned object collection, represented by schema.org's
+// DataCatalog concept. It also scopes search keys and search history.
 type Bucket struct {
 	ent.Schema
 }

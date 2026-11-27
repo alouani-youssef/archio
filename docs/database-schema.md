@@ -1,0 +1,55 @@
+# Database schema guide
+
+Archio stores tenant and bucket data, immutable object versions, background processing state, extracted document content, and semantic-search history in PostgreSQL. Ent schema definitions are in [`internal/ent/schema`](../internal/ent/schema). The API enables pgvector and applies the Ent schema at startup through [`internal/database/connection.go`](../internal/database/connection.go).
+
+## Tables
+
+| Table | What it stores | Main relationships and behavior |
+|---|---|---|
+| `groups` | Tenant name and creation/update timestamps. | Owns buckets and `api_keys`. A group cannot be deleted through the API while it still has buckets. |
+| `api_keys` | Group API key name, display prefix, hash, creation time, last use and revocation time. The plaintext key is never stored. | Belongs to one group. Revocation is recorded with `revoked_at`, preserving the record. |
+| `buckets` | Bucket name, description, schema.org type and timestamps. | Belongs to one group and owns objects, `search_keys` and `searches`. Bucket names are unique across the instance. |
+| `objects` | Stable object identifier, schema.org type, optional name/description and timestamps. | Belongs to one bucket. `(bucket, identifier)` is unique. References all `object_versions` and separately points to its current version. |
+| `object_versions` | Immutable upload facts: UUID, byte size, SHA-256 checksum, declared content type, storage key and creation time. | Belongs to one object. Owns one `version_processing` row and optional content, metadata and chunks. Deleting a version cascades to its extracted content and chunks. |
+| `version_processing` | Current pipeline phase and status, skip reason, attempt count, last error, lease and lifecycle timestamps. | One row per version. `duplicate_of` may point to another version; when that original is deleted, the link is set to null. See the [processing lifecycle](../README.md#background-worker). |
+| `version_content` | Markdown extracted from an object version and creation time. Empty Markdown is valid. | At most one row per version; removed when that version is deleted. |
+| `chunks` | Ordered text passages, headings, page numbers and an optional 768 dimension embedding. | Belongs to one version. Position is unique per version. Embeddings use an HNSW index with cosine distance. |
+| `metadata` | schema.org `PropertyValue` records: property IRI, JSON value and creation time. | Belongs to one version; indexed by property IRI and version. |
+| `exact_search_values` | A property's IRI, normalized scalar value and value type for exact object lookup. | Belongs to one object; indexed by property IRI, normalized value and object. |
+| `search_keys` | Bucket search key name, prefix, hash, creation, last-use and revocation timestamps. The plaintext key is never stored. | Belongs to one bucket. Revoked keys remain so search history retains its key association. |
+| `searches` | Search UUID, query, immutable JSON filters/parameters, result count, latency and creation time. | Belongs to one bucket and one search key. Owns ranked `search_results` and `search_feedbacks`; those rows cascade if the search is deleted. |
+| `search_results` | Rank, cosine similarity score, source version UUID and chunk position for a search hit. | Belongs to one search. `version_id` is intentionally not a foreign key, preserving search history if a source version is deleted. |
+| `search_feedbacks` | Rank of the rated result, relevant/not relevant rating, optional comment and timestamps. | Belongs to a search. One rating per rank per search. |
+
+## Relationships
+
+```mermaid
+erDiagram
+    groups ||--o{ buckets : owns
+    groups ||--o{ api_keys : issues
+    buckets ||--o{ objects : contains
+    buckets ||--o{ search_keys : grants
+    buckets ||--o{ searches : records
+    objects ||--o{ object_versions : versions
+    objects ||--o{ exact_search_values : indexes
+    object_versions ||--|| version_processing : processes
+    object_versions ||--o| version_content : converts
+    object_versions ||--o{ chunks : splits_into
+    object_versions ||--o{ metadata : describes
+    object_versions o|--o{ version_processing : duplicate_of
+    searches ||--o{ search_results : returns
+    searches ||--o{ search_feedbacks : rates
+    search_keys ||--o{ searches : authorizes
+```
+
+## Migration and reset behavior
+
+Archio currently uses Ent's automatic schema migration rather than a numbered SQL migration history. The API runs it at startup. After changing a schema file, run:
+
+```bash
+go generate ./internal/ent
+```
+
+Then restart the API. The migration enables `vector` and creates or updates Ent-managed tables and indexes. It is configured to drop removed columns and indexes, so back up data before deploying schema changes that remove or rename fields.
+
+To reset only the local Archio PostgreSQL database while preserving Docker volumes for Redis, RabbitMQ and stored object bytes, stop the API and worker, drop and recreate the configured database, then start the API to rebuild an empty schema. A reset permanently deletes all Archio database records, including search history and API keys.

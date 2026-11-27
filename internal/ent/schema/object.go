@@ -10,7 +10,8 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Object is a schema.org Thing stored in a bucket.
+// Object is a stable identifier within a bucket, represented as a schema.org
+// Thing. It points to its current version and retains its full version history.
 type Object struct {
 	ent.Schema
 }

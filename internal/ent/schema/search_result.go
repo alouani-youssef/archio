@@ -8,7 +8,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// SearchResult is one returned hit of a stored Search.
+// SearchResult stores one ranked hit from a search. Its source version ID is
+// intentionally not a foreign key so history survives version deletion.
 type SearchResult struct {
 	ent.Schema
 }

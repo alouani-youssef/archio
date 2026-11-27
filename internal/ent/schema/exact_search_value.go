@@ -7,7 +7,8 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// ExactSearchValue stores a normalized scalar value for exact object lookup.
+// ExactSearchValue stores a normalized scalar property value indexed from an
+// object so exact property lookups do not need to scan flexible metadata JSON.
 type ExactSearchValue struct {
 	ent.Schema
 }

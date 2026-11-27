@@ -10,7 +10,8 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// MetaData stores flexible schema.org PropertyValue records for an object version.
+// MetaData stores flexible schema.org PropertyValue records extracted from an
+// object version, with each row pairing a property IRI and JSON value.
 type MetaData struct {
 	ent.Schema
 }

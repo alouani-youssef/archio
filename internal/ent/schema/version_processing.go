@@ -11,8 +11,9 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// VersionProcessing is the processing state of one object version: the
-// source of truth for which phase the version is in and how it ended.
+// VersionProcessing stores the pipeline phase, status, retries and lease for
+// one object version. It is the source of truth for processing progress and
+// may link a skipped duplicate to the version it duplicates.
 type VersionProcessing struct {
 	ent.Schema
 }

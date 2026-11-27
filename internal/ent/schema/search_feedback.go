@@ -9,7 +9,8 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// SearchFeedback is a relevance rating of one result of a stored Search.
+// SearchFeedback stores a relevance rating and optional comment for one ranked
+// result in a stored search.
 type SearchFeedback struct {
 	ent.Schema
 }
