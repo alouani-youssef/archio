@@ -41,7 +41,7 @@ The Compose stack provides PostgreSQL with the `vector` extension enabled, Redis
 
 Compose also defines `api` and `worker` services built from the `Dockerfile`. `docker compose up -d --build` starts the whole stack with the API on `http://127.0.0.1:3000`, and object bytes persist in the `object_data` volume (mounted read-only in the worker). To run only the dependencies and the API on your host, use `docker compose up -d postgres redis rabbitmq docling` (the worker needs docling).
 
-Note: the group, API key and object version schema change requires a fresh database volume. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes). The conversion phase adds a value to the `version_processing.phase` enum, so an existing database also needs a fresh volume.
+Note: the group, API key and object version schema change requires a fresh database volume. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes). An existing database from before the conversion phase also needs a fresh volume: its versions were marked `completed` after deduplication alone, so they would never be converted, and later uploads with the same bytes would be skipped as their duplicates while the originals have no Markdown, chunks or metadata.
 
 Copy `.env.example` to `.env` to use the matching local connection settings, then start the server during local development:
 
@@ -92,7 +92,7 @@ The worker reads only the database, broker, `STORAGE_PATH` and docling settings 
 | `DOCLING_POLL_INTERVAL` | no | How often a pending conversion is polled. Defaults to `2s`. |
 | `DOCLING_CONCURRENCY` | no | Conversions handled at once. Defaults to `2`. |
 | `BROKER_CONSUMER_TIMEOUT` | no | The broker's delivery-acknowledgement timeout (RabbitMQ `consumer_timeout`), as a Go duration. Defaults to `30m`, RabbitMQ's default. Set it only when you change the broker's value. |
-| `WORKER_SHUTDOWN_GRACE` | no | On shutdown, how long in-flight messages may keep running, as a Go duration. Defaults to `20s`. After it, they are interrupted, their version is handed back without spending an attempt and the message is requeued. |
+| `WORKER_SHUTDOWN_GRACE` | no | On shutdown, how long in-flight messages may keep running, as a Go duration. Defaults to `20s`. After it, they are interrupted, their version is handed back without spending an attempt and the message is requeued. The process manager's stop timeout must exceed it by more than 10 seconds (time to record the release); Compose's `stop_grace_period` for the worker is `45s`, so raise both together. |
 
 RabbitMQ closes the channel of a consumer that holds a delivery longer than its `consumer_timeout` (30 minutes by default), so a message must be acknowledged before then. The worker refuses to start unless `WORKER_HANDLER_TIMEOUT + 2m` and `DOCLING_TIMEOUT + 2m` are both below `BROKER_CONSUMER_TIMEOUT` (the 2 minutes cover recording the result and publishing the follow-up). To allow longer conversions, raise `consumer_timeout` in the broker's `rabbitmq.conf` (in milliseconds, for example `consumer_timeout = 7200000` for 2 hours) and set `BROKER_CONSUMER_TIMEOUT` to the same value (`2h`) before raising `DOCLING_TIMEOUT`.
 

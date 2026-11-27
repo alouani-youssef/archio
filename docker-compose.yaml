@@ -139,8 +139,8 @@ services:
       DOCLING_TIMEOUT: ${DOCLING_TIMEOUT:-25m}
       DOCLING_POLL_INTERVAL: ${DOCLING_POLL_INTERVAL:-2s}
       DOCLING_CONCURRENCY: ${DOCLING_CONCURRENCY:-2}
-    # Longer than WORKER_SHUTDOWN_GRACE so interrupted rows are released before SIGKILL.
-    stop_grace_period: 30s
+    # Must exceed WORKER_SHUTDOWN_GRACE + 10s so interrupted rows are released before SIGKILL.
+    stop_grace_period: 45s
     volumes:
       - object_data:/data/objects:ro
     depends_on:
