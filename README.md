@@ -70,16 +70,34 @@ Stop the dependencies with `docker compose down`. To remove their persisted data
 
 ## Configuration
 
-Copy `.env.example` to `.env`. Besides the application, database, Redis and broker settings, the object storage API uses:
+Copy `.env.example` to `.env`. The API requires its HTTP, PostgreSQL, Redis, RabbitMQ, root-authentication and object-storage settings. The worker uses the database, RabbitMQ, object-storage, docling and embeddings settings; it does not require the API-only settings below. Empty values in `.env.example` for root credentials are placeholders and must be filled before starting the API.
+
+### API settings
 
 | Variable | Required | Description |
 |---|---|---|
-| `ROOT_USERNAME`, `ROOT_PASSWORD` | yes | Root credentials for the admin endpoints (HTTP Basic auth). |
+| `APP_HOST`, `APP_PORT` | yes | HTTP bind address and port. The example uses `127.0.0.1:3000`; Docker Compose binds the container to `0.0.0.0:3000` and publishes it on the host port from `APP_PORT`. |
+| `RUN_MODE` | no | `development`, `production` or `testing`; an unrecognized or empty value uses `development`. The statsviz dashboard is available only in development. |
+| `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | yes | PostgreSQL connection. Compose supplies the internal `postgres` hostname and port; when running the API on the host, use the local values in `.env.example`. |
+| `REDIS_HOST`, `REDIS_PORT` | yes | Redis connection. |
+| `REDIS_USERNAME`, `REDIS_PASSWORD` | no | Redis ACL username and password. The Compose Redis service requires the configured password. |
+| `REDIS_DATABASE` | no | Redis database number. Defaults to `0` in the application; `.env.example` selects `1`. |
+| `BROKER_HOST`, `BROKER_PORT`, `BROKER_USERNAME`, `BROKER_PASSWORD` | yes | RabbitMQ connection. The API and worker must use matching broker credentials. |
+| `ROOT_USERNAME`, `ROOT_PASSWORD` | yes | Root credentials for admin endpoints using HTTP Basic auth. |
+| `TLS_ENABLED` | no | Enables HTTPS on the API server. Defaults to `false`. |
+| `TLS_CERT_FILE`, `TLS_KEY_FILE` | required when TLS is enabled | Paths to the TLS certificate and private key. |
+
+### Storage and processing settings
+
+The object storage API uses:
+
+| Variable | Required | Description |
+|---|---|---|
 | `STORAGE_PATH` | yes | Directory where object bytes are stored, for example `./data/objects` on the host. Created at startup if missing. |
-| `PUBLIC_BASE_URL` | no | Base URL used to build `readUrl` values. Defaults to `http(s)://APP_HOST:APP_PORT`. |
+| `PUBLIC_BASE_URL` | no | Base URL used to build `readUrl` values. Defaults to `http://APP_HOST:APP_PORT`, or `https://APP_HOST:APP_PORT` when TLS is enabled. Set it to the externally reachable URL when the API is behind a proxy or uses a different public host. |
 | `MAX_UPLOAD_BYTES` | no | Maximum upload size in bytes. Defaults to `5368709120` (5 GiB). |
 
-The worker reads only the database, broker, `STORAGE_PATH`, docling and embeddings settings plus:
+The worker reads `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE`, the `BROKER_*` settings, `STORAGE_PATH`, `DOCLING_*` and `EMBEDDINGS_*` settings, plus:
 
 | Variable | Required | Description |
 |---|---|---|
