@@ -49,16 +49,8 @@ func (_c *ChunkCreate) SetPages(v []int) *ChunkCreate {
 }
 
 // SetEmbedding sets the "embedding" field.
-func (_c *ChunkCreate) SetEmbedding(v pgvector.Vector) *ChunkCreate {
+func (_c *ChunkCreate) SetEmbedding(v *pgvector.Vector) *ChunkCreate {
 	_c.mutation.SetEmbedding(v)
-	return _c
-}
-
-// SetNillableEmbedding sets the "embedding" field if the given value is not nil.
-func (_c *ChunkCreate) SetNillableEmbedding(v *pgvector.Vector) *ChunkCreate {
-	if v != nil {
-		_c.SetEmbedding(*v)
-	}
 	return _c
 }
 
@@ -309,7 +301,7 @@ func (u *ChunkUpsert) ClearPages() *ChunkUpsert {
 }
 
 // SetEmbedding sets the "embedding" field.
-func (u *ChunkUpsert) SetEmbedding(v pgvector.Vector) *ChunkUpsert {
+func (u *ChunkUpsert) SetEmbedding(v *pgvector.Vector) *ChunkUpsert {
 	u.Set(chunk.FieldEmbedding, v)
 	return u
 }
@@ -444,7 +436,7 @@ func (u *ChunkUpsertOne) ClearPages() *ChunkUpsertOne {
 }
 
 // SetEmbedding sets the "embedding" field.
-func (u *ChunkUpsertOne) SetEmbedding(v pgvector.Vector) *ChunkUpsertOne {
+func (u *ChunkUpsertOne) SetEmbedding(v *pgvector.Vector) *ChunkUpsertOne {
 	return u.Update(func(s *ChunkUpsert) {
 		s.SetEmbedding(v)
 	})
@@ -745,7 +737,7 @@ func (u *ChunkUpsertBulk) ClearPages() *ChunkUpsertBulk {
 }
 
 // SetEmbedding sets the "embedding" field.
-func (u *ChunkUpsertBulk) SetEmbedding(v pgvector.Vector) *ChunkUpsertBulk {
+func (u *ChunkUpsertBulk) SetEmbedding(v *pgvector.Vector) *ChunkUpsertBulk {
 	return u.Update(func(s *ChunkUpsert) {
 		s.SetEmbedding(v)
 	})

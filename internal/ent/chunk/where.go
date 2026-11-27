@@ -66,7 +66,7 @@ func Content(v string) predicate.Chunk {
 }
 
 // Embedding applies equality check predicate on the "embedding" field. It's identical to EmbeddingEQ.
-func Embedding(v pgvector.Vector) predicate.Chunk {
+func Embedding(v *pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldEQ(FieldEmbedding, v))
 }
 
@@ -196,42 +196,42 @@ func PagesNotNil() predicate.Chunk {
 }
 
 // EmbeddingEQ applies the EQ predicate on the "embedding" field.
-func EmbeddingEQ(v pgvector.Vector) predicate.Chunk {
+func EmbeddingEQ(v *pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldEQ(FieldEmbedding, v))
 }
 
 // EmbeddingNEQ applies the NEQ predicate on the "embedding" field.
-func EmbeddingNEQ(v pgvector.Vector) predicate.Chunk {
+func EmbeddingNEQ(v *pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldNEQ(FieldEmbedding, v))
 }
 
 // EmbeddingIn applies the In predicate on the "embedding" field.
-func EmbeddingIn(vs ...pgvector.Vector) predicate.Chunk {
+func EmbeddingIn(vs ...*pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldIn(FieldEmbedding, vs...))
 }
 
 // EmbeddingNotIn applies the NotIn predicate on the "embedding" field.
-func EmbeddingNotIn(vs ...pgvector.Vector) predicate.Chunk {
+func EmbeddingNotIn(vs ...*pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldNotIn(FieldEmbedding, vs...))
 }
 
 // EmbeddingGT applies the GT predicate on the "embedding" field.
-func EmbeddingGT(v pgvector.Vector) predicate.Chunk {
+func EmbeddingGT(v *pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldGT(FieldEmbedding, v))
 }
 
 // EmbeddingGTE applies the GTE predicate on the "embedding" field.
-func EmbeddingGTE(v pgvector.Vector) predicate.Chunk {
+func EmbeddingGTE(v *pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldGTE(FieldEmbedding, v))
 }
 
 // EmbeddingLT applies the LT predicate on the "embedding" field.
-func EmbeddingLT(v pgvector.Vector) predicate.Chunk {
+func EmbeddingLT(v *pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldLT(FieldEmbedding, v))
 }
 
 // EmbeddingLTE applies the LTE predicate on the "embedding" field.
-func EmbeddingLTE(v pgvector.Vector) predicate.Chunk {
+func EmbeddingLTE(v *pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldLTE(FieldEmbedding, v))
 }
 

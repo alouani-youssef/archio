@@ -103,16 +103,8 @@ func (_u *ChunkUpdate) ClearPages() *ChunkUpdate {
 }
 
 // SetEmbedding sets the "embedding" field.
-func (_u *ChunkUpdate) SetEmbedding(v pgvector.Vector) *ChunkUpdate {
+func (_u *ChunkUpdate) SetEmbedding(v *pgvector.Vector) *ChunkUpdate {
 	_u.mutation.SetEmbedding(v)
-	return _u
-}
-
-// SetNillableEmbedding sets the "embedding" field if the given value is not nil.
-func (_u *ChunkUpdate) SetNillableEmbedding(v *pgvector.Vector) *ChunkUpdate {
-	if v != nil {
-		_u.SetEmbedding(*v)
-	}
 	return _u
 }
 
@@ -359,16 +351,8 @@ func (_u *ChunkUpdateOne) ClearPages() *ChunkUpdateOne {
 }
 
 // SetEmbedding sets the "embedding" field.
-func (_u *ChunkUpdateOne) SetEmbedding(v pgvector.Vector) *ChunkUpdateOne {
+func (_u *ChunkUpdateOne) SetEmbedding(v *pgvector.Vector) *ChunkUpdateOne {
 	_u.mutation.SetEmbedding(v)
-	return _u
-}
-
-// SetNillableEmbedding sets the "embedding" field if the given value is not nil.
-func (_u *ChunkUpdateOne) SetNillableEmbedding(v *pgvector.Vector) *ChunkUpdateOne {
-	if v != nil {
-		_u.SetEmbedding(*v)
-	}
 	return _u
 }
 

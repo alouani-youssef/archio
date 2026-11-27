@@ -29,7 +29,7 @@ type Chunk struct {
 	// Pages holds the value of the "pages" field.
 	Pages []int `json:"pages,omitempty"`
 	// Embedding holds the value of the "embedding" field.
-	Embedding pgvector.Vector `json:"embedding,omitempty"`
+	Embedding *pgvector.Vector `json:"embedding,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ChunkQuery when eager-loading is set.
 	Edges                 ChunkEdges `json:"edges"`
@@ -62,10 +62,10 @@ func (*Chunk) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case chunk.FieldEmbedding:
+			values[i] = &sql.NullScanner{S: new(pgvector.Vector)}
 		case chunk.FieldHeadings, chunk.FieldPages:
 			values[i] = new([]byte)
-		case chunk.FieldEmbedding:
-			values[i] = new(pgvector.Vector)
 		case chunk.FieldID, chunk.FieldPosition:
 			values[i] = new(sql.NullInt64)
 		case chunk.FieldContent:
@@ -122,10 +122,10 @@ func (_m *Chunk) assignValues(columns []string, values []any) error {
 				}
 			}
 		case chunk.FieldEmbedding:
-			if value, ok := values[i].(*pgvector.Vector); !ok {
+			if value, ok := values[i].(*sql.NullScanner); !ok {
 				return fmt.Errorf("unexpected type %T for field embedding", values[i])
-			} else if value != nil {
-				_m.Embedding = *value
+			} else if value.Valid {
+				_m.Embedding = value.S.(*pgvector.Vector)
 			}
 		case chunk.ForeignKeys[0]:
 			if value, ok := values[i].(*sql.NullScanner); !ok {
@@ -187,8 +187,10 @@ func (_m *Chunk) String() string {
 	builder.WriteString("pages=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Pages))
 	builder.WriteString(", ")
-	builder.WriteString("embedding=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Embedding))
+	if v := _m.Embedding; v != nil {
+		builder.WriteString("embedding=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

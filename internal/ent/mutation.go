@@ -1486,7 +1486,7 @@ type ChunkMutation struct {
 	appendheadings []string
 	pages          *[]int
 	appendpages    []int
-	embedding      *pgvector.Vector
+	embedding      **pgvector.Vector
 	clearedFields  map[string]struct{}
 	version        *uuid.UUID
 	clearedversion bool
@@ -1816,12 +1816,12 @@ func (m *ChunkMutation) ResetPages() {
 }
 
 // SetEmbedding sets the "embedding" field.
-func (m *ChunkMutation) SetEmbedding(pg pgvector.Vector) {
+func (m *ChunkMutation) SetEmbedding(pg *pgvector.Vector) {
 	m.embedding = &pg
 }
 
 // Embedding returns the value of the "embedding" field in the mutation.
-func (m *ChunkMutation) Embedding() (r pgvector.Vector, exists bool) {
+func (m *ChunkMutation) Embedding() (r *pgvector.Vector, exists bool) {
 	v := m.embedding
 	if v == nil {
 		return
@@ -1832,7 +1832,7 @@ func (m *ChunkMutation) Embedding() (r pgvector.Vector, exists bool) {
 // OldEmbedding returns the old "embedding" field's value of the Chunk entity.
 // If the Chunk object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ChunkMutation) OldEmbedding(ctx context.Context) (v pgvector.Vector, err error) {
+func (m *ChunkMutation) OldEmbedding(ctx context.Context) (v *pgvector.Vector, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldEmbedding is only allowed on UpdateOne operations")
 	}
@@ -2028,7 +2028,7 @@ func (m *ChunkMutation) SetField(name string, value ent.Value) error {
 		m.SetPages(v)
 		return nil
 	case chunk.FieldEmbedding:
-		v, ok := value.(pgvector.Vector)
+		v, ok := value.(*pgvector.Vector)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

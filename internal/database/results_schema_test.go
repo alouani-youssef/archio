@@ -2,6 +2,7 @@ package database_test
 
 import (
 	"context"
+	"github.com/pgvector/pgvector-go"
 	"reflect"
 	"testing"
 
@@ -65,10 +66,25 @@ func TestChunk_HeadingsAndPagesRoundTrip(t *testing.T) {
 	v := newTestVersion(t, client, "a")
 	c := client.Chunk.Create().SetPosition(0).SetContent("x").SetVersion(v).
 		SetHeadings([]string{"A", "B"}).SetPages([]int{1, 2}).SaveX(ctx)
-	// Select only the round-tripped columns: scanning a NULL embedding into
-	// pgvector.Vector currently fails (embedding is reworked in a later task).
-	got := client.Chunk.Query().Where(chunk.ID(c.ID)).Select(chunk.FieldHeadings, chunk.FieldPages).OnlyX(ctx)
+	got := client.Chunk.GetX(ctx, c.ID)
 	if !reflect.DeepEqual(got.Headings, []string{"A", "B"}) || !reflect.DeepEqual(got.Pages, []int{1, 2}) {
 		t.Fatalf("got headings %v pages %v", got.Headings, got.Pages)
+	}
+}
+
+func TestChunk_NullEmbeddingReadable(t *testing.T) {
+	client := testutil.OpenDB(t)
+	ctx := context.Background()
+	v := newTestVersion(t, client, "a")
+	client.Chunk.Create().SetPosition(0).SetContent("x").SetVersion(v).ExecX(ctx)
+	got := client.Chunk.Query().Where(chunk.HasVersionWith(objectversion.ID(v.ID))).OnlyX(ctx)
+	if got.Embedding != nil {
+		t.Fatalf("embedding = %v, want nil", got.Embedding)
+	}
+	want := pgvector.NewVector([]float32{1, 2, 3})
+	client.Chunk.Create().SetPosition(1).SetContent("y").SetVersion(v).SetEmbedding(&want).ExecX(ctx)
+	got = client.Chunk.Query().Where(chunk.HasVersionWith(objectversion.ID(v.ID)), chunk.Position(1)).OnlyX(ctx)
+	if got.Embedding == nil || !reflect.DeepEqual(got.Embedding.Slice(), []float32{1, 2, 3}) {
+		t.Fatalf("embedding = %v, want [1 2 3]", got.Embedding)
 	}
 }

@@ -20,7 +20,7 @@ func (Chunk) Fields() []ent.Field {
 		field.Text("content").NotEmpty(),
 		field.JSON("headings", []string{}).Optional(),
 		field.JSON("pages", []int{}).Optional(),
-		field.Other("embedding", pgvector.Vector{}).Optional().SchemaType(map[string]string{
+		field.Other("embedding", &pgvector.Vector{}).Optional().Nillable().SchemaType(map[string]string{
 			dialect.Postgres: "vector",
 		}),
 	}
