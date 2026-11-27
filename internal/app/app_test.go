@@ -119,17 +119,26 @@ func (c client) admin(method, path string, payload any) (int, map[string]any) {
 	return status, m
 }
 
-func (c client) newKey(group string) string {
+// newKey creates a group with one API key and returns the key and the group id.
+func (c client) newKey(group string) (key, groupID string) {
 	c.t.Helper()
 	status, g := c.admin("POST", "/v1/admin/groups", map[string]string{"name": testutil.Unique(group)})
 	if status != http.StatusCreated {
 		c.t.Fatalf("create group: %d %v", status, g)
 	}
-	status, k := c.admin("POST", "/v1/admin/groups/"+g["id"].(string)+"/keys", map[string]string{"name": "e2e"})
+	groupID, ok := g["id"].(string)
+	if !ok {
+		c.t.Fatalf("create group: no id in %v", g)
+	}
+	status, k := c.admin("POST", "/v1/admin/groups/"+groupID+"/keys", map[string]string{"name": "e2e"})
 	if status != http.StatusCreated {
 		c.t.Fatalf("create key: %d %v", status, k)
 	}
-	return k["key"].(string)
+	key, ok = k["key"].(string)
+	if !ok {
+		c.t.Fatalf("create key: no key in %v", k)
+	}
+	return key, groupID
 }
 
 func TestApp_EndToEnd(t *testing.T) {
@@ -147,8 +156,8 @@ func TestApp_EndToEnd(t *testing.T) {
 	defer srv.Close()
 	c := client{t: t, base: srv.URL}
 
-	keyA := c.newKey("e2e-a")
-	keyB := c.newKey("e2e-b")
+	keyA, groupA := c.newKey("e2e-a")
+	keyB, _ := c.newKey("e2e-b")
 
 	bucket := testutil.Unique("e2e")
 	if status, out := c.do("POST", "/v1/buckets", "", "", keyA, "application/json", []byte(`{"name":"`+bucket+`"}`)); status != http.StatusCreated {
@@ -202,27 +211,39 @@ func TestApp_EndToEnd(t *testing.T) {
 		t.Fatalf("admin with bearer key: %d, want 401", status)
 	}
 
-	// Revoking keyA cuts off API calls; read URLs stay public.
-	status, groups := c.admin("GET", adminPath, nil)
+	// Revoking keyA cuts off API calls; read URLs stay public. Only keyA's own
+	// group is listed: other tests create and delete groups concurrently.
+	status, keys := c.admin("GET", adminPath+"/"+groupA+"/keys", nil)
 	if status != http.StatusOK {
-		t.Fatalf("list groups: %d", status)
+		t.Fatalf("list keys of group %s: %d %v", groupA, status, keys)
+	}
+	list, ok := keys["keys"].([]any)
+	if !ok {
+		t.Fatalf("list keys: no keys array in %v", keys)
 	}
 	var revoked bool
-	for _, g := range groups["groups"].([]any) {
-		gid := g.(map[string]any)["id"].(string)
-		_, keys := c.admin("GET", adminPath+"/"+gid+"/keys", nil)
-		for _, k := range keys["keys"].([]any) {
-			km := k.(map[string]any)
-			if km["prefix"] == keyA[:len(km["prefix"].(string))] {
-				if st, _ := c.admin("DELETE", adminPath+"/"+gid+"/keys/"+km["id"].(string), nil); st != http.StatusNoContent {
-					t.Fatalf("revoke: %d", st)
-				}
-				revoked = true
+	for _, k := range list {
+		km, ok := k.(map[string]any)
+		if !ok {
+			t.Fatalf("key entry is not an object: %v", k)
+		}
+		prefix, ok := km["prefix"].(string)
+		if !ok || len(prefix) > len(keyA) {
+			t.Fatalf("key entry has no usable prefix: %v", km)
+		}
+		id, ok := km["id"].(string)
+		if !ok {
+			t.Fatalf("key entry has no id: %v", km)
+		}
+		if prefix == keyA[:len(prefix)] {
+			if st, _ := c.admin("DELETE", adminPath+"/"+groupA+"/keys/"+id, nil); st != http.StatusNoContent {
+				t.Fatalf("revoke: %d", st)
 			}
+			revoked = true
 		}
 	}
 	if !revoked {
-		t.Fatal("keyA not found among listed keys")
+		t.Fatal("keyA not found among its group's keys")
 	}
 	if status, _ := c.do("GET", pathOf(readURLs[0]), "", "", "", "", nil); status != http.StatusOK {
 		t.Fatalf("public read after revocation: %d, want 200", status)
