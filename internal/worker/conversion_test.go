@@ -23,6 +23,24 @@ func testPhases(client *ent.Client) map[events.Phase]processing.Phase {
 	return map[events.Phase]processing.Phase{
 		events.PhaseDeduplication: dedup.New(client),
 		events.PhaseConversion:    &fakePhase{},
+		events.PhaseEmbedding:     &fakePhase{},
+	}
+}
+
+func TestPipeline_ConversionHandsOffToEmbedding(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "conv-handoff", 1)
+	f.WithRowPhase(t, v, versionprocessing.PhaseConversion, versionprocessing.StatusPending, 0, nil)
+	p := NewPipeline(f.Client, PipelineOptions{Phases: testPhases(f.Client), MaxAttempts: 3, LeaseTTL: time.Minute, Logger: quietLogger()})
+	m := f.msg(v, 1, false)
+	m.Phase = events.PhaseConversion
+	res, err := p.Handle(context.Background(), m)
+	if err != nil || res.Next != events.PhaseEmbedding {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	row := f.Row(t, v)
+	if row.Phase != versionprocessing.PhaseEmbedding || row.Status != versionprocessing.StatusPending {
+		t.Fatalf("row = %+v", row)
 	}
 }
 
@@ -85,7 +103,7 @@ func TestWorker_ConvertsWithDocling(t *testing.T) {
 	topo.Prefix, topo.EntryKey = prefix, prefix+events.ObjectVersionCreated
 	t.Cleanup(func() { deleteTopology(t, broker, topo) })
 
-	pipeline := NewPipeline(f.Client, PipelineOptions{Phases: defaultPhases(f.Client, blobs, client), MaxAttempts: topo.MaxAttempts(), LeaseTTL: 3 * time.Minute, Logger: quietLogger()})
+	pipeline := NewPipeline(f.Client, PipelineOptions{Phases: withFakeEmbedding(defaultPhases(f.Client, blobs, client, nil, 1)), MaxAttempts: topo.MaxAttempts(), LeaseTTL: 3 * time.Minute, Logger: quietLogger()})
 	consumer, err := events.NewConsumer(broker, pipeline, events.ConsumerOptions{Concurrency: 2, HandlerTimeout: 3 * time.Minute, Logger: quietLogger(), Topology: topo})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +128,7 @@ func TestWorker_ConvertsWithDocling(t *testing.T) {
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
-	if row := f.Row(t, v); row.Phase != versionprocessing.PhaseConversion {
+	if row := f.Row(t, v); row.Phase != versionprocessing.PhaseEmbedding {
 		t.Fatalf("phase = %s", row.Phase)
 	}
 	if md := v.QueryContent().OnlyX(ctx).Markdown; md == "" {
@@ -119,4 +137,11 @@ func TestWorker_ConvertsWithDocling(t *testing.T) {
 	if n := v.QueryChunks().CountX(ctx); n < 1 {
 		t.Fatalf("chunks = %d", n)
 	}
+}
+
+// withFakeEmbedding swaps the embedding phase for a no-op so the docling test
+// does not need an embeddings server.
+func withFakeEmbedding(m map[events.Phase]processing.Phase) map[events.Phase]processing.Phase {
+	m[events.PhaseEmbedding] = &fakePhase{}
+	return m
 }

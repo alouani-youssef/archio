@@ -338,6 +338,7 @@ func workerEnv() MapEnv {
 		"BROKER_PASSWORD": "guest",
 		"STORAGE_PATH":    "/tmp/archio",
 		"DOCLING_URL":     "http://docling:5001",
+		"EMBEDDINGS_URL":  "http://embeddings:80",
 	}
 }
 
@@ -585,5 +586,45 @@ func TestLoadWorker_DoclingURLMustBeHTTP(t *testing.T) {
 		if _, err := LoadWorkerFrom(env, loadOpts()); err != nil {
 			t.Fatalf("%q: %v", v, err)
 		}
+	}
+}
+
+func TestLoadWorker_Embeddings(t *testing.T) {
+	cfg, err := LoadWorkerFrom(workerEnv(), loadOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := cfg.Worker; w.EmbeddingsURL != "http://embeddings:80" || w.EmbeddingsBatch != 32 || w.EmbeddingsConcurrency != 2 {
+		t.Fatalf("defaults: %+v", w)
+	}
+
+	env := workerEnv()
+	env["EMBEDDINGS_URL"] = "http://e:8081/"
+	env["EMBEDDINGS_BATCH"] = "8"
+	env["EMBEDDINGS_CONCURRENCY"] = "3"
+	cfg, err = LoadWorkerFrom(env, loadOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := cfg.Worker; w.EmbeddingsURL != "http://e:8081" || w.EmbeddingsBatch != 8 || w.EmbeddingsConcurrency != 3 {
+		t.Fatalf("overrides: %+v", w)
+	}
+
+	missing := workerEnv()
+	delete(missing, "EMBEDDINGS_URL")
+	if _, err := LoadWorkerFrom(missing, loadOpts()); err == nil || !strings.Contains(err.Error(), "EMBEDDINGS_URL") {
+		t.Fatalf("missing url: got %v", err)
+	}
+	for _, kv := range [][2]string{{"EMBEDDINGS_URL", "ftp://e"}, {"EMBEDDINGS_URL", "e:80"}, {"EMBEDDINGS_BATCH", "0"}, {"EMBEDDINGS_BATCH", "x"}, {"EMBEDDINGS_CONCURRENCY", "0"}, {"EMBEDDINGS_CONCURRENCY", "many"}} {
+		env := workerEnv()
+		env[kv[0]] = kv[1]
+		if _, err := LoadWorkerFrom(env, loadOpts()); err == nil || !strings.Contains(err.Error(), kv[0]) {
+			t.Fatalf("%v: got %v", kv, err)
+		}
+	}
+
+	// The API does not need embeddings settings.
+	if _, err := LoadFrom(baseValidEnv(), LoadOptions{AllowEmptyOptional: true}); err != nil {
+		t.Fatalf("API must not require EMBEDDINGS_URL: %v", err)
 	}
 }

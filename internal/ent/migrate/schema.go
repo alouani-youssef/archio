@@ -65,7 +65,7 @@ var (
 		{Name: "content", Type: field.TypeString, Size: 2147483647},
 		{Name: "headings", Type: field.TypeJSON, Nullable: true},
 		{Name: "pages", Type: field.TypeJSON, Nullable: true},
-		{Name: "embedding", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "vector"}},
+		{Name: "embedding", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "vector(768)"}},
 		{Name: "object_version_chunks", Type: field.TypeUUID},
 	}
 	// ChunksTable holds the schema information for the "chunks" table.
@@ -267,7 +267,7 @@ var (
 	// VersionProcessingColumns holds the columns for the "version_processing" table.
 	VersionProcessingColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "phase", Type: field.TypeEnum, Enums: []string{"deduplication", "conversion"}},
+		{Name: "phase", Type: field.TypeEnum, Enums: []string{"deduplication", "conversion", "embedding"}},
 		{Name: "status", Type: field.TypeEnum, Enums: []string{"pending", "running", "retrying", "completed", "failed", "skipped"}, Default: "pending"},
 		{Name: "skip_reason", Type: field.TypeEnum, Nullable: true, Enums: []string{"duplicate", "unsupported_content_type"}},
 		{Name: "attempts", Type: field.TypeInt, Default: 0},

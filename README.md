@@ -37,9 +37,9 @@ Start the local dependencies with Docker Compose:
 docker compose up -d
 ```
 
-The Compose stack provides PostgreSQL with the `vector` extension enabled, Redis, RabbitMQ and docling-serve (document conversion, `http://127.0.0.1:5001`; the first start downloads its models into the `docling_cache` volume, so allow a few minutes). PostgreSQL data, Redis data, and RabbitMQ data persist in named Docker volumes. RabbitMQ's management UI is available at `http://127.0.0.1:15672`.
+The Compose stack provides PostgreSQL with the `vector` extension enabled, Redis, RabbitMQ, a text embeddings server (`http://127.0.0.1:8081`) and docling-serve (document conversion, `http://127.0.0.1:5001`; the first start downloads its models into the `docling_cache` volume, so allow a few minutes). PostgreSQL data, Redis data, and RabbitMQ data persist in named Docker volumes. RabbitMQ's management UI is available at `http://127.0.0.1:15672`.
 
-Compose also defines `api` and `worker` services built from the `Dockerfile`. `docker compose up -d --build` starts the whole stack with the API on `http://127.0.0.1:3000`, and object bytes persist in the `object_data` volume (mounted read-only in the worker). To run only the dependencies and the API on your host, use `docker compose up -d postgres redis rabbitmq docling` (the worker needs docling).
+Compose also defines `api` and `worker` services built from the `Dockerfile`. `docker compose up -d --build` starts the whole stack with the API on `http://127.0.0.1:3000`, and object bytes persist in the `object_data` volume (mounted read-only in the worker). To run only the dependencies and the API on your host, use `docker compose up -d postgres redis rabbitmq docling embeddings` (the worker needs docling and embeddings).
 
 Note: the group, API key and object version schema change requires a fresh database volume. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes). An existing database from before the conversion phase also needs a fresh volume: its versions were marked `completed` after deduplication alone, so they would never be converted, and later uploads with the same bytes would be skipped as their duplicates while the originals have no Markdown, chunks or metadata.
 
@@ -79,7 +79,7 @@ Copy `.env.example` to `.env`. Besides the application, database, Redis and brok
 | `PUBLIC_BASE_URL` | no | Base URL used to build `readUrl` values. Defaults to `http(s)://APP_HOST:APP_PORT`. |
 | `MAX_UPLOAD_BYTES` | no | Maximum upload size in bytes. Defaults to `5368709120` (5 GiB). |
 
-The worker reads only the database, broker, `STORAGE_PATH` and docling settings plus:
+The worker reads only the database, broker, `STORAGE_PATH`, docling and embeddings settings plus:
 
 | Variable | Required | Description |
 |---|---|---|
@@ -91,6 +91,9 @@ The worker reads only the database, broker, `STORAGE_PATH` and docling settings 
 | `DOCLING_TIMEOUT` | no | Time limit for one conversion, as a Go duration. Defaults to `25m`. Also the lease the conversion phase holds on its version. Each of the conversion's two docling tasks is sent a per-document limit of half of it minus 30 seconds (at least 60 seconds), so docling stops tasks left behind by a cancelled conversion; docling-serve caps that limit with `DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT` (Compose sets `1800`). |
 | `DOCLING_POLL_INTERVAL` | no | How often a pending conversion is polled. Defaults to `2s`. |
 | `DOCLING_CONCURRENCY` | no | Conversions handled at once. Defaults to `2`. |
+| `EMBEDDINGS_URL` | yes (worker) | Base URL of the text embeddings server: an `http` or `https` URL with a host, for example `http://127.0.0.1:8081`. The API does not need it. The worker only logs a warning at startup if it is unreachable; while it is down, the embedding phase is put back and retried without spending attempts. |
+| `EMBEDDINGS_BATCH` | no | Chunks embedded and written together (one transaction per batch). Defaults to `32`. |
+| `EMBEDDINGS_CONCURRENCY` | no | Embedding phases handled at once. Defaults to `2`. The phase's time limit is `WORKER_HANDLER_TIMEOUT`. |
 | `BROKER_CONSUMER_TIMEOUT` | no | The broker's delivery-acknowledgement timeout (RabbitMQ `consumer_timeout`), as a Go duration. Defaults to `30m`, RabbitMQ's default. Set it only when you change the broker's value. |
 | `WORKER_SHUTDOWN_GRACE` | no | On shutdown, how long in-flight messages may keep running, as a Go duration. Defaults to `20s`. After it, they are interrupted, their version is handed back without spending an attempt and the message is requeued. The process manager's stop timeout must exceed it by more than 10 seconds (time to record the release); Compose's `stop_grace_period` for the worker is `45s`, so raise both together. |
 
@@ -150,12 +153,16 @@ Deduplication marks a version `skipped / duplicate` when another version **in th
 The `conversion` phase sends the stored bytes to docling-serve (asynchronous API, the filename is the last segment of the object identifier) and stores, for the version:
 
 - `version_content`: the document as Markdown.
-- `chunks`: retrieval chunks from docling's hybrid chunker, with `position`, `content`, `headings` and `pages`. Embeddings stay empty until the embedding phase exists.
+- `chunks`: retrieval chunks from docling's hybrid chunker, with `position`, `content`, `headings` and `pages`. `embedding` is filled by the next phase.
 - `meta_data` rows (schema.org `PropertyValue`, value stored as `{"value": ...}`): `https://schema.org/name` (the document title, falling back to the first section header), `numberOfPages`, `encodingFormat` and `wordCount`. Title and page count are omitted when docling reports none.
 
 Rerunning the phase replaces these rows (it only touches those four properties). All of them are deleted with their version.
 
 Supported formats: PDF, DOCX, PPTX, XLSX, HTML, Markdown, CSV, AsciiDoc and PNG, JPEG, TIFF, BMP and WebP images. A supported declared content type decides; when it is empty or not a supported type (for example `application/octet-stream`, or `text/plain` for a `.md` file), the object identifier's extension decides, and `encodingFormat` records the type the extension implies. Anything else, and files docling rejects as unsupported or corrupt, end `skipped / unsupported_content_type`. When docling is unreachable (connection refused, reset or timed out) or answers `502`, `503` or `504`, the version is handed back without spending an attempt (`retrying`, `last_error` set) and the message waits the first retry delay before trying again; this repeats for as long as the outage lasts, so an outage never fails documents. Other docling failures are retried like any phase failure. The conversion phase uses its own queue (`objects.processing.conversion` plus retry and DLQ queues), timeout (`DOCLING_TIMEOUT`) and concurrency (`DOCLING_CONCURRENCY`).
+
+### Embedding
+
+The `embedding` phase is the last phase. It embeds every chunk of the version whose `embedding` is empty (768-dimension vectors from the embeddings server), in batches of `EMBEDDINGS_BATCH`, each batch committed in its own transaction, so a rerun after a failure only embeds what is left. `chunks.embedding` is indexed with HNSW for cosine distance (`chunks_embedding_hnsw`, created by the API's migration). When the embeddings server is unreachable the version is handed back without spending an attempt, like docling. The phase uses its own queue (`objects.processing.embedding` plus retry and DLQ queues), timeout (`WORKER_HANDLER_TIMEOUT`) and concurrency (`EMBEDDINGS_CONCURRENCY`).
 
 When the original of a skipped duplicate is deleted, the duplicate is queued again and processed as a regular version.
 

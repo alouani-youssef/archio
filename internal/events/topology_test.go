@@ -36,8 +36,11 @@ func TestPhaseNext(t *testing.T) {
 	if next, ok := PhaseDeduplication.Next(); !ok || next != PhaseConversion {
 		t.Fatalf("deduplication.Next() = %q, %v; want conversion", next, ok)
 	}
-	if next, ok := PhaseConversion.Next(); ok || next != "" {
-		t.Fatalf("conversion.Next() = %q, %v; want last phase", next, ok)
+	if next, ok := PhaseConversion.Next(); !ok || next != PhaseEmbedding {
+		t.Fatalf("conversion.Next() = %q, %v; want embedding", next, ok)
+	}
+	if next, ok := PhaseEmbedding.Next(); ok || next != "" {
+		t.Fatalf("embedding.Next() = %q, %v; want last phase", next, ok)
 	}
 	if _, ok := Phase("nope").Next(); ok {
 		t.Fatal("unknown phase should have no next")

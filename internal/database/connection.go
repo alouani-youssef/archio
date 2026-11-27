@@ -60,7 +60,8 @@ func (c *Connection) Client() *ent.Client {
 	return c.client
 }
 
-// Migrate enables pgvector before creating or updating the Ent schema.
+// Migrate enables pgvector, creates or updates the Ent schema, then ensures
+// the HNSW index on chunk embeddings.
 func (c *Connection) Migrate(ctx context.Context) error {
 	if _, err := c.db.ExecContext(ctx, "CREATE EXTENSION IF NOT EXISTS vector"); err != nil {
 		return fmt.Errorf("enable pgvector extension: %w", err)
@@ -68,7 +69,18 @@ func (c *Connection) Migrate(ctx context.Context) error {
 	if err := c.client.Schema.Create(ctx, migrate.WithDropColumn(true), migrate.WithDropIndex(true)); err != nil {
 		return fmt.Errorf("migrate ent schema: %w", err)
 	}
+	if _, err := c.db.ExecContext(ctx, hnswIndexSQL); err != nil {
+		return fmt.Errorf("create embedding index: %w", err)
+	}
 	return nil
+}
+
+// hnswIndexSQL is the cosine-distance ANN index over chunk embeddings.
+const hnswIndexSQL = "CREATE INDEX IF NOT EXISTS chunks_embedding_hnsw ON chunks USING hnsw (embedding vector_cosine_ops)"
+
+// DB returns the underlying SQL pool for raw queries Ent cannot express.
+func (c *Connection) DB() *sql.DB {
+	return c.db
 }
 
 // Ping reports whether PostgreSQL is reachable within the caller's deadline.

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"archio/internal/embeddings"
 	"archio/internal/ent"
 	"archio/internal/ent/chunk"
 	"archio/internal/ent/metadata"
@@ -81,10 +82,12 @@ func TestChunk_NullEmbeddingReadable(t *testing.T) {
 	if got.Embedding != nil {
 		t.Fatalf("embedding = %v, want nil", got.Embedding)
 	}
-	want := pgvector.NewVector([]float32{1, 2, 3})
+	vec := make([]float32, embeddings.Dimensions)
+	vec[0], vec[1] = 1, 2
+	want := pgvector.NewVector(vec)
 	client.Chunk.Create().SetPosition(1).SetContent("y").SetVersion(v).SetEmbedding(&want).ExecX(ctx)
 	got = client.Chunk.Query().Where(chunk.HasVersionWith(objectversion.ID(v.ID)), chunk.Position(1)).OnlyX(ctx)
-	if got.Embedding == nil || !reflect.DeepEqual(got.Embedding.Slice(), []float32{1, 2, 3}) {
-		t.Fatalf("embedding = %v, want [1 2 3]", got.Embedding)
+	if got.Embedding == nil || !reflect.DeepEqual(got.Embedding.Slice(), vec) {
+		t.Fatalf("embedding = %v, want %v", got.Embedding, vec[:2])
 	}
 }

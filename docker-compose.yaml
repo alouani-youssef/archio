@@ -158,6 +158,9 @@ services:
       BROKER_CONSUMER_TIMEOUT: ${BROKER_CONSUMER_TIMEOUT:-30m}
       DOCLING_POLL_INTERVAL: ${DOCLING_POLL_INTERVAL:-2s}
       DOCLING_CONCURRENCY: ${DOCLING_CONCURRENCY:-2}
+      EMBEDDINGS_URL: http://embeddings:80
+      EMBEDDINGS_BATCH: ${EMBEDDINGS_BATCH:-32}
+      EMBEDDINGS_CONCURRENCY: ${EMBEDDINGS_CONCURRENCY:-2}
     # Must exceed WORKER_SHUTDOWN_GRACE + 10s so interrupted rows are released before SIGKILL.
     stop_grace_period: 45s
     volumes:
@@ -171,6 +174,8 @@ services:
         # The API applies the schema and declares the queues at startup.
         condition: service_started
       docling:
+        condition: service_healthy
+      embeddings:
         condition: service_healthy
 
 volumes:

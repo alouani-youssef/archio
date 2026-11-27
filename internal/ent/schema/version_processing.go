@@ -24,7 +24,7 @@ func (VersionProcessing) Annotations() []schema.Annotation {
 func (VersionProcessing) Fields() []ent.Field {
 	return []ent.Field{
 		// phase values must match events.Phases.
-		field.Enum("phase").Values("deduplication", "conversion"),
+		field.Enum("phase").Values("deduplication", "conversion", "embedding"),
 		field.Enum("status").Values("pending", "running", "retrying", "completed", "failed", "skipped").Default("pending"),
 		// skip_reason is set only when status is skipped.
 		field.Enum("skip_reason").Values("duplicate", "unsupported_content_type").Optional().Nillable(),

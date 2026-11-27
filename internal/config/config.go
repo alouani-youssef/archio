@@ -118,6 +118,13 @@ type WorkerConfig struct {
 	// DoclingConcurrency is the number of conversions handled at once.
 	DoclingConcurrency int
 
+	// EmbeddingsURL is the base URL of the text embeddings server. Required by the worker only.
+	EmbeddingsURL string
+	// EmbeddingsBatch is the number of chunks embedded and written together.
+	EmbeddingsBatch int
+	// EmbeddingsConcurrency is the number of embedding phases handled at once.
+	EmbeddingsConcurrency int
+
 	// BrokerConsumerTimeout is the broker's delivery-ack timeout (RabbitMQ
 	// consumer_timeout). A delivery must be settled before it, so the handler
 	// and docling timeouts have to stay below it.
@@ -132,6 +139,9 @@ const (
 	defaultDoclingTimeout      = 25 * time.Minute
 	defaultDoclingPollInterval = 2 * time.Second
 	defaultDoclingConcurrency  = 2
+
+	defaultEmbeddingsBatch       = 32
+	defaultEmbeddingsConcurrency = 2
 
 	defaultBrokerConsumerTimeout = 30 * time.Minute
 
@@ -270,6 +280,13 @@ func ValidateWorker(cfg Config) error {
 	if cfg.Worker.DoclingConcurrency <= 0 {
 		errs = append(errs, fmt.Errorf("DOCLING_CONCURRENCY must be > 0, got: %d", cfg.Worker.DoclingConcurrency))
 	}
+	errs = append(errs, validateServiceURL("EMBEDDINGS_URL", cfg.Worker.EmbeddingsURL)...)
+	if cfg.Worker.EmbeddingsBatch <= 0 {
+		errs = append(errs, fmt.Errorf("EMBEDDINGS_BATCH must be > 0, got: %d", cfg.Worker.EmbeddingsBatch))
+	}
+	if cfg.Worker.EmbeddingsConcurrency <= 0 {
+		errs = append(errs, fmt.Errorf("EMBEDDINGS_CONCURRENCY must be > 0, got: %d", cfg.Worker.EmbeddingsConcurrency))
+	}
 	errs = append(errs, validateAckTimeout(cfg.Worker)...)
 	return joinErrors(errs)
 }
@@ -296,12 +313,17 @@ func validateAckTimeout(w WorkerConfig) []error {
 
 // validateDoclingURL requires an absolute http(s) URL with a host.
 func validateDoclingURL(raw string) []error {
+	return validateServiceURL("DOCLING_URL", raw)
+}
+
+// validateServiceURL requires the named variable to be an absolute http(s) URL with a host.
+func validateServiceURL(name, raw string) []error {
 	if strings.TrimSpace(raw) == "" {
-		return []error{errors.New("DOCLING_URL is required")}
+		return []error{fmt.Errorf("%s is required", name)}
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return []error{fmt.Errorf("DOCLING_URL must be an http or https URL with a host, got: %q", raw)}
+		return []error{fmt.Errorf("%s must be an http or https URL with a host, got: %q", name, raw)}
 	}
 	return nil
 }
@@ -384,7 +406,25 @@ func loadWorker(env EnvProvider) WorkerConfig {
 		DoclingPollInterval: defaultDoclingPollInterval,
 		DoclingConcurrency:  defaultDoclingConcurrency,
 
+		EmbeddingsURL:         strings.TrimRight(mustString(env, "EMBEDDINGS_URL"), "/"),
+		EmbeddingsBatch:       defaultEmbeddingsBatch,
+		EmbeddingsConcurrency: defaultEmbeddingsConcurrency,
+
 		BrokerConsumerTimeout: defaultBrokerConsumerTimeout,
+	}
+	if v := mustString(env, "EMBEDDINGS_BATCH"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			n = 0
+		}
+		cfg.EmbeddingsBatch = n
+	}
+	if v := mustString(env, "EMBEDDINGS_CONCURRENCY"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			n = 0
+		}
+		cfg.EmbeddingsConcurrency = n
 	}
 	cfg.DoclingTimeout = envDuration(env, "DOCLING_TIMEOUT", cfg.DoclingTimeout)
 	cfg.BrokerConsumerTimeout = envDuration(env, "BROKER_CONSUMER_TIMEOUT", cfg.BrokerConsumerTimeout)

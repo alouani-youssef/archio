@@ -7,7 +7,7 @@ import (
 )
 
 func TestDefaultPhasesCoverAllPhases(t *testing.T) {
-	phases := defaultPhases(nil, nil, nil)
+	phases := defaultPhases(nil, nil, nil, nil, 1)
 	for _, p := range events.Phases {
 		if phases[p] == nil {
 			t.Errorf("no implementation for phase %q", p)

@@ -1,6 +1,9 @@
 package schema
 
 import (
+	"fmt"
+
+	"archio/internal/embeddings"
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/schema/edge"
@@ -21,7 +24,7 @@ func (Chunk) Fields() []ent.Field {
 		field.JSON("headings", []string{}).Optional(),
 		field.JSON("pages", []int{}).Optional(),
 		field.Other("embedding", &pgvector.Vector{}).Optional().Nillable().SchemaType(map[string]string{
-			dialect.Postgres: "vector",
+			dialect.Postgres: fmt.Sprintf("vector(%d)", embeddings.Dimensions),
 		}),
 	}
 }
@@ -32,8 +35,8 @@ func (Chunk) Edges() []ent.Edge {
 	}
 }
 
-// The HNSW index on embedding is added once the embedding dimension is chosen;
-// pgvector cannot index an unsized vector column.
+// The HNSW index on embedding is created by database.Migrate; Ent cannot
+// express an index with an operator class.
 func (Chunk) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("position").Edges("version").Unique(),

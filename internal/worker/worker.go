@@ -10,11 +10,13 @@ import (
 
 	"archio/internal/config"
 	"archio/internal/database"
+	"archio/internal/embeddings"
 	"archio/internal/ent"
 	"archio/internal/events"
 	"archio/internal/processing"
 	"archio/internal/processing/dedup"
 	"archio/internal/processing/docling"
+	"archio/internal/processing/embedding"
 	"archio/internal/storage"
 )
 
@@ -57,22 +59,31 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Worker, 
 		logger.Warn("docling is not reachable at startup; while it stays unreachable, conversions are put back and retried after the first retry delay without spending attempts", "url", cfg.Worker.DoclingURL, "error", err)
 	}
 	cancelPing()
+	embeddingsClient := embeddings.New(embeddings.Config{BaseURL: cfg.Worker.EmbeddingsURL, BatchSize: cfg.Worker.EmbeddingsBatch})
+	pingCtx, cancelPing = context.WithTimeout(ctx, 5*time.Second)
+	if err := embeddingsClient.Ping(pingCtx); err != nil {
+		logger.Warn("embeddings server is not reachable at startup; while it stays unreachable, embedding is put back and retried after the first retry delay without spending attempts", "url", cfg.Worker.EmbeddingsURL, "error", err)
+	}
+	cancelPing()
 	topology := events.NewTopology(cfg.Worker.RetryDelays)
 	pipeline := NewPipeline(connection.Client(), PipelineOptions{
-		Phases:      defaultPhases(connection.Client(), blobs, doclingClient),
+		Phases:      defaultPhases(connection.Client(), blobs, doclingClient, embeddingsClient, cfg.Worker.EmbeddingsBatch),
 		MaxAttempts: topology.MaxAttempts(),
 		LeaseTTL:    cfg.Worker.HandlerTimeout,
 		PhaseLeases: map[events.Phase]time.Duration{events.PhaseConversion: cfg.Worker.DoclingTimeout},
 		Logger:      logger,
 	})
 	consumer, err := events.NewConsumer(broker, pipeline, events.ConsumerOptions{
-		Concurrency:      cfg.Worker.Concurrency,
-		HandlerTimeout:   cfg.Worker.HandlerTimeout,
-		PhaseTimeouts:    map[events.Phase]time.Duration{events.PhaseConversion: cfg.Worker.DoclingTimeout},
-		PhaseConcurrency: map[events.Phase]int{events.PhaseConversion: cfg.Worker.DoclingConcurrency},
-		ShutdownGrace:    cfg.Worker.ShutdownGrace,
-		Logger:           logger,
-		Topology:         topology,
+		Concurrency:    cfg.Worker.Concurrency,
+		HandlerTimeout: cfg.Worker.HandlerTimeout,
+		PhaseTimeouts:  map[events.Phase]time.Duration{events.PhaseConversion: cfg.Worker.DoclingTimeout},
+		PhaseConcurrency: map[events.Phase]int{
+			events.PhaseConversion: cfg.Worker.DoclingConcurrency,
+			events.PhaseEmbedding:  cfg.Worker.EmbeddingsConcurrency,
+		},
+		ShutdownGrace: cfg.Worker.ShutdownGrace,
+		Logger:        logger,
+		Topology:      topology,
 	})
 	if err != nil {
 		_ = broker.Close()
@@ -106,9 +117,10 @@ func doclingDocumentTimeout(total time.Duration) time.Duration {
 }
 
 // defaultPhases maps every phase in events.Phases to its implementation.
-func defaultPhases(client *ent.Client, blobs storage.Storage, conv docling.Converter) map[events.Phase]processing.Phase {
+func defaultPhases(client *ent.Client, blobs storage.Storage, conv docling.Converter, emb embedding.Embedder, embeddingBatch int) map[events.Phase]processing.Phase {
 	return map[events.Phase]processing.Phase{
 		events.PhaseDeduplication: dedup.New(client),
 		events.PhaseConversion:    docling.NewConversion(client, blobs, conv),
+		events.PhaseEmbedding:     embedding.New(client, emb, embeddingBatch),
 	}
 }
