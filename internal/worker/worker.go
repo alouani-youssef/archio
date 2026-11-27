@@ -18,6 +18,7 @@ import (
 	"archio/internal/processing/dedup"
 	"archio/internal/processing/docling"
 	"archio/internal/processing/embedding"
+	"archio/internal/processing/indexing"
 	"archio/internal/processing/quality"
 	"archio/internal/storage"
 )
@@ -125,5 +126,6 @@ func defaultPhases(client *ent.Client, blobs storage.Storage, conv docling.Conve
 		events.PhaseConversion:    docling.NewConversion(client, blobs, conv),
 		events.PhaseQuality:       quality.NewPhase(client, chunkQuality),
 		events.PhaseEmbedding:     embedding.New(client, emb, embeddingBatch),
+		events.PhaseIndexing:      indexing.New(client),
 	}
 }

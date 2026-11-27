@@ -9,10 +9,11 @@ const (
 	PhaseConversion    Phase = "conversion"
 	PhaseQuality       Phase = "quality"
 	PhaseEmbedding     Phase = "embedding"
+	PhaseIndexing      Phase = "indexing"
 )
 
 // Phases lists every phase in pipeline order.
-var Phases = []Phase{PhaseDeduplication, PhaseConversion, PhaseQuality, PhaseEmbedding}
+var Phases = []Phase{PhaseDeduplication, PhaseConversion, PhaseQuality, PhaseEmbedding, PhaseIndexing}
 
 // Next returns the phase after p, or false when p is the last or unknown.
 func (p Phase) Next() (Phase, bool) {

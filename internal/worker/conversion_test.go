@@ -27,6 +27,7 @@ func testPhases(client *ent.Client) map[events.Phase]processing.Phase {
 		events.PhaseConversion:    &fakePhase{},
 		events.PhaseQuality:       &fakePhase{},
 		events.PhaseEmbedding:     &fakePhase{},
+		events.PhaseIndexing:      &fakePhase{},
 	}
 }
 
@@ -36,6 +37,10 @@ func TestPipeline_ConversionHandsOffToQuality(t *testing.T) {
 
 func TestPipeline_QualityHandsOffToEmbedding(t *testing.T) {
 	testHandoff(t, events.PhaseQuality, versionprocessing.PhaseQuality, events.PhaseEmbedding, versionprocessing.PhaseEmbedding)
+}
+
+func TestPipeline_EmbeddingHandsOffToIndexing(t *testing.T) {
+	testHandoff(t, events.PhaseEmbedding, versionprocessing.PhaseEmbedding, events.PhaseIndexing, versionprocessing.PhaseIndexing)
 }
 
 func testHandoff(t *testing.T, from events.Phase, fromRow versionprocessing.Phase, to events.Phase, toRow versionprocessing.Phase) {
@@ -140,7 +145,7 @@ func TestWorker_ConvertsWithDocling(t *testing.T) {
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
-	if row := f.Row(t, v); row.Phase != versionprocessing.PhaseEmbedding {
+	if row := f.Row(t, v); row.Phase != versionprocessing.PhaseIndexing {
 		t.Fatalf("phase = %s", row.Phase)
 	}
 	if md := v.QueryContent().OnlyX(ctx).Markdown; md == "" {

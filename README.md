@@ -200,7 +200,7 @@ Deduplication marks a version `skipped / duplicate` when another version **in th
 The `conversion` phase sends the stored bytes to docling-serve (asynchronous API, the filename is the last segment of the object identifier) and stores, for the version:
 
 - `version_content`: the document as Markdown.
-- `chunks`: retrieval chunks from docling's hybrid chunker, with `position`, `content`, `headings` and `pages`. `quality` is filled by the next phase and `embedding` by the last one; a rerun recreates the chunks with both empty.
+- `chunks`: retrieval chunks from docling's hybrid chunker, with `position`, `content`, `headings` and `pages`. `quality` is filled by the next phase, `embedding` by the one after it and `term_count` by the last one (indexing); a rerun recreates the chunks with both empty.
 - `meta_data` rows (schema.org `PropertyValue`, value stored as `{"value": ...}`): `https://schema.org/name` (the document title, falling back to the first section header), `numberOfPages`, `encodingFormat` and `wordCount`. Title and page count are omitted when docling reports none.
 
 Rerunning the phase replaces these rows (it only touches those four properties). All of them are deleted with their version.
@@ -250,7 +250,9 @@ Until a version completes again it is not searchable (only `completed` versions 
 
 ### Embedding
 
-The `embedding` phase is the last phase. It embeds every `accepted` or `flagged` chunk of the version whose `embedding` is empty (768-dimension vectors from the embeddings server), in batches of `EMBEDDINGS_BATCH`, each batch committed in its own transaction, so a rerun after a failure only embeds what is left. `chunks.embedding` is indexed with HNSW for cosine distance (`chunks_embedding_hnsw`, created by the API's migration). When the embeddings server is unreachable the version is handed back without spending an attempt, like docling. The phase uses its own queue (`objects.processing.embedding` plus retry and DLQ queues), timeout (`WORKER_HANDLER_TIMEOUT`) and concurrency (`EMBEDDINGS_CONCURRENCY`).
+The `embedding` phase embeds every `accepted` or `flagged` chunk of the version whose `embedding` is empty (768-dimension vectors from the embeddings server), in batches of `EMBEDDINGS_BATCH`, each batch committed in its own transaction, so a rerun after a failure only embeds what is left. `chunks.embedding` is indexed with HNSW for cosine distance (`chunks_embedding_hnsw`, created by the API's migration). When the embeddings server is unreachable the version is handed back without spending an attempt, like docling. The phase uses its own queue (`objects.processing.embedding` plus retry and DLQ queues), timeout (`WORKER_HANDLER_TIMEOUT`) and concurrency (`EMBEDDINGS_CONCURRENCY`).
+
+The `indexing` phase is the last phase. It counts the terms of the version's searchable chunks (accepted or flagged, embedded) for search re-ranking: per chunk `chunk_terms` and `term_count`, per bucket the document frequencies (`bucket_terms`) and totals (`bucket_index_stats`). Counts are incremental: indexing a version adds only its own counts and deleting or reprocessing one subtracts only its own, so no existing row is recomputed as the bucket grows. Updates within a bucket are serialised by a transaction-scoped advisory lock. The phase is idempotent (a rerun first subtracts what the previous run counted) and uses its own queue (`objects.processing.indexing` plus retry and DLQ queues) with the default timeout and concurrency.
 
 When the original of a skipped duplicate is deleted, the duplicate is queued again and processed as a regular version.
 

@@ -53,9 +53,9 @@ func TestPipeline_CreatesMissingRow(t *testing.T) {
 func TestPipeline_SuccessOnLastPhaseCompletes(t *testing.T) {
 	f := newFixture(t)
 	v := f.Version(t, f.Bucket, "c", 1)
-	f.WithRowPhase(t, v, versionprocessing.PhaseEmbedding, versionprocessing.StatusPending, 0, nil)
+	f.WithRowPhase(t, v, versionprocessing.PhaseIndexing, versionprocessing.StatusPending, 0, nil)
 	m := f.msg(v, 1, false)
-	m.Phase = events.PhaseEmbedding
+	m.Phase = events.PhaseIndexing
 	res, err := f.pipeline(&fakePhase{}).Handle(context.Background(), m)
 	if err != nil || res != (events.Result{}) {
 		t.Fatalf("res %+v err %v", res, err)
@@ -194,10 +194,10 @@ func TestPipeline_ExpiredLeaseReruns(t *testing.T) {
 	f := newFixture(t)
 	v := f.Version(t, f.Bucket, "c", 1)
 	lease := testNow.Add(-time.Second)
-	f.WithRowPhase(t, v, versionprocessing.PhaseEmbedding, versionprocessing.StatusRunning, 1, &lease)
+	f.WithRowPhase(t, v, versionprocessing.PhaseIndexing, versionprocessing.StatusRunning, 1, &lease)
 	phase := &fakePhase{}
 	m := f.msg(v, 1, true)
-	m.Phase = events.PhaseEmbedding
+	m.Phase = events.PhaseIndexing
 	if _, err := f.pipeline(phase).Handle(context.Background(), m); err != nil || phase.calls.Load() != 1 {
 		t.Fatalf("err %v calls %d", err, phase.calls.Load())
 	}
@@ -549,7 +549,7 @@ func (p *fakePhase) Run(context.Context, *ent.ObjectVersion, events.ObjectVersio
 
 func (f *fixture) pipeline(phase processing.Phase) *Pipeline {
 	return NewPipeline(f.Client, PipelineOptions{
-		Phases:      map[events.Phase]processing.Phase{events.PhaseDeduplication: phase, events.PhaseConversion: phase, events.PhaseEmbedding: phase},
+		Phases:      map[events.Phase]processing.Phase{events.PhaseDeduplication: phase, events.PhaseConversion: phase, events.PhaseEmbedding: phase, events.PhaseIndexing: phase},
 		MaxAttempts: 3,
 		LeaseTTL:    time.Minute,
 		Now:         func() time.Time { return testNow },

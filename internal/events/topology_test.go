@@ -42,8 +42,11 @@ func TestPhaseNext(t *testing.T) {
 	if next, ok := PhaseQuality.Next(); !ok || next != PhaseEmbedding {
 		t.Fatalf("quality.Next() = %q, %v; want embedding", next, ok)
 	}
-	if next, ok := PhaseEmbedding.Next(); ok || next != "" {
-		t.Fatalf("embedding.Next() = %q, %v; want last phase", next, ok)
+	if next, ok := PhaseEmbedding.Next(); !ok || next != PhaseIndexing {
+		t.Fatalf("embedding.Next() = %q, %v; want indexing", next, ok)
+	}
+	if next, ok := PhaseIndexing.Next(); ok || next != "" {
+		t.Fatalf("indexing.Next() = %q, %v; want last phase", next, ok)
 	}
 	if _, ok := Phase("nope").Next(); ok {
 		t.Fatal("unknown phase should have no next")
