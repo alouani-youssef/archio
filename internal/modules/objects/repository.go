@@ -114,11 +114,13 @@ func (r *repository) versions(ctx context.Context, bucketID int, key string) (*e
 }
 
 // delete removes the object with its versions and dependent rows in one
-// transaction and returns the storage keys of the deleted versions.
-func (r *repository) delete(ctx context.Context, bucketID int, key string) (storageKeys []string, err error) {
+// transaction and returns the storage keys of the deleted versions. Versions
+// of other objects that were skipped as duplicates of one of them are reset
+// to pending deduplication and returned so the caller can announce them.
+func (r *repository) delete(ctx context.Context, bucketID int, key string) (storageKeys []string, requeued []requeuedVersion, err error) {
 	tx, err := r.client.Tx(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() {
 		if err != nil {
@@ -127,33 +129,76 @@ func (r *repository) delete(ctx context.Context, bucketID int, key string) (stor
 	}()
 	o, err := tx.Object.Query().Where(inBucket(bucketID, key)...).Only(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = tx.Object.UpdateOne(o).ClearCurrentVersion().Exec(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ofObject := object.ID(o.ID)
 	vs, err := tx.ObjectVersion.Query().Where(objectversion.HasObjectWith(ofObject)).All(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	requeued, err = requeueDuplicates(ctx, tx, vs, ofObject)
+	if err != nil {
+		return nil, nil, err
 	}
 	if _, err = tx.VersionProcessing.Delete().Where(versionprocessing.HasVersionWith(objectversion.HasObjectWith(ofObject))).Exec(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if _, err = tx.ObjectVersion.Delete().Where(objectversion.HasObjectWith(ofObject)).Exec(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if _, err = tx.ExactSearchValue.Delete().Where(exactsearchvalue.HasObjectWith(ofObject)).Exec(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = tx.Object.DeleteOne(o).Exec(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = tx.Commit(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, v := range vs {
 		storageKeys = append(storageKeys, v.StorageKey)
 	}
-	return storageKeys, nil
+	return storageKeys, requeued, nil
+}
+
+// requeuedVersion is a duplicate that lost its original and starts over.
+type requeuedVersion struct {
+	key string
+	v   *ent.ObjectVersion
+}
+
+// requeueDuplicates resets the processing rows of versions (of other objects)
+// that duplicate one of vs. It must run before vs are deleted, since that
+// would erase the duplicate_of link.
+func requeueDuplicates(ctx context.Context, tx *ent.Tx, vs []*ent.ObjectVersion, ofObject predicate.Object) ([]requeuedVersion, error) {
+	ids := make([]uuid.UUID, len(vs))
+	for i, v := range vs {
+		ids[i] = v.ID
+	}
+	rows, err := tx.VersionProcessing.Query().
+		Where(
+			versionprocessing.HasDuplicateOfWith(objectversion.IDIn(ids...)),
+			versionprocessing.Not(versionprocessing.HasVersionWith(objectversion.HasObjectWith(ofObject))),
+		).
+		WithVersion(func(q *ent.ObjectVersionQuery) { q.WithObject() }).All(ctx)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	rowIDs := make([]int, len(rows))
+	requeued := make([]requeuedVersion, len(rows))
+	for i, row := range rows {
+		rowIDs[i] = row.ID
+		requeued[i] = requeuedVersion{key: row.Edges.Version.Edges.Object.Identifier, v: row.Edges.Version}
+	}
+	err = tx.VersionProcessing.Update().Where(versionprocessing.IDIn(rowIDs...)).
+		SetPhase(versionprocessing.PhaseDeduplication).SetStatus(versionprocessing.StatusPending).SetAttempts(0).
+		ClearSkipReason().ClearDuplicateOf().ClearLastError().ClearLeaseUntil().ClearStartedAt().ClearFinishedAt().
+		Exec(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return requeued, nil
 }

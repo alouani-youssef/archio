@@ -204,11 +204,11 @@ func (s *service) versions(ctx context.Context, bucketName, key string) (*ent.Ob
 // delete removes the object and all its versions, then their blobs. A blob
 // that fails to delete is logged and left behind as harmless garbage.
 func (s *service) delete(ctx context.Context, bucketName, key string) error {
-	_, b, err := s.bucket(ctx, bucketName)
+	gid, b, err := s.bucket(ctx, bucketName)
 	if err != nil {
 		return err
 	}
-	storageKeys, err := s.repo.delete(ctx, b.ID, key)
+	storageKeys, requeued, err := s.repo.delete(ctx, b.ID, key)
 	if ent.IsNotFound(err) {
 		return errNotFound
 	}
@@ -219,6 +219,9 @@ func (s *service) delete(ctx context.Context, bucketName, key string) error {
 		if err := s.storage.Delete(context.WithoutCancel(ctx), k); err != nil {
 			log.Printf("objects: delete blob %s: %v", k, err)
 		}
+	}
+	for _, r := range requeued {
+		s.publishCreated(ctx, gid, b, r.key, r.v)
 	}
 	return nil
 }
