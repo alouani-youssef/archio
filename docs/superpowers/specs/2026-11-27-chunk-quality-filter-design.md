@@ -184,7 +184,7 @@ func Assess(cfg Config, chunks []Input) []Assessment // len(out) == len(chunks),
 
 - `query`, `params`: the trimmed query and the parameters as applied, including defaults (same shape as `storedParams`).
 - `count`: `len(results)`.
-- `stats.versionsSearched`: how many versions were in scope (rows of the `sources` CTE, the same filters and scope as the hit query, before content-type and metadata filters on chunks are applied). Computed by one extra `SELECT count(*)` over the same CTEs in the same read-only transaction. `stats.belowMinScore`: how many hits the cutoff removed.
+- `stats.versionsSearched`: how many versions were in scope (versions in the `sources` CTE that also pass the request's `contentType` and `meta.*` filters, i.e. the same scope and filters as the hit query). Computed by one extra `SELECT count(*)` over the same CTEs in the same read-only transaction. `stats.belowMinScore`: how many hits the cutoff removed.
 - `chunk.quality`: `verdict` (`accepted` or `flagged`; rejected chunks are never returned) and `reasons` (the stored reasons; `[]` when accepted). This gives callers a reason to treat a flagged hit with care, without changing its rank.
 - `notice`: `null`, or a short, fixed machine code with a message that explains an empty result:
   - `no_searchable_versions`: `versionsSearched` is 0;
