@@ -112,6 +112,24 @@ services:
       retries: 30
       start_period: 60s
 
+  embeddings:
+    # arm64-native TEI (ONNX backend). The official ibm-granite repo ships a pooled-output ONNX that this backend
+    # cannot load, and the amd64 cpu-* tags hit the same error, so serve an unmodified ONNX export of the same
+    # model (last_hidden_state output) and pool with CLS, as the original sentence-transformers config does.
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.10.0
+    restart: unless-stopped
+    command: ["--model-id", "sirasagi62/granite-embedding-278m-multilingual-ONNX", "--revision", "69e99943fcb201fe569ca297cec42b1242c5b7dd", "--pooling", "cls"]
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - embeddings_cache:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
   worker:
     build: .
     restart: unless-stopped
@@ -161,3 +179,4 @@ volumes:
   redis_data:
   rabbitmq_data:
   docling_cache:
+  embeddings_cache:
