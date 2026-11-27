@@ -2,7 +2,6 @@ package search
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -28,19 +27,26 @@ type service struct {
 	emb    Embedder
 }
 
-// embed returns the query vector.
+// embed returns the query vector. Any failure other than the caller's own
+// cancellation (an outage, a 4xx, a response of the wrong shape) means the
+// embeddings service cannot serve this query: it is logged and answered 503.
 func (s *service) embed(ctx context.Context, q string) ([]float32, error) {
 	vecs, err := s.emb.Embed(ctx, []string{q})
-	if err != nil {
-		if errors.Is(err, embeddings.ErrUnavailable) {
-			return nil, errEmbeddingsUnavailable
+	if err == nil {
+		switch {
+		case len(vecs) != 1:
+			err = fmt.Errorf("got %d vectors for 1 input", len(vecs))
+		case len(vecs[0]) != embeddings.Dimensions:
+			err = fmt.Errorf("vector has %d dimensions, want %d", len(vecs[0]), embeddings.Dimensions)
+		default:
+			return vecs[0], nil
 		}
+	}
+	if ctx.Err() != nil {
 		return nil, fmt.Errorf("embed query: %w", err)
 	}
-	if len(vecs) != 1 || len(vecs[0]) != embeddings.Dimensions {
-		return nil, fmt.Errorf("embed query: got %d vectors", len(vecs))
-	}
-	return vecs[0], nil
+	log.Printf("search: embed query: %v", err)
+	return nil, errEmbeddingsUnavailable
 }
 
 // run embeds the query, searches the principal's bucket and stores the

@@ -52,6 +52,8 @@ type fakeEmbedder struct {
 	err    error
 	cancel context.CancelFunc // when set, cancels the caller and fails with its error
 	calls  int
+	dims   int // when set, every vector has this many dimensions
+	extra  int // vectors appended beyond one per text
 }
 
 // Embed maps "e<i>" to unit(i).
@@ -73,6 +75,15 @@ func (f *fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, er
 			return nil, fmt.Errorf("fake embedder: unknown text %q", s)
 		}
 		out = append(out, unit(i))
+	}
+	for range f.extra {
+		out = append(out, unit(0))
+	}
+	if f.dims > 0 {
+		for i := range out {
+			out[i] = make([]float32, f.dims)
+			out[i][0] = 1
+		}
 	}
 	return out, nil
 }
@@ -591,11 +602,38 @@ func TestSearch_EmbeddingsUnavailable(t *testing.T) {
 	if rec.Code != 503 || errCode(t, rec) != "embeddings_unavailable" {
 		t.Fatalf("= %d %s", rec.Code, rec.Body)
 	}
-	e.emb.err = errors.New("embeddings: bad response")
-	if rec := e.raw(e.key, "q=e0"); rec.Code != 500 {
+	// Any other failure of the embeddings service (4xx, bad response) is an outage too.
+	e.emb.err = errors.New("embeddings: status 413: too large")
+	if rec := e.raw(e.key, "q=e0"); rec.Code != 503 || errCode(t, rec) != "embeddings_unavailable" {
 		t.Fatalf("other error = %d %s", rec.Code, rec.Body)
 	}
 	if n := count(); n != 0 {
+		t.Fatalf("stored %d searches", n)
+	}
+}
+
+func TestSearch_EmbeddingsBadDimension(t *testing.T) {
+	e := setupSearch(t)
+	e.doc(e.bkt, "a", "text/plain", "a", unit(0))
+	e.emb.dims = embeddings.Dimensions - 1
+	rec := e.raw(e.key, "q=e0")
+	if rec.Code != 503 || errCode(t, rec) != "embeddings_unavailable" {
+		t.Fatalf("= %d %s", rec.Code, rec.Body)
+	}
+	if n := e.client.Search.Query().Where(entsearch.HasBucketWith(bucket.ID(e.bkt.ID))).CountX(context.Background()); n != 0 {
+		t.Fatalf("stored %d searches", n)
+	}
+}
+
+func TestSearch_EmbeddingsBadCount(t *testing.T) {
+	e := setupSearch(t)
+	e.doc(e.bkt, "a", "text/plain", "a", unit(0))
+	e.emb.extra = 1
+	rec := e.raw(e.key, "q=e0")
+	if rec.Code != 503 || errCode(t, rec) != "embeddings_unavailable" {
+		t.Fatalf("= %d %s", rec.Code, rec.Body)
+	}
+	if n := e.client.Search.Query().Where(entsearch.HasBucketWith(bucket.ID(e.bkt.ID))).CountX(context.Background()); n != 0 {
 		t.Fatalf("stored %d searches", n)
 	}
 }
