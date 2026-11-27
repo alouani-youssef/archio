@@ -11,6 +11,7 @@ import (
 	"archio/pkg/constants"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -116,6 +117,11 @@ type WorkerConfig struct {
 	DoclingPollInterval time.Duration
 	// DoclingConcurrency is the number of conversions handled at once.
 	DoclingConcurrency int
+
+	// BrokerConsumerTimeout is the broker's delivery-ack timeout (RabbitMQ
+	// consumer_timeout). A delivery must be settled before it, so the handler
+	// and docling timeouts have to stay below it.
+	BrokerConsumerTimeout time.Duration
 }
 
 const (
@@ -123,9 +129,16 @@ const (
 	defaultWorkerHandlerTimeout = 5 * time.Minute
 	defaultWorkerShutdownGrace  = 20 * time.Second
 
-	defaultDoclingTimeout      = 30 * time.Minute
+	defaultDoclingTimeout      = 25 * time.Minute
 	defaultDoclingPollInterval = 2 * time.Second
 	defaultDoclingConcurrency  = 2
+
+	defaultBrokerConsumerTimeout = 30 * time.Minute
+
+	// brokerAckMargin is the time a delivery still needs after its handler
+	// timeout: recording the result (up to 10s), publishing the follow-up
+	// (up to 30s) and slack.
+	brokerAckMargin = 2 * time.Minute
 )
 
 var defaultWorkerRetryDelays = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.Minute}
@@ -247,9 +260,7 @@ func ValidateWorker(cfg Config) error {
 		errs = append(errs, fmt.Errorf("WORKER_SHUTDOWN_GRACE must be a positive duration, got: %s", cfg.Worker.ShutdownGrace))
 	}
 	errs = append(errs, validateRetryDelays(cfg.Worker.RetryDelays)...)
-	if strings.TrimSpace(cfg.Worker.DoclingURL) == "" {
-		errs = append(errs, errors.New("DOCLING_URL is required"))
-	}
+	errs = append(errs, validateDoclingURL(cfg.Worker.DoclingURL)...)
 	if cfg.Worker.DoclingTimeout <= 0 {
 		errs = append(errs, fmt.Errorf("DOCLING_TIMEOUT must be a positive duration, got: %s", cfg.Worker.DoclingTimeout))
 	}
@@ -259,7 +270,40 @@ func ValidateWorker(cfg Config) error {
 	if cfg.Worker.DoclingConcurrency <= 0 {
 		errs = append(errs, fmt.Errorf("DOCLING_CONCURRENCY must be > 0, got: %d", cfg.Worker.DoclingConcurrency))
 	}
+	errs = append(errs, validateAckTimeout(cfg.Worker)...)
 	return joinErrors(errs)
+}
+
+// validateAckTimeout keeps every handler timeout, plus the time needed to
+// settle the delivery, under the broker's delivery-ack timeout; otherwise the
+// broker closes the channel before a long run is acked.
+func validateAckTimeout(w WorkerConfig) []error {
+	if w.BrokerConsumerTimeout <= 0 {
+		return []error{fmt.Errorf("BROKER_CONSUMER_TIMEOUT must be a positive duration, got: %s", w.BrokerConsumerTimeout)}
+	}
+	var errs []error
+	for _, t := range []struct {
+		name string
+		d    time.Duration
+	}{{"WORKER_HANDLER_TIMEOUT", w.HandlerTimeout}, {"DOCLING_TIMEOUT", w.DoclingTimeout}} {
+		if t.d > 0 && t.d+brokerAckMargin >= w.BrokerConsumerTimeout {
+			errs = append(errs, fmt.Errorf("%s (%s) plus %s must stay below BROKER_CONSUMER_TIMEOUT (%s); lower %s or raise the broker's consumer_timeout together with BROKER_CONSUMER_TIMEOUT",
+				t.name, t.d, brokerAckMargin, w.BrokerConsumerTimeout, t.name))
+		}
+	}
+	return errs
+}
+
+// validateDoclingURL requires an absolute http(s) URL with a host.
+func validateDoclingURL(raw string) []error {
+	if strings.TrimSpace(raw) == "" {
+		return []error{errors.New("DOCLING_URL is required")}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return []error{fmt.Errorf("DOCLING_URL must be an http or https URL with a host, got: %q", raw)}
+	}
+	return nil
 }
 
 // validateRetryDelays requires at least one delay, all positive.
@@ -339,8 +383,11 @@ func loadWorker(env EnvProvider) WorkerConfig {
 		DoclingTimeout:      defaultDoclingTimeout,
 		DoclingPollInterval: defaultDoclingPollInterval,
 		DoclingConcurrency:  defaultDoclingConcurrency,
+
+		BrokerConsumerTimeout: defaultBrokerConsumerTimeout,
 	}
 	cfg.DoclingTimeout = envDuration(env, "DOCLING_TIMEOUT", cfg.DoclingTimeout)
+	cfg.BrokerConsumerTimeout = envDuration(env, "BROKER_CONSUMER_TIMEOUT", cfg.BrokerConsumerTimeout)
 	cfg.DoclingPollInterval = envDuration(env, "DOCLING_POLL_INTERVAL", cfg.DoclingPollInterval)
 	if v := mustString(env, "DOCLING_CONCURRENCY"); v != "" {
 		n, err := strconv.Atoi(v)

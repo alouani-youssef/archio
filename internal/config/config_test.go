@@ -478,7 +478,7 @@ func TestLoadWorker_Docling(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := cfg.Worker
-	if w.DoclingURL != "http://docling:5001" || w.DoclingAPIKey != "" || w.DoclingTimeout != 30*time.Minute || w.DoclingPollInterval != 2*time.Second || w.DoclingConcurrency != 2 {
+	if w.DoclingURL != "http://docling:5001" || w.DoclingAPIKey != "" || w.DoclingTimeout != 25*time.Minute || w.DoclingPollInterval != 2*time.Second || w.DoclingConcurrency != 2 {
 		t.Fatalf("defaults: %+v", w)
 	}
 
@@ -512,5 +512,78 @@ func TestLoadWorker_Docling(t *testing.T) {
 	// The API does not need docling.
 	if _, err := LoadFrom(baseValidEnv(), LoadOptions{AllowEmptyOptional: true}); err != nil {
 		t.Fatalf("API must not require DOCLING_URL: %v", err)
+	}
+}
+
+func TestLoadWorker_BrokerConsumerTimeout(t *testing.T) {
+	cfg, err := LoadWorkerFrom(workerEnv(), loadOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Worker.BrokerConsumerTimeout != 30*time.Minute || cfg.Worker.DoclingTimeout != 25*time.Minute {
+		t.Fatalf("defaults: consumer timeout %s, docling timeout %s", cfg.Worker.BrokerConsumerTimeout, cfg.Worker.DoclingTimeout)
+	}
+	for _, v := range []string{"x", "0s", "-1m"} {
+		env := workerEnv()
+		env["BROKER_CONSUMER_TIMEOUT"] = v
+		if _, err := LoadWorkerFrom(env, loadOpts()); err == nil || !strings.Contains(err.Error(), "BROKER_CONSUMER_TIMEOUT") {
+			t.Fatalf("%q: got %v, want BROKER_CONSUMER_TIMEOUT error", v, err)
+		}
+	}
+}
+
+func TestLoadWorker_TimeoutsMustStayUnderBrokerAckTimeout(t *testing.T) {
+	cases := map[string][2]string{
+		"docling at limit":    {"DOCLING_TIMEOUT", "28m"},
+		"docling above limit": {"DOCLING_TIMEOUT", "30m"},
+		"handler at limit":    {"WORKER_HANDLER_TIMEOUT", "28m"},
+		"handler above limit": {"WORKER_HANDLER_TIMEOUT", "1h"},
+	}
+	for name, kv := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := workerEnv()
+			env[kv[0]] = kv[1]
+			_, err := LoadWorkerFrom(env, loadOpts())
+			if err == nil || !strings.Contains(err.Error(), kv[0]) || !strings.Contains(err.Error(), "BROKER_CONSUMER_TIMEOUT") {
+				t.Fatalf("got %v, want an error naming %s and BROKER_CONSUMER_TIMEOUT", err, kv[0])
+			}
+		})
+	}
+
+	// Just under the limit is fine.
+	env := workerEnv()
+	env["DOCLING_TIMEOUT"] = "27m59s"
+	if _, err := LoadWorkerFrom(env, loadOpts()); err != nil {
+		t.Fatalf("27m59s: %v", err)
+	}
+
+	// Raising the broker timeout admits longer conversions.
+	env = workerEnv()
+	env["DOCLING_TIMEOUT"] = "2h"
+	env["WORKER_HANDLER_TIMEOUT"] = "1h"
+	env["BROKER_CONSUMER_TIMEOUT"] = "3h"
+	cfg, err := LoadWorkerFrom(env, loadOpts())
+	if err != nil {
+		t.Fatalf("raised broker timeout: %v", err)
+	}
+	if cfg.Worker.BrokerConsumerTimeout != 3*time.Hour || cfg.Worker.DoclingTimeout != 2*time.Hour {
+		t.Fatalf("got %+v", cfg.Worker)
+	}
+}
+
+func TestLoadWorker_DoclingURLMustBeHTTP(t *testing.T) {
+	for _, v := range []string{"docling:5001", "ftp://docling:5001", "http://", "://x", "/just/a/path"} {
+		env := workerEnv()
+		env["DOCLING_URL"] = v
+		if _, err := LoadWorkerFrom(env, loadOpts()); err == nil || !strings.Contains(err.Error(), "DOCLING_URL") {
+			t.Fatalf("%q: got %v, want DOCLING_URL error", v, err)
+		}
+	}
+	for _, v := range []string{"http://docling:5001", "https://docling.example.com/base/"} {
+		env := workerEnv()
+		env["DOCLING_URL"] = v
+		if _, err := LoadWorkerFrom(env, loadOpts()); err != nil {
+			t.Fatalf("%q: %v", v, err)
+		}
 	}
 }

@@ -86,12 +86,15 @@ The worker reads only the database, broker, `STORAGE_PATH` and docling settings 
 | `WORKER_CONCURRENCY` | no | Messages handled at once (also the RabbitMQ prefetch). Defaults to `4`. |
 | `WORKER_HANDLER_TIMEOUT` | no | Time limit for handling one message, as a Go duration. Defaults to `5m`. Also the lease a running phase holds on its version. |
 | `WORKER_RETRY_DELAYS` | no | Comma-separated Go durations to wait before each retry of a failed phase. Defaults to `5s,30s,2m` (4 attempts in total). The API reads it too and both must use the same value, because both declare the retry queues. |
-| `DOCLING_URL` | yes (worker) | Base URL of docling-serve, for example `http://127.0.0.1:5001`. The API does not need it. The worker only logs a warning at startup if docling is unreachable; conversions then retry. |
+| `DOCLING_URL` | yes (worker) | Base URL of docling-serve: an `http` or `https` URL with a host, for example `http://127.0.0.1:5001`. The API does not need it. The worker only logs a warning at startup if docling is unreachable; conversions then retry. |
 | `DOCLING_API_KEY` | no | Sent as `X-Api-Key` when docling-serve is configured with a key. |
-| `DOCLING_TIMEOUT` | no | Time limit for one conversion, as a Go duration. Defaults to `30m`. Also the lease the conversion phase holds on its version. |
+| `DOCLING_TIMEOUT` | no | Time limit for one conversion, as a Go duration. Defaults to `25m`. Also the lease the conversion phase holds on its version. |
 | `DOCLING_POLL_INTERVAL` | no | How often a pending conversion is polled. Defaults to `2s`. |
 | `DOCLING_CONCURRENCY` | no | Conversions handled at once. Defaults to `2`. |
+| `BROKER_CONSUMER_TIMEOUT` | no | The broker's delivery-acknowledgement timeout (RabbitMQ `consumer_timeout`), as a Go duration. Defaults to `30m`, RabbitMQ's default. Set it only when you change the broker's value. |
 | `WORKER_SHUTDOWN_GRACE` | no | On shutdown, how long in-flight messages may keep running, as a Go duration. Defaults to `20s`. After it, they are interrupted, their version is handed back without spending an attempt and the message is requeued. |
+
+RabbitMQ closes the channel of a consumer that holds a delivery longer than its `consumer_timeout` (30 minutes by default), so a message must be acknowledged before then. The worker refuses to start unless `WORKER_HANDLER_TIMEOUT + 2m` and `DOCLING_TIMEOUT + 2m` are both below `BROKER_CONSUMER_TIMEOUT` (the 2 minutes cover recording the result and publishing the follow-up). To allow longer conversions, raise `consumer_timeout` in the broker's `rabbitmq.conf` (in milliseconds, for example `consumer_timeout = 7200000` for 2 hours) and set `BROKER_CONSUMER_TIMEOUT` to the same value (`2h`) before raising `DOCLING_TIMEOUT`.
 
 It does not need `APP_PORT`, TLS, Redis or the root credentials, and it never migrates the schema (the API does).
 
