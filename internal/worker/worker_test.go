@@ -10,6 +10,7 @@ import (
 	"archio/internal/ent"
 	"archio/internal/ent/versionprocessing"
 	"archio/internal/events"
+	"archio/internal/processing"
 	"github.com/google/uuid"
 )
 
@@ -28,7 +29,7 @@ func TestWorker_EndToEnd(t *testing.T) {
 	topo.Prefix, topo.EntryKey = prefix, prefix+events.ObjectVersionCreated
 	t.Cleanup(func() { deleteTopology(t, broker, topo) })
 
-	pipeline := NewPipeline(f.client, PipelineOptions{Phases: defaultPhases(f.client), MaxAttempts: topo.MaxAttempts(), LeaseTTL: time.Minute, Logger: quietLogger()})
+	pipeline := NewPipeline(f.Client, PipelineOptions{Phases: defaultPhases(f.Client), MaxAttempts: topo.MaxAttempts(), LeaseTTL: time.Minute, Logger: quietLogger()})
 	consumer, err := events.NewConsumer(broker, pipeline, events.ConsumerOptions{Concurrency: 2, HandlerTimeout: 5 * time.Second, Logger: quietLogger(), Topology: topo})
 	if err != nil {
 		t.Fatal(err)
@@ -45,16 +46,16 @@ func TestWorker_EndToEnd(t *testing.T) {
 	defer publisher.Close()
 
 	upload := func() *ent.ObjectVersion {
-		v := f.version(t, f.bucket, "same-content", 7)
-		f.withRow(t, v, versionprocessing.StatusPending, 0, nil)
-		if err := publisher.Publish(ctx, topo.EntryKey, f.event(v)); err != nil {
+		v := f.Version(t, f.Bucket, "same-content", 7)
+		f.WithRow(t, v, versionprocessing.StatusPending, 0, nil)
+		if err := publisher.Publish(ctx, topo.EntryKey, f.Event(v)); err != nil {
 			t.Fatal(err)
 		}
 		return v
 	}
 	waitStatus := func(v *ent.ObjectVersion, want versionprocessing.Status) *ent.VersionProcessing {
 		for {
-			row := f.row(t, v)
+			row := f.Row(t, v)
 			if row.Status == want {
 				return row
 			}
@@ -95,8 +96,8 @@ func deleteTopology(t *testing.T, b *events.Broker, topo events.Topology) {
 
 type alwaysFails struct{}
 
-func (alwaysFails) Run(context.Context, *ent.ObjectVersion, events.ObjectVersionCreatedEvent) (PhaseOutcome, error) {
-	return PhaseOutcome{}, errors.New("always fails")
+func (alwaysFails) Run(context.Context, *ent.ObjectVersion, events.ObjectVersionCreatedEvent) (processing.PhaseOutcome, error) {
+	return processing.PhaseOutcome{}, errors.New("always fails")
 }
 
 func TestWorker_FailingPhaseEndsFailedWithOneDLQMessage(t *testing.T) {
@@ -114,7 +115,7 @@ func TestWorker_FailingPhaseEndsFailedWithOneDLQMessage(t *testing.T) {
 	topo.Prefix, topo.EntryKey = prefix, prefix+events.ObjectVersionCreated
 	t.Cleanup(func() { deleteTopology(t, broker, topo) })
 
-	pipeline := NewPipeline(f.client, PipelineOptions{Phases: map[events.Phase]Phase{events.PhaseDeduplication: alwaysFails{}}, MaxAttempts: topo.MaxAttempts(), LeaseTTL: time.Minute, Logger: quietLogger()})
+	pipeline := NewPipeline(f.Client, PipelineOptions{Phases: map[events.Phase]processing.Phase{events.PhaseDeduplication: alwaysFails{}}, MaxAttempts: topo.MaxAttempts(), LeaseTTL: time.Minute, Logger: quietLogger()})
 	consumer, err := events.NewConsumer(broker, pipeline, events.ConsumerOptions{Concurrency: 2, HandlerTimeout: 5 * time.Second, Logger: quietLogger(), Topology: topo})
 	if err != nil {
 		t.Fatal(err)
@@ -129,19 +130,19 @@ func TestWorker_FailingPhaseEndsFailedWithOneDLQMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer publisher.Close()
-	v := f.version(t, f.bucket, "c", 1)
-	f.withRow(t, v, versionprocessing.StatusPending, 0, nil)
-	if err := publisher.Publish(ctx, topo.EntryKey, f.event(v)); err != nil {
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusPending, 0, nil)
+	if err := publisher.Publish(ctx, topo.EntryKey, f.Event(v)); err != nil {
 		t.Fatal(err)
 	}
-	for f.row(t, v).Status != versionprocessing.StatusFailed {
+	for f.Row(t, v).Status != versionprocessing.StatusFailed {
 		select {
 		case <-ctx.Done():
-			t.Fatalf("row = %+v, want failed", f.row(t, v))
+			t.Fatalf("row = %+v, want failed", f.Row(t, v))
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	row := f.row(t, v)
+	row := f.Row(t, v)
 	if row.Attempts != topo.MaxAttempts() || row.LastError == nil || row.FinishedAt == nil {
 		t.Fatalf("row = %+v", row)
 	}

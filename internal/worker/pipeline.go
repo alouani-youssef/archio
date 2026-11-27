@@ -13,6 +13,7 @@ import (
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/versionprocessing"
 	"archio/internal/events"
+	"archio/internal/processing"
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 )
@@ -24,23 +25,10 @@ const (
 	recordTimeout = 10 * time.Second
 )
 
-// Phase runs one processing step for a version. It must be idempotent: a
-// crash after it ran but before its result was recorded runs it again.
-type Phase interface {
-	Run(ctx context.Context, v *ent.ObjectVersion, e events.ObjectVersionCreatedEvent) (PhaseOutcome, error)
-}
-
-// PhaseOutcome is a phase's result. The zero value means success; Skip stops
-// the pipeline with that reason (DuplicateOf only with SkipReasonDuplicate).
-type PhaseOutcome struct {
-	Skip        *versionprocessing.SkipReason
-	DuplicateOf *uuid.UUID
-}
-
 // PipelineOptions configures a Pipeline.
 type PipelineOptions struct {
 	// Phases maps every phase in events.Phases to its implementation.
-	Phases map[events.Phase]Phase
+	Phases map[events.Phase]processing.Phase
 	// MaxAttempts is the topology's attempt limit; the last failing attempt marks the row failed.
 	MaxAttempts int
 	// LeaseTTL is how long a running phase owns the row; pass the handler timeout.
@@ -212,7 +200,7 @@ func lockRow(ctx context.Context, tx *ent.Tx, versionID uuid.UUID) (*ent.Version
 // record stores the phase result and returns how to settle the message. It
 // writes only while this claim still owns the row (same status, attempt and
 // lease); owned is false when another delivery has taken it over.
-func (p *Pipeline) record(ctx context.Context, c claim, phase events.Phase, outcome PhaseOutcome, runErr error) (res events.Result, owned bool, err error) {
+func (p *Pipeline) record(ctx context.Context, c claim, phase events.Phase, outcome processing.PhaseOutcome, runErr error) (res events.Result, owned bool, err error) {
 	now := p.opts.Now()
 	upd := p.client.VersionProcessing.Update().
 		Where(
@@ -251,7 +239,7 @@ func (p *Pipeline) record(ctx context.Context, c claim, phase events.Phase, outc
 }
 
 // validateOutcome enforces: duplicate_of only with skip reason duplicate.
-func validateOutcome(o PhaseOutcome) error {
+func validateOutcome(o processing.PhaseOutcome) error {
 	if o.DuplicateOf != nil && (o.Skip == nil || *o.Skip != versionprocessing.SkipReasonDuplicate) {
 		return errors.New("phase outcome sets duplicate_of without skip reason duplicate")
 	}

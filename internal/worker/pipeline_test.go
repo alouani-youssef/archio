@@ -3,14 +3,19 @@ package worker
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"archio/internal/ent"
 	"archio/internal/ent/versionprocessing"
 	"archio/internal/events"
+	"archio/internal/processing"
+	"archio/internal/testutil"
 	"github.com/google/uuid"
 )
 
@@ -33,11 +38,11 @@ func TestPipeline_MissingVersionIsDone(t *testing.T) {
 
 func TestPipeline_CreatesMissingRow(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
+	v := f.Version(t, f.Bucket, "c", 1)
 	if _, err := f.pipeline(&fakePhase{}).Handle(context.Background(), f.msg(v, 1, false)); err != nil {
 		t.Fatal(err)
 	}
-	row := f.row(t, v)
+	row := f.Row(t, v)
 	if row.Status != versionprocessing.StatusCompleted || row.StartedAt == nil || row.FinishedAt == nil {
 		t.Fatalf("row = %+v", row)
 	}
@@ -45,13 +50,13 @@ func TestPipeline_CreatesMissingRow(t *testing.T) {
 
 func TestPipeline_SuccessOnLastPhaseCompletes(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
-	f.withRow(t, v, versionprocessing.StatusPending, 0, nil)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusPending, 0, nil)
 	res, err := f.pipeline(&fakePhase{}).Handle(context.Background(), f.msg(v, 1, false))
 	if err != nil || res != (events.Result{}) {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	row := f.row(t, v)
+	row := f.Row(t, v)
 	if row.Status != versionprocessing.StatusCompleted || row.Attempts != 1 || row.LastError != nil || row.LeaseUntil != nil {
 		t.Fatalf("row = %+v", row)
 	}
@@ -59,15 +64,15 @@ func TestPipeline_SuccessOnLastPhaseCompletes(t *testing.T) {
 
 func TestPipeline_SkipRecordsReasonAndDuplicate(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
-	original := f.version(t, f.bucket, "c", 1)
+	v := f.Version(t, f.Bucket, "c", 1)
+	original := f.Version(t, f.Bucket, "c", 1)
 	reason := versionprocessing.SkipReasonDuplicate
-	phase := &fakePhase{outcome: PhaseOutcome{Skip: &reason, DuplicateOf: &original.ID}}
+	phase := &fakePhase{outcome: processing.PhaseOutcome{Skip: &reason, DuplicateOf: &original.ID}}
 	res, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 1, false))
 	if err != nil || res != (events.Result{}) {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	row := f.row(t, v)
+	row := f.Row(t, v)
 	if row.Status != versionprocessing.StatusSkipped || row.SkipReason == nil || *row.SkipReason != reason ||
 		row.Edges.DuplicateOf == nil || row.Edges.DuplicateOf.ID != original.ID || row.FinishedAt == nil {
 		t.Fatalf("row = %+v", row)
@@ -76,9 +81,9 @@ func TestPipeline_SkipRecordsReasonAndDuplicate(t *testing.T) {
 
 func TestPipeline_SkipWithoutReasonIsRejected(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
+	v := f.Version(t, f.Bucket, "c", 1)
 	other := uuid.New()
-	_, err := f.pipeline(&fakePhase{outcome: PhaseOutcome{DuplicateOf: &other}}).Handle(context.Background(), f.msg(v, 1, false))
+	_, err := f.pipeline(&fakePhase{outcome: processing.PhaseOutcome{DuplicateOf: &other}}).Handle(context.Background(), f.msg(v, 1, false))
 	if err == nil {
 		t.Fatal("duplicate_of without a skip reason must be rejected")
 	}
@@ -87,8 +92,8 @@ func TestPipeline_SkipWithoutReasonIsRejected(t *testing.T) {
 func TestPipeline_TerminalRowNotRerun(t *testing.T) {
 	for _, status := range []versionprocessing.Status{versionprocessing.StatusCompleted, versionprocessing.StatusSkipped} {
 		f := newFixture(t)
-		v := f.version(t, f.bucket, "c", 1)
-		f.withRow(t, v, status, 1, nil)
+		v := f.Version(t, f.Bucket, "c", 1)
+		f.WithRow(t, v, status, 1, nil)
 		phase := &fakePhase{}
 		res, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 1, true))
 		if err != nil || res != (events.Result{}) || phase.calls.Load() != 0 {
@@ -99,13 +104,13 @@ func TestPipeline_TerminalRowNotRerun(t *testing.T) {
 
 func TestPipeline_ErrorMarksRetrying(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
-	f.withRow(t, v, versionprocessing.StatusPending, 0, nil)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusPending, 0, nil)
 	res, err := f.pipeline(&fakePhase{err: errors.New("boom")}).Handle(context.Background(), f.msg(v, 1, false))
 	if err == nil || res.Attempt != 1 {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	row := f.row(t, v)
+	row := f.Row(t, v)
 	if row.Status != versionprocessing.StatusRetrying || row.LastError == nil || *row.LastError != "boom" || row.Attempts != 1 || row.FinishedAt != nil {
 		t.Fatalf("row = %+v", row)
 	}
@@ -113,13 +118,13 @@ func TestPipeline_ErrorMarksRetrying(t *testing.T) {
 
 func TestPipeline_ErrorOnLastAttemptMarksFailed(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
-	f.withRow(t, v, versionprocessing.StatusRetrying, 2, nil)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusRetrying, 2, nil)
 	res, err := f.pipeline(&fakePhase{err: errors.New("boom")}).Handle(context.Background(), f.msg(v, 3, false))
 	if err == nil || res.Attempt != 3 {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	row := f.row(t, v)
+	row := f.Row(t, v)
 	if row.Status != versionprocessing.StatusFailed || row.FinishedAt == nil || row.Attempts != 3 {
 		t.Fatalf("row = %+v", row)
 	}
@@ -127,17 +132,17 @@ func TestPipeline_ErrorOnLastAttemptMarksFailed(t *testing.T) {
 
 func TestPipeline_LastErrorTruncated(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
+	v := f.Version(t, f.Bucket, "c", 1)
 	_, _ = f.pipeline(&fakePhase{err: errors.New(strings.Repeat("x", 10000))}).Handle(context.Background(), f.msg(v, 1, false))
-	if row := f.row(t, v); row.LastError == nil || len(*row.LastError) != 4096 {
+	if row := f.Row(t, v); row.LastError == nil || len(*row.LastError) != 4096 {
 		t.Fatalf("last_error length = %v", row.LastError)
 	}
 }
 
 func TestPipeline_ReplayRestartsFailedPhase(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
-	f.withRow(t, v, versionprocessing.StatusFailed, 3, nil)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusFailed, 3, nil)
 	phase := &fakePhase{err: errors.New("still broken")}
 	m := f.msg(v, 3, false)
 	m.Replayed = true
@@ -145,15 +150,15 @@ func TestPipeline_ReplayRestartsFailedPhase(t *testing.T) {
 	if err == nil || res.Attempt != 1 || phase.calls.Load() != 1 {
 		t.Fatalf("res %+v err %v calls %d", res, err, phase.calls.Load())
 	}
-	if row := f.row(t, v); row.Status != versionprocessing.StatusRetrying || row.Attempts != 1 || row.FinishedAt != nil {
+	if row := f.Row(t, v); row.Status != versionprocessing.StatusRetrying || row.Attempts != 1 || row.FinishedAt != nil {
 		t.Fatalf("row = %+v", row)
 	}
 }
 
 func TestPipeline_StaleAttemptIsDropped(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
-	f.withRow(t, v, versionprocessing.StatusRetrying, 2, nil)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusRetrying, 2, nil)
 	phase := &fakePhase{}
 	res, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 1, true))
 	if err != nil || res != (events.Result{}) || phase.calls.Load() != 0 {
@@ -163,9 +168,9 @@ func TestPipeline_StaleAttemptIsDropped(t *testing.T) {
 
 func TestPipeline_ActiveLeaseRedeliveredIsDelayed(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
+	v := f.Version(t, f.Bucket, "c", 1)
 	lease := testNow.Add(30 * time.Second)
-	f.withRow(t, v, versionprocessing.StatusRunning, 1, &lease)
+	f.WithRow(t, v, versionprocessing.StatusRunning, 1, &lease)
 	phase := &fakePhase{}
 	p := f.pipeline(phase)
 	if res, err := p.Handle(context.Background(), f.msg(v, 1, true)); err != nil || res != (events.Result{Delay: true}) {
@@ -183,21 +188,21 @@ func TestPipeline_ActiveLeaseRedeliveredIsDelayed(t *testing.T) {
 
 func TestPipeline_ExpiredLeaseReruns(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
+	v := f.Version(t, f.Bucket, "c", 1)
 	lease := testNow.Add(-time.Second)
-	f.withRow(t, v, versionprocessing.StatusRunning, 1, &lease)
+	f.WithRow(t, v, versionprocessing.StatusRunning, 1, &lease)
 	phase := &fakePhase{}
 	if _, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 1, true)); err != nil || phase.calls.Load() != 1 {
 		t.Fatalf("err %v calls %d", err, phase.calls.Load())
 	}
-	if row := f.row(t, v); row.Status != versionprocessing.StatusCompleted {
+	if row := f.Row(t, v); row.Status != versionprocessing.StatusCompleted {
 		t.Fatalf("row = %+v", row)
 	}
 }
 
 func TestPipeline_ConcurrentRowCreation(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
+	v := f.Version(t, f.Bucket, "c", 1)
 	p := f.pipeline(&fakePhase{})
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
@@ -214,13 +219,13 @@ func TestPipeline_ConcurrentRowCreation(t *testing.T) {
 			t.Fatalf("concurrent handle: %v", err)
 		}
 	}
-	f.row(t, v) // exactly one row, or Only fails
+	f.Row(t, v) // exactly one row, or Only fails
 }
 
 func TestPipeline_FailedRowWithoutReplayIsDone(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
-	f.withRow(t, v, versionprocessing.StatusFailed, 3, nil)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusFailed, 3, nil)
 	phase := &fakePhase{}
 	res, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 3, false))
 	if err != nil || res != (events.Result{}) || phase.calls.Load() != 0 {
@@ -230,8 +235,8 @@ func TestPipeline_FailedRowWithoutReplayIsDone(t *testing.T) {
 
 func TestPipeline_StaleSameAttemptRetryIsDropped(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
-	f.withRow(t, v, versionprocessing.StatusRetrying, 2, nil)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusRetrying, 2, nil)
 	phase := &fakePhase{}
 	p := f.pipeline(phase)
 	// A second copy of attempt 2 (fresh delivery) after attempt 2 already failed: drop it.
@@ -247,21 +252,21 @@ func TestPipeline_StaleSameAttemptRetryIsDropped(t *testing.T) {
 // blockingPhase waits until its context is done, then fails with the context error.
 type blockingPhase struct{}
 
-func (blockingPhase) Run(ctx context.Context, _ *ent.ObjectVersion, _ events.ObjectVersionCreatedEvent) (PhaseOutcome, error) {
+func (blockingPhase) Run(ctx context.Context, _ *ent.ObjectVersion, _ events.ObjectVersionCreatedEvent) (processing.PhaseOutcome, error) {
 	<-ctx.Done()
-	return PhaseOutcome{}, ctx.Err()
+	return processing.PhaseOutcome{}, ctx.Err()
 }
 
 func TestPipeline_TimeoutIsRecorded(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
+	v := f.Version(t, f.Bucket, "c", 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	res, err := f.pipeline(blockingPhase{}).Handle(ctx, f.msg(v, 1, false))
 	if err == nil || res.Attempt != 1 {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	row := f.row(t, v)
+	row := f.Row(t, v)
 	if row.Status != versionprocessing.StatusRetrying || row.LastError == nil || row.LeaseUntil != nil {
 		t.Fatalf("row = %+v, want retrying with last_error", row)
 	}
@@ -273,21 +278,56 @@ type takeoverPhase struct {
 	rowOf  func() *ent.VersionProcessing
 }
 
-func (p takeoverPhase) Run(ctx context.Context, _ *ent.ObjectVersion, _ events.ObjectVersionCreatedEvent) (PhaseOutcome, error) {
+func (p takeoverPhase) Run(ctx context.Context, _ *ent.ObjectVersion, _ events.ObjectVersionCreatedEvent) (processing.PhaseOutcome, error) {
 	row := p.rowOf()
 	p.client.VersionProcessing.UpdateOneID(row.ID).SetAttempts(row.Attempts + 1).SetLeaseUntil(testNow.Add(time.Hour)).ExecX(ctx)
-	return PhaseOutcome{}, nil
+	return processing.PhaseOutcome{}, nil
 }
 
 func TestPipeline_RecordSkippedWhenRowTakenOver(t *testing.T) {
 	f := newFixture(t)
-	v := f.version(t, f.bucket, "c", 1)
-	phase := takeoverPhase{client: f.client, rowOf: func() *ent.VersionProcessing { return f.row(t, v) }}
+	v := f.Version(t, f.Bucket, "c", 1)
+	phase := takeoverPhase{client: f.Client, rowOf: func() *ent.VersionProcessing { return f.Row(t, v) }}
 	res, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 1, false))
 	if err != nil || res != (events.Result{}) {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	if row := f.row(t, v); row.Status != versionprocessing.StatusRunning || row.Attempts != 2 {
+	if row := f.Row(t, v); row.Status != versionprocessing.StatusRunning || row.Attempts != 2 {
 		t.Fatalf("row = %+v, want the other delivery's running claim untouched", row)
 	}
+}
+
+var testNow = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+
+func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// fixture adds pipeline helpers to the shared testutil fixture.
+type fixture struct{ *testutil.Fixture }
+
+func newFixture(t *testing.T) *fixture { return &fixture{testutil.NewFixture(t)} }
+
+// fakePhase counts calls and returns a configured outcome.
+type fakePhase struct {
+	calls   atomic.Int32
+	outcome processing.PhaseOutcome
+	err     error
+}
+
+func (p *fakePhase) Run(context.Context, *ent.ObjectVersion, events.ObjectVersionCreatedEvent) (processing.PhaseOutcome, error) {
+	p.calls.Add(1)
+	return p.outcome, p.err
+}
+
+func (f *fixture) pipeline(phase processing.Phase) *Pipeline {
+	return NewPipeline(f.Client, PipelineOptions{
+		Phases:      map[events.Phase]processing.Phase{events.PhaseDeduplication: phase},
+		MaxAttempts: 3,
+		LeaseTTL:    time.Minute,
+		Now:         func() time.Time { return testNow },
+		Logger:      quietLogger(),
+	})
+}
+
+func (f *fixture) msg(v *ent.ObjectVersion, attempt int, redelivered bool) events.Message {
+	return events.Message{Phase: events.PhaseDeduplication, Attempt: attempt, Redelivered: redelivered, Event: f.Event(v)}
 }

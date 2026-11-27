@@ -11,6 +11,8 @@ import (
 	"archio/internal/database"
 	"archio/internal/ent"
 	"archio/internal/events"
+	"archio/internal/processing"
+	"archio/internal/processing/dedup"
 	"archio/internal/storage"
 )
 
@@ -78,8 +80,8 @@ func (w *Worker) Close() error {
 }
 
 // defaultPhases maps every phase in events.Phases to its implementation.
-func defaultPhases(client *ent.Client) map[events.Phase]Phase {
-	return map[events.Phase]Phase{
-		events.PhaseDeduplication: NewDeduplication(client),
+func defaultPhases(client *ent.Client) map[events.Phase]processing.Phase {
+	return map[events.Phase]processing.Phase{
+		events.PhaseDeduplication: dedup.New(client),
 	}
 }

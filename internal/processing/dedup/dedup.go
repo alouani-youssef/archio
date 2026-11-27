@@ -1,4 +1,4 @@
-package worker
+package dedup
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/versionprocessing"
 	"archio/internal/events"
+	"archio/internal/processing"
 )
 
 // Deduplication skips a version whose content (sha256 and size) matches an
@@ -19,17 +20,17 @@ type Deduplication struct {
 	client *ent.Client
 }
 
-// NewDeduplication returns the deduplication phase.
-func NewDeduplication(client *ent.Client) *Deduplication {
+// New returns the deduplication phase.
+func New(client *ent.Client) *Deduplication {
 	return &Deduplication{client: client}
 }
 
-// Run implements Phase. Matching never crosses buckets (or groups).
-func (d *Deduplication) Run(ctx context.Context, v *ent.ObjectVersion, _ events.ObjectVersionCreatedEvent) (PhaseOutcome, error) {
+// Run implements processing.Phase. Matching never crosses buckets (or groups).
+func (d *Deduplication) Run(ctx context.Context, v *ent.ObjectVersion, _ events.ObjectVersionCreatedEvent) (processing.PhaseOutcome, error) {
 	// The bucket comes from the version itself, not the event payload.
 	bucketID, err := v.QueryObject().QueryBucket().OnlyID(ctx)
 	if err != nil {
-		return PhaseOutcome{}, fmt.Errorf("load bucket of version: %w", err)
+		return processing.PhaseOutcome{}, fmt.Errorf("load bucket of version: %w", err)
 	}
 	original, err := d.client.ObjectVersion.Query().
 		Where(
@@ -42,11 +43,13 @@ func (d *Deduplication) Run(ctx context.Context, v *ent.ObjectVersion, _ events.
 		Order(ent.Asc(objectversion.FieldCreatedAt), ent.Asc(objectversion.FieldID)).
 		First(ctx)
 	if ent.IsNotFound(err) {
-		return PhaseOutcome{}, nil
+		return processing.PhaseOutcome{}, nil
 	}
 	if err != nil {
-		return PhaseOutcome{}, fmt.Errorf("find duplicate: %w", err)
+		return processing.PhaseOutcome{}, fmt.Errorf("find duplicate: %w", err)
 	}
 	reason := versionprocessing.SkipReasonDuplicate
-	return PhaseOutcome{Skip: &reason, DuplicateOf: &original.ID}, nil
+	return processing.PhaseOutcome{Skip: &reason, DuplicateOf: &original.ID}, nil
 }
+
+var _ processing.Phase = (*Deduplication)(nil)
