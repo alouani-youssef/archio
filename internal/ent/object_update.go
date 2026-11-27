@@ -4,9 +4,7 @@ package ent
 
 import (
 	"archio/internal/ent/bucket"
-	"archio/internal/ent/chunk"
 	"archio/internal/ent/exactsearchvalue"
-	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
@@ -119,36 +117,6 @@ func (_u *ObjectUpdate) SetBucket(v *Bucket) *ObjectUpdate {
 	return _u.SetBucketID(v.ID)
 }
 
-// AddMetadatumIDs adds the "metadata" edge to the MetaData entity by IDs.
-func (_u *ObjectUpdate) AddMetadatumIDs(ids ...int) *ObjectUpdate {
-	_u.mutation.AddMetadatumIDs(ids...)
-	return _u
-}
-
-// AddMetadata adds the "metadata" edges to the MetaData entity.
-func (_u *ObjectUpdate) AddMetadata(v ...*MetaData) *ObjectUpdate {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddMetadatumIDs(ids...)
-}
-
-// AddChunkIDs adds the "chunks" edge to the Chunk entity by IDs.
-func (_u *ObjectUpdate) AddChunkIDs(ids ...int) *ObjectUpdate {
-	_u.mutation.AddChunkIDs(ids...)
-	return _u
-}
-
-// AddChunks adds the "chunks" edges to the Chunk entity.
-func (_u *ObjectUpdate) AddChunks(v ...*Chunk) *ObjectUpdate {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddChunkIDs(ids...)
-}
-
 // AddExactSearchValueIDs adds the "exact_search_values" edge to the ExactSearchValue entity by IDs.
 func (_u *ObjectUpdate) AddExactSearchValueIDs(ids ...int) *ObjectUpdate {
 	_u.mutation.AddExactSearchValueIDs(ids...)
@@ -207,48 +175,6 @@ func (_u *ObjectUpdate) Mutation() *ObjectMutation {
 func (_u *ObjectUpdate) ClearBucket() *ObjectUpdate {
 	_u.mutation.ClearBucket()
 	return _u
-}
-
-// ClearMetadata clears all "metadata" edges to the MetaData entity.
-func (_u *ObjectUpdate) ClearMetadata() *ObjectUpdate {
-	_u.mutation.ClearMetadata()
-	return _u
-}
-
-// RemoveMetadatumIDs removes the "metadata" edge to MetaData entities by IDs.
-func (_u *ObjectUpdate) RemoveMetadatumIDs(ids ...int) *ObjectUpdate {
-	_u.mutation.RemoveMetadatumIDs(ids...)
-	return _u
-}
-
-// RemoveMetadata removes "metadata" edges to MetaData entities.
-func (_u *ObjectUpdate) RemoveMetadata(v ...*MetaData) *ObjectUpdate {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveMetadatumIDs(ids...)
-}
-
-// ClearChunks clears all "chunks" edges to the Chunk entity.
-func (_u *ObjectUpdate) ClearChunks() *ObjectUpdate {
-	_u.mutation.ClearChunks()
-	return _u
-}
-
-// RemoveChunkIDs removes the "chunks" edge to Chunk entities by IDs.
-func (_u *ObjectUpdate) RemoveChunkIDs(ids ...int) *ObjectUpdate {
-	_u.mutation.RemoveChunkIDs(ids...)
-	return _u
-}
-
-// RemoveChunks removes "chunks" edges to Chunk entities.
-func (_u *ObjectUpdate) RemoveChunks(v ...*Chunk) *ObjectUpdate {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveChunkIDs(ids...)
 }
 
 // ClearExactSearchValues clears all "exact_search_values" edges to the ExactSearchValue entity.
@@ -403,96 +329,6 @@ func (_u *ObjectUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(bucket.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
-	if _u.mutation.MetadataCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.MetadataTable,
-			Columns: []string{object.MetadataColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedMetadataIDs(); len(nodes) > 0 && !_u.mutation.MetadataCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.MetadataTable,
-			Columns: []string{object.MetadataColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.MetadataIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.MetadataTable,
-			Columns: []string{object.MetadataColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
-	if _u.mutation.ChunksCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.ChunksTable,
-			Columns: []string{object.ChunksColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedChunksIDs(); len(nodes) > 0 && !_u.mutation.ChunksCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.ChunksTable,
-			Columns: []string{object.ChunksColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.ChunksIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.ChunksTable,
-			Columns: []string{object.ChunksColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
@@ -724,36 +560,6 @@ func (_u *ObjectUpdateOne) SetBucket(v *Bucket) *ObjectUpdateOne {
 	return _u.SetBucketID(v.ID)
 }
 
-// AddMetadatumIDs adds the "metadata" edge to the MetaData entity by IDs.
-func (_u *ObjectUpdateOne) AddMetadatumIDs(ids ...int) *ObjectUpdateOne {
-	_u.mutation.AddMetadatumIDs(ids...)
-	return _u
-}
-
-// AddMetadata adds the "metadata" edges to the MetaData entity.
-func (_u *ObjectUpdateOne) AddMetadata(v ...*MetaData) *ObjectUpdateOne {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddMetadatumIDs(ids...)
-}
-
-// AddChunkIDs adds the "chunks" edge to the Chunk entity by IDs.
-func (_u *ObjectUpdateOne) AddChunkIDs(ids ...int) *ObjectUpdateOne {
-	_u.mutation.AddChunkIDs(ids...)
-	return _u
-}
-
-// AddChunks adds the "chunks" edges to the Chunk entity.
-func (_u *ObjectUpdateOne) AddChunks(v ...*Chunk) *ObjectUpdateOne {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddChunkIDs(ids...)
-}
-
 // AddExactSearchValueIDs adds the "exact_search_values" edge to the ExactSearchValue entity by IDs.
 func (_u *ObjectUpdateOne) AddExactSearchValueIDs(ids ...int) *ObjectUpdateOne {
 	_u.mutation.AddExactSearchValueIDs(ids...)
@@ -812,48 +618,6 @@ func (_u *ObjectUpdateOne) Mutation() *ObjectMutation {
 func (_u *ObjectUpdateOne) ClearBucket() *ObjectUpdateOne {
 	_u.mutation.ClearBucket()
 	return _u
-}
-
-// ClearMetadata clears all "metadata" edges to the MetaData entity.
-func (_u *ObjectUpdateOne) ClearMetadata() *ObjectUpdateOne {
-	_u.mutation.ClearMetadata()
-	return _u
-}
-
-// RemoveMetadatumIDs removes the "metadata" edge to MetaData entities by IDs.
-func (_u *ObjectUpdateOne) RemoveMetadatumIDs(ids ...int) *ObjectUpdateOne {
-	_u.mutation.RemoveMetadatumIDs(ids...)
-	return _u
-}
-
-// RemoveMetadata removes "metadata" edges to MetaData entities.
-func (_u *ObjectUpdateOne) RemoveMetadata(v ...*MetaData) *ObjectUpdateOne {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveMetadatumIDs(ids...)
-}
-
-// ClearChunks clears all "chunks" edges to the Chunk entity.
-func (_u *ObjectUpdateOne) ClearChunks() *ObjectUpdateOne {
-	_u.mutation.ClearChunks()
-	return _u
-}
-
-// RemoveChunkIDs removes the "chunks" edge to Chunk entities by IDs.
-func (_u *ObjectUpdateOne) RemoveChunkIDs(ids ...int) *ObjectUpdateOne {
-	_u.mutation.RemoveChunkIDs(ids...)
-	return _u
-}
-
-// RemoveChunks removes "chunks" edges to Chunk entities.
-func (_u *ObjectUpdateOne) RemoveChunks(v ...*Chunk) *ObjectUpdateOne {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveChunkIDs(ids...)
 }
 
 // ClearExactSearchValues clears all "exact_search_values" edges to the ExactSearchValue entity.
@@ -1038,96 +802,6 @@ func (_u *ObjectUpdateOne) sqlSave(ctx context.Context) (_node *Object, err erro
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(bucket.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
-	if _u.mutation.MetadataCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.MetadataTable,
-			Columns: []string{object.MetadataColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedMetadataIDs(); len(nodes) > 0 && !_u.mutation.MetadataCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.MetadataTable,
-			Columns: []string{object.MetadataColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.MetadataIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.MetadataTable,
-			Columns: []string{object.MetadataColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
-	if _u.mutation.ChunksCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.ChunksTable,
-			Columns: []string{object.ChunksColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedChunksIDs(); len(nodes) > 0 && !_u.mutation.ChunksCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.ChunksTable,
-			Columns: []string{object.ChunksColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.ChunksIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.ChunksTable,
-			Columns: []string{object.ChunksColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

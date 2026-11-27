@@ -4,7 +4,7 @@ package ent
 
 import (
 	"archio/internal/ent/metadata"
-	"archio/internal/ent/object"
+	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
 	"context"
 	"fmt"
@@ -15,18 +15,19 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/google/uuid"
 )
 
 // MetaDataQuery is the builder for querying MetaData entities.
 type MetaDataQuery struct {
 	config
-	ctx        *QueryContext
-	order      []metadata.OrderOption
-	inters     []Interceptor
-	predicates []predicate.MetaData
-	withObject *ObjectQuery
-	withFKs    bool
-	modifiers  []func(*sql.Selector)
+	ctx         *QueryContext
+	order       []metadata.OrderOption
+	inters      []Interceptor
+	predicates  []predicate.MetaData
+	withVersion *ObjectVersionQuery
+	withFKs     bool
+	modifiers   []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -63,9 +64,9 @@ func (_q *MetaDataQuery) Order(o ...metadata.OrderOption) *MetaDataQuery {
 	return _q
 }
 
-// QueryObject chains the current query on the "object" edge.
-func (_q *MetaDataQuery) QueryObject() *ObjectQuery {
-	query := (&ObjectClient{config: _q.config}).Query()
+// QueryVersion chains the current query on the "version" edge.
+func (_q *MetaDataQuery) QueryVersion() *ObjectVersionQuery {
+	query := (&ObjectVersionClient{config: _q.config}).Query()
 	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
 		if err := _q.prepareQuery(ctx); err != nil {
 			return nil, err
@@ -76,8 +77,8 @@ func (_q *MetaDataQuery) QueryObject() *ObjectQuery {
 		}
 		step := sqlgraph.NewStep(
 			sqlgraph.From(metadata.Table, metadata.FieldID, selector),
-			sqlgraph.To(object.Table, object.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, metadata.ObjectTable, metadata.ObjectColumn),
+			sqlgraph.To(objectversion.Table, objectversion.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, metadata.VersionTable, metadata.VersionColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -272,26 +273,26 @@ func (_q *MetaDataQuery) Clone() *MetaDataQuery {
 		return nil
 	}
 	return &MetaDataQuery{
-		config:     _q.config,
-		ctx:        _q.ctx.Clone(),
-		order:      append([]metadata.OrderOption{}, _q.order...),
-		inters:     append([]Interceptor{}, _q.inters...),
-		predicates: append([]predicate.MetaData{}, _q.predicates...),
-		withObject: _q.withObject.Clone(),
+		config:      _q.config,
+		ctx:         _q.ctx.Clone(),
+		order:       append([]metadata.OrderOption{}, _q.order...),
+		inters:      append([]Interceptor{}, _q.inters...),
+		predicates:  append([]predicate.MetaData{}, _q.predicates...),
+		withVersion: _q.withVersion.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
 }
 
-// WithObject tells the query-builder to eager-load the nodes that are connected to
-// the "object" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *MetaDataQuery) WithObject(opts ...func(*ObjectQuery)) *MetaDataQuery {
-	query := (&ObjectClient{config: _q.config}).Query()
+// WithVersion tells the query-builder to eager-load the nodes that are connected to
+// the "version" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MetaDataQuery) WithVersion(opts ...func(*ObjectVersionQuery)) *MetaDataQuery {
+	query := (&ObjectVersionClient{config: _q.config}).Query()
 	for _, opt := range opts {
 		opt(query)
 	}
-	_q.withObject = query
+	_q.withVersion = query
 	return _q
 }
 
@@ -375,10 +376,10 @@ func (_q *MetaDataQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Met
 		withFKs     = _q.withFKs
 		_spec       = _q.querySpec()
 		loadedTypes = [1]bool{
-			_q.withObject != nil,
+			_q.withVersion != nil,
 		}
 	)
-	if _q.withObject != nil {
+	if _q.withVersion != nil {
 		withFKs = true
 	}
 	if withFKs {
@@ -405,23 +406,23 @@ func (_q *MetaDataQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Met
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
-	if query := _q.withObject; query != nil {
-		if err := _q.loadObject(ctx, query, nodes, nil,
-			func(n *MetaData, e *Object) { n.Edges.Object = e }); err != nil {
+	if query := _q.withVersion; query != nil {
+		if err := _q.loadVersion(ctx, query, nodes, nil,
+			func(n *MetaData, e *ObjectVersion) { n.Edges.Version = e }); err != nil {
 			return nil, err
 		}
 	}
 	return nodes, nil
 }
 
-func (_q *MetaDataQuery) loadObject(ctx context.Context, query *ObjectQuery, nodes []*MetaData, init func(*MetaData), assign func(*MetaData, *Object)) error {
-	ids := make([]int, 0, len(nodes))
-	nodeids := make(map[int][]*MetaData)
+func (_q *MetaDataQuery) loadVersion(ctx context.Context, query *ObjectVersionQuery, nodes []*MetaData, init func(*MetaData), assign func(*MetaData, *ObjectVersion)) error {
+	ids := make([]uuid.UUID, 0, len(nodes))
+	nodeids := make(map[uuid.UUID][]*MetaData)
 	for i := range nodes {
-		if nodes[i].object_metadata == nil {
+		if nodes[i].object_version_metadata == nil {
 			continue
 		}
-		fk := *nodes[i].object_metadata
+		fk := *nodes[i].object_version_metadata
 		if _, ok := nodeids[fk]; !ok {
 			ids = append(ids, fk)
 		}
@@ -430,7 +431,7 @@ func (_q *MetaDataQuery) loadObject(ctx context.Context, query *ObjectQuery, nod
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(object.IDIn(ids...))
+	query.Where(objectversion.IDIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -438,7 +439,7 @@ func (_q *MetaDataQuery) loadObject(ctx context.Context, query *ObjectQuery, nod
 	for _, n := range neighbors {
 		nodes, ok := nodeids[n.ID]
 		if !ok {
-			return fmt.Errorf(`unexpected foreign-key "object_metadata" returned %v`, n.ID)
+			return fmt.Errorf(`unexpected foreign-key "object_version_metadata" returned %v`, n.ID)
 		}
 		for i := range nodes {
 			assign(nodes[i], n)

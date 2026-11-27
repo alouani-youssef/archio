@@ -28,10 +28,6 @@ const (
 	FieldUpdatedAt = "updated_at"
 	// EdgeBucket holds the string denoting the bucket edge name in mutations.
 	EdgeBucket = "bucket"
-	// EdgeMetadata holds the string denoting the metadata edge name in mutations.
-	EdgeMetadata = "metadata"
-	// EdgeChunks holds the string denoting the chunks edge name in mutations.
-	EdgeChunks = "chunks"
 	// EdgeExactSearchValues holds the string denoting the exact_search_values edge name in mutations.
 	EdgeExactSearchValues = "exact_search_values"
 	// EdgeVersions holds the string denoting the versions edge name in mutations.
@@ -47,20 +43,6 @@ const (
 	BucketInverseTable = "buckets"
 	// BucketColumn is the table column denoting the bucket relation/edge.
 	BucketColumn = "bucket_objects"
-	// MetadataTable is the table that holds the metadata relation/edge.
-	MetadataTable = "meta_data"
-	// MetadataInverseTable is the table name for the MetaData entity.
-	// It exists in this package in order to avoid circular dependency with the "metadata" package.
-	MetadataInverseTable = "meta_data"
-	// MetadataColumn is the table column denoting the metadata relation/edge.
-	MetadataColumn = "object_metadata"
-	// ChunksTable is the table that holds the chunks relation/edge.
-	ChunksTable = "chunks"
-	// ChunksInverseTable is the table name for the Chunk entity.
-	// It exists in this package in order to avoid circular dependency with the "chunk" package.
-	ChunksInverseTable = "chunks"
-	// ChunksColumn is the table column denoting the chunks relation/edge.
-	ChunksColumn = "object_chunks"
 	// ExactSearchValuesTable is the table that holds the exact_search_values relation/edge.
 	ExactSearchValuesTable = "exact_search_values"
 	// ExactSearchValuesInverseTable is the table name for the ExactSearchValue entity.
@@ -175,34 +157,6 @@ func ByBucketField(field string, opts ...sql.OrderTermOption) OrderOption {
 	}
 }
 
-// ByMetadataCount orders the results by metadata count.
-func ByMetadataCount(opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborsCount(s, newMetadataStep(), opts...)
-	}
-}
-
-// ByMetadata orders the results by metadata terms.
-func ByMetadata(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newMetadataStep(), append([]sql.OrderTerm{term}, terms...)...)
-	}
-}
-
-// ByChunksCount orders the results by chunks count.
-func ByChunksCount(opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborsCount(s, newChunksStep(), opts...)
-	}
-}
-
-// ByChunks orders the results by chunks terms.
-func ByChunks(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newChunksStep(), append([]sql.OrderTerm{term}, terms...)...)
-	}
-}
-
 // ByExactSearchValuesCount orders the results by exact_search_values count.
 func ByExactSearchValuesCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -242,20 +196,6 @@ func newBucketStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(BucketInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.M2O, true, BucketTable, BucketColumn),
-	)
-}
-func newMetadataStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(MetadataInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.O2M, false, MetadataTable, MetadataColumn),
-	)
-}
-func newChunksStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(ChunksInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.O2M, false, ChunksTable, ChunksColumn),
 	)
 }
 func newExactSearchValuesStep() *sqlgraph.Step {

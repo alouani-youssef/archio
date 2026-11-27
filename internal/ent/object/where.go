@@ -468,52 +468,6 @@ func HasBucketWith(preds ...predicate.Bucket) predicate.Object {
 	})
 }
 
-// HasMetadata applies the HasEdge predicate on the "metadata" edge.
-func HasMetadata() predicate.Object {
-	return predicate.Object(func(s *sql.Selector) {
-		step := sqlgraph.NewStep(
-			sqlgraph.From(Table, FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, MetadataTable, MetadataColumn),
-		)
-		sqlgraph.HasNeighbors(s, step)
-	})
-}
-
-// HasMetadataWith applies the HasEdge predicate on the "metadata" edge with a given conditions (other predicates).
-func HasMetadataWith(preds ...predicate.MetaData) predicate.Object {
-	return predicate.Object(func(s *sql.Selector) {
-		step := newMetadataStep()
-		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
-			for _, p := range preds {
-				p(s)
-			}
-		})
-	})
-}
-
-// HasChunks applies the HasEdge predicate on the "chunks" edge.
-func HasChunks() predicate.Object {
-	return predicate.Object(func(s *sql.Selector) {
-		step := sqlgraph.NewStep(
-			sqlgraph.From(Table, FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, ChunksTable, ChunksColumn),
-		)
-		sqlgraph.HasNeighbors(s, step)
-	})
-}
-
-// HasChunksWith applies the HasEdge predicate on the "chunks" edge with a given conditions (other predicates).
-func HasChunksWith(preds ...predicate.Chunk) predicate.Object {
-	return predicate.Object(func(s *sql.Selector) {
-		step := newChunksStep()
-		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
-			for _, p := range preds {
-				p(s)
-			}
-		})
-	})
-}
-
 // HasExactSearchValues applies the HasEdge predicate on the "exact_search_values" edge.
 func HasExactSearchValues() predicate.Object {
 	return predicate.Object(func(s *sql.Selector) {

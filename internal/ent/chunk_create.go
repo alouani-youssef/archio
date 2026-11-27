@@ -4,7 +4,7 @@ package ent
 
 import (
 	"archio/internal/ent/chunk"
-	"archio/internal/ent/object"
+	"archio/internal/ent/objectversion"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/google/uuid"
 	pgvector "github.com/pgvector/pgvector-go"
 )
 
@@ -35,6 +36,18 @@ func (_c *ChunkCreate) SetContent(v string) *ChunkCreate {
 	return _c
 }
 
+// SetHeadings sets the "headings" field.
+func (_c *ChunkCreate) SetHeadings(v []string) *ChunkCreate {
+	_c.mutation.SetHeadings(v)
+	return _c
+}
+
+// SetPages sets the "pages" field.
+func (_c *ChunkCreate) SetPages(v []int) *ChunkCreate {
+	_c.mutation.SetPages(v)
+	return _c
+}
+
 // SetEmbedding sets the "embedding" field.
 func (_c *ChunkCreate) SetEmbedding(v pgvector.Vector) *ChunkCreate {
 	_c.mutation.SetEmbedding(v)
@@ -49,15 +62,15 @@ func (_c *ChunkCreate) SetNillableEmbedding(v *pgvector.Vector) *ChunkCreate {
 	return _c
 }
 
-// SetObjectID sets the "object" edge to the Object entity by ID.
-func (_c *ChunkCreate) SetObjectID(id int) *ChunkCreate {
-	_c.mutation.SetObjectID(id)
+// SetVersionID sets the "version" edge to the ObjectVersion entity by ID.
+func (_c *ChunkCreate) SetVersionID(id uuid.UUID) *ChunkCreate {
+	_c.mutation.SetVersionID(id)
 	return _c
 }
 
-// SetObject sets the "object" edge to the Object entity.
-func (_c *ChunkCreate) SetObject(v *Object) *ChunkCreate {
-	return _c.SetObjectID(v.ID)
+// SetVersion sets the "version" edge to the ObjectVersion entity.
+func (_c *ChunkCreate) SetVersion(v *ObjectVersion) *ChunkCreate {
+	return _c.SetVersionID(v.ID)
 }
 
 // Mutation returns the ChunkMutation object of the builder.
@@ -110,8 +123,8 @@ func (_c *ChunkCreate) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Chunk.content": %w`, err)}
 		}
 	}
-	if len(_c.mutation.ObjectIDs()) == 0 {
-		return &ValidationError{Name: "object", err: errors.New(`ent: missing required edge "Chunk.object"`)}
+	if len(_c.mutation.VersionIDs()) == 0 {
+		return &ValidationError{Name: "version", err: errors.New(`ent: missing required edge "Chunk.version"`)}
 	}
 	return nil
 }
@@ -148,25 +161,33 @@ func (_c *ChunkCreate) createSpec() (*Chunk, *sqlgraph.CreateSpec) {
 		_spec.SetField(chunk.FieldContent, field.TypeString, value)
 		_node.Content = value
 	}
+	if value, ok := _c.mutation.Headings(); ok {
+		_spec.SetField(chunk.FieldHeadings, field.TypeJSON, value)
+		_node.Headings = value
+	}
+	if value, ok := _c.mutation.Pages(); ok {
+		_spec.SetField(chunk.FieldPages, field.TypeJSON, value)
+		_node.Pages = value
+	}
 	if value, ok := _c.mutation.Embedding(); ok {
 		_spec.SetField(chunk.FieldEmbedding, field.TypeOther, value)
 		_node.Embedding = value
 	}
-	if nodes := _c.mutation.ObjectIDs(); len(nodes) > 0 {
+	if nodes := _c.mutation.VersionIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   chunk.ObjectTable,
-			Columns: []string{chunk.ObjectColumn},
+			Table:   chunk.VersionTable,
+			Columns: []string{chunk.VersionColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(object.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
 			edge.Target.Nodes = append(edge.Target.Nodes, k)
 		}
-		_node.object_chunks = &nodes[0]
+		_node.object_version_chunks = &nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec
@@ -248,6 +269,42 @@ func (u *ChunkUpsert) SetContent(v string) *ChunkUpsert {
 // UpdateContent sets the "content" field to the value that was provided on create.
 func (u *ChunkUpsert) UpdateContent() *ChunkUpsert {
 	u.SetExcluded(chunk.FieldContent)
+	return u
+}
+
+// SetHeadings sets the "headings" field.
+func (u *ChunkUpsert) SetHeadings(v []string) *ChunkUpsert {
+	u.Set(chunk.FieldHeadings, v)
+	return u
+}
+
+// UpdateHeadings sets the "headings" field to the value that was provided on create.
+func (u *ChunkUpsert) UpdateHeadings() *ChunkUpsert {
+	u.SetExcluded(chunk.FieldHeadings)
+	return u
+}
+
+// ClearHeadings clears the value of the "headings" field.
+func (u *ChunkUpsert) ClearHeadings() *ChunkUpsert {
+	u.SetNull(chunk.FieldHeadings)
+	return u
+}
+
+// SetPages sets the "pages" field.
+func (u *ChunkUpsert) SetPages(v []int) *ChunkUpsert {
+	u.Set(chunk.FieldPages, v)
+	return u
+}
+
+// UpdatePages sets the "pages" field to the value that was provided on create.
+func (u *ChunkUpsert) UpdatePages() *ChunkUpsert {
+	u.SetExcluded(chunk.FieldPages)
+	return u
+}
+
+// ClearPages clears the value of the "pages" field.
+func (u *ChunkUpsert) ClearPages() *ChunkUpsert {
+	u.SetNull(chunk.FieldPages)
 	return u
 }
 
@@ -341,6 +398,48 @@ func (u *ChunkUpsertOne) SetContent(v string) *ChunkUpsertOne {
 func (u *ChunkUpsertOne) UpdateContent() *ChunkUpsertOne {
 	return u.Update(func(s *ChunkUpsert) {
 		s.UpdateContent()
+	})
+}
+
+// SetHeadings sets the "headings" field.
+func (u *ChunkUpsertOne) SetHeadings(v []string) *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.SetHeadings(v)
+	})
+}
+
+// UpdateHeadings sets the "headings" field to the value that was provided on create.
+func (u *ChunkUpsertOne) UpdateHeadings() *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.UpdateHeadings()
+	})
+}
+
+// ClearHeadings clears the value of the "headings" field.
+func (u *ChunkUpsertOne) ClearHeadings() *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.ClearHeadings()
+	})
+}
+
+// SetPages sets the "pages" field.
+func (u *ChunkUpsertOne) SetPages(v []int) *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.SetPages(v)
+	})
+}
+
+// UpdatePages sets the "pages" field to the value that was provided on create.
+func (u *ChunkUpsertOne) UpdatePages() *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.UpdatePages()
+	})
+}
+
+// ClearPages clears the value of the "pages" field.
+func (u *ChunkUpsertOne) ClearPages() *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.ClearPages()
 	})
 }
 
@@ -600,6 +699,48 @@ func (u *ChunkUpsertBulk) SetContent(v string) *ChunkUpsertBulk {
 func (u *ChunkUpsertBulk) UpdateContent() *ChunkUpsertBulk {
 	return u.Update(func(s *ChunkUpsert) {
 		s.UpdateContent()
+	})
+}
+
+// SetHeadings sets the "headings" field.
+func (u *ChunkUpsertBulk) SetHeadings(v []string) *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.SetHeadings(v)
+	})
+}
+
+// UpdateHeadings sets the "headings" field to the value that was provided on create.
+func (u *ChunkUpsertBulk) UpdateHeadings() *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.UpdateHeadings()
+	})
+}
+
+// ClearHeadings clears the value of the "headings" field.
+func (u *ChunkUpsertBulk) ClearHeadings() *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.ClearHeadings()
+	})
+}
+
+// SetPages sets the "pages" field.
+func (u *ChunkUpsertBulk) SetPages(v []int) *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.SetPages(v)
+	})
+}
+
+// UpdatePages sets the "pages" field to the value that was provided on create.
+func (u *ChunkUpsertBulk) UpdatePages() *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.UpdatePages()
+	})
+}
+
+// ClearPages clears the value of the "pages" field.
+func (u *ChunkUpsertBulk) ClearPages() *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.ClearPages()
 	})
 }
 

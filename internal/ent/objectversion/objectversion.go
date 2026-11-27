@@ -31,6 +31,12 @@ const (
 	EdgeProcessing = "processing"
 	// EdgeDuplicates holds the string denoting the duplicates edge name in mutations.
 	EdgeDuplicates = "duplicates"
+	// EdgeChunks holds the string denoting the chunks edge name in mutations.
+	EdgeChunks = "chunks"
+	// EdgeMetadata holds the string denoting the metadata edge name in mutations.
+	EdgeMetadata = "metadata"
+	// EdgeContent holds the string denoting the content edge name in mutations.
+	EdgeContent = "content"
 	// Table holds the table name of the objectversion in the database.
 	Table = "object_versions"
 	// ObjectTable is the table that holds the object relation/edge.
@@ -54,6 +60,27 @@ const (
 	DuplicatesInverseTable = "version_processing"
 	// DuplicatesColumn is the table column denoting the duplicates relation/edge.
 	DuplicatesColumn = "object_version_duplicates"
+	// ChunksTable is the table that holds the chunks relation/edge.
+	ChunksTable = "chunks"
+	// ChunksInverseTable is the table name for the Chunk entity.
+	// It exists in this package in order to avoid circular dependency with the "chunk" package.
+	ChunksInverseTable = "chunks"
+	// ChunksColumn is the table column denoting the chunks relation/edge.
+	ChunksColumn = "object_version_chunks"
+	// MetadataTable is the table that holds the metadata relation/edge.
+	MetadataTable = "meta_data"
+	// MetadataInverseTable is the table name for the MetaData entity.
+	// It exists in this package in order to avoid circular dependency with the "metadata" package.
+	MetadataInverseTable = "meta_data"
+	// MetadataColumn is the table column denoting the metadata relation/edge.
+	MetadataColumn = "object_version_metadata"
+	// ContentTable is the table that holds the content relation/edge.
+	ContentTable = "version_content"
+	// ContentInverseTable is the table name for the VersionContent entity.
+	// It exists in this package in order to avoid circular dependency with the "versioncontent" package.
+	ContentInverseTable = "version_content"
+	// ContentColumn is the table column denoting the content relation/edge.
+	ContentColumn = "object_version_content"
 )
 
 // Columns holds all SQL columns for objectversion fields.
@@ -162,6 +189,41 @@ func ByDuplicates(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newDuplicatesStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByChunksCount orders the results by chunks count.
+func ByChunksCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newChunksStep(), opts...)
+	}
+}
+
+// ByChunks orders the results by chunks terms.
+func ByChunks(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newChunksStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByMetadataCount orders the results by metadata count.
+func ByMetadataCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newMetadataStep(), opts...)
+	}
+}
+
+// ByMetadata orders the results by metadata terms.
+func ByMetadata(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newMetadataStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByContentField orders the results by content field.
+func ByContentField(field string, opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newContentStep(), sql.OrderByField(field, opts...))
+	}
+}
 func newObjectStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -181,5 +243,26 @@ func newDuplicatesStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(DuplicatesInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, DuplicatesTable, DuplicatesColumn),
+	)
+}
+func newChunksStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(ChunksInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, ChunksTable, ChunksColumn),
+	)
+}
+func newMetadataStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(MetadataInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, MetadataTable, MetadataColumn),
+	)
+}
+func newContentStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(ContentInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2O, false, ContentTable, ContentColumn),
 	)
 }

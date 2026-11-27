@@ -63,8 +63,10 @@ var (
 		{Name: "id", Type: field.TypeInt, Increment: true},
 		{Name: "position", Type: field.TypeInt},
 		{Name: "content", Type: field.TypeString, Size: 2147483647},
+		{Name: "headings", Type: field.TypeJSON, Nullable: true},
+		{Name: "pages", Type: field.TypeJSON, Nullable: true},
 		{Name: "embedding", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "vector"}},
-		{Name: "object_chunks", Type: field.TypeInt},
+		{Name: "object_version_chunks", Type: field.TypeUUID},
 	}
 	// ChunksTable holds the schema information for the "chunks" table.
 	ChunksTable = &schema.Table{
@@ -73,17 +75,17 @@ var (
 		PrimaryKey: []*schema.Column{ChunksColumns[0]},
 		ForeignKeys: []*schema.ForeignKey{
 			{
-				Symbol:     "chunks_objects_chunks",
-				Columns:    []*schema.Column{ChunksColumns[4]},
-				RefColumns: []*schema.Column{ObjectsColumns[0]},
-				OnDelete:   schema.NoAction,
+				Symbol:     "chunks_object_versions_chunks",
+				Columns:    []*schema.Column{ChunksColumns[6]},
+				RefColumns: []*schema.Column{ObjectVersionsColumns[0]},
+				OnDelete:   schema.Cascade,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
-				Name:    "chunk_position_object_chunks",
+				Name:    "chunk_position_object_version_chunks",
 				Unique:  true,
-				Columns: []*schema.Column{ChunksColumns[1], ChunksColumns[4]},
+				Columns: []*schema.Column{ChunksColumns[1], ChunksColumns[6]},
 			},
 		},
 	}
@@ -136,7 +138,7 @@ var (
 		{Name: "property_iri", Type: field.TypeString},
 		{Name: "value", Type: field.TypeJSON, Nullable: true},
 		{Name: "created_at", Type: field.TypeTime},
-		{Name: "object_metadata", Type: field.TypeInt},
+		{Name: "object_version_metadata", Type: field.TypeUUID},
 	}
 	// MetaDataTable holds the schema information for the "meta_data" table.
 	MetaDataTable = &schema.Table{
@@ -145,15 +147,15 @@ var (
 		PrimaryKey: []*schema.Column{MetaDataColumns[0]},
 		ForeignKeys: []*schema.ForeignKey{
 			{
-				Symbol:     "meta_data_objects_metadata",
+				Symbol:     "meta_data_object_versions_metadata",
 				Columns:    []*schema.Column{MetaDataColumns[5]},
-				RefColumns: []*schema.Column{ObjectsColumns[0]},
-				OnDelete:   schema.NoAction,
+				RefColumns: []*schema.Column{ObjectVersionsColumns[0]},
+				OnDelete:   schema.Cascade,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
-				Name:    "metadata_property_iri_object_metadata",
+				Name:    "metadata_property_iri_object_version_metadata",
 				Unique:  false,
 				Columns: []*schema.Column{MetaDataColumns[2], MetaDataColumns[5]},
 			},
@@ -234,6 +236,34 @@ var (
 			},
 		},
 	}
+	// VersionContentColumns holds the columns for the "version_content" table.
+	VersionContentColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "markdown", Type: field.TypeString, Size: 2147483647},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "object_version_content", Type: field.TypeUUID, Unique: true},
+	}
+	// VersionContentTable holds the schema information for the "version_content" table.
+	VersionContentTable = &schema.Table{
+		Name:       "version_content",
+		Columns:    VersionContentColumns,
+		PrimaryKey: []*schema.Column{VersionContentColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "version_content_object_versions_content",
+				Columns:    []*schema.Column{VersionContentColumns[3]},
+				RefColumns: []*schema.Column{ObjectVersionsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "versioncontent_object_version_content",
+				Unique:  true,
+				Columns: []*schema.Column{VersionContentColumns[3]},
+			},
+		},
+	}
 	// VersionProcessingColumns holds the columns for the "version_processing" table.
 	VersionProcessingColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -292,6 +322,7 @@ var (
 		MetaDataTable,
 		ObjectsTable,
 		ObjectVersionsTable,
+		VersionContentTable,
 		VersionProcessingTable,
 	}
 )
@@ -299,12 +330,16 @@ var (
 func init() {
 	APIKeysTable.ForeignKeys[0].RefTable = GroupsTable
 	BucketsTable.ForeignKeys[0].RefTable = GroupsTable
-	ChunksTable.ForeignKeys[0].RefTable = ObjectsTable
+	ChunksTable.ForeignKeys[0].RefTable = ObjectVersionsTable
 	ExactSearchValuesTable.ForeignKeys[0].RefTable = ObjectsTable
-	MetaDataTable.ForeignKeys[0].RefTable = ObjectsTable
+	MetaDataTable.ForeignKeys[0].RefTable = ObjectVersionsTable
 	ObjectsTable.ForeignKeys[0].RefTable = BucketsTable
 	ObjectsTable.ForeignKeys[1].RefTable = ObjectVersionsTable
 	ObjectVersionsTable.ForeignKeys[0].RefTable = ObjectsTable
+	VersionContentTable.ForeignKeys[0].RefTable = ObjectVersionsTable
+	VersionContentTable.Annotation = &entsql.Annotation{
+		Table: "version_content",
+	}
 	VersionProcessingTable.ForeignKeys[0].RefTable = ObjectVersionsTable
 	VersionProcessingTable.ForeignKeys[1].RefTable = ObjectVersionsTable
 	VersionProcessingTable.Annotation = &entsql.Annotation{

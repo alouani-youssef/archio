@@ -12,6 +12,7 @@ import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
+	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 	"context"
 	"errors"
@@ -42,6 +43,7 @@ const (
 	TypeMetaData          = "MetaData"
 	TypeObject            = "Object"
 	TypeObjectVersion     = "ObjectVersion"
+	TypeVersionContent    = "VersionContent"
 	TypeVersionProcessing = "VersionProcessing"
 )
 
@@ -1474,19 +1476,23 @@ func (m *BucketMutation) ResetEdge(name string) error {
 // ChunkMutation represents an operation that mutates the Chunk nodes in the graph.
 type ChunkMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *int
-	position      *int
-	addposition   *int
-	content       *string
-	embedding     *pgvector.Vector
-	clearedFields map[string]struct{}
-	object        *int
-	clearedobject bool
-	done          bool
-	oldValue      func(context.Context) (*Chunk, error)
-	predicates    []predicate.Chunk
+	op             Op
+	typ            string
+	id             *int
+	position       *int
+	addposition    *int
+	content        *string
+	headings       *[]string
+	appendheadings []string
+	pages          *[]int
+	appendpages    []int
+	embedding      *pgvector.Vector
+	clearedFields  map[string]struct{}
+	version        *uuid.UUID
+	clearedversion bool
+	done           bool
+	oldValue       func(context.Context) (*Chunk, error)
+	predicates     []predicate.Chunk
 }
 
 var _ ent.Mutation = (*ChunkMutation)(nil)
@@ -1679,6 +1685,136 @@ func (m *ChunkMutation) ResetContent() {
 	m.content = nil
 }
 
+// SetHeadings sets the "headings" field.
+func (m *ChunkMutation) SetHeadings(s []string) {
+	m.headings = &s
+	m.appendheadings = nil
+}
+
+// Headings returns the value of the "headings" field in the mutation.
+func (m *ChunkMutation) Headings() (r []string, exists bool) {
+	v := m.headings
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldHeadings returns the old "headings" field's value of the Chunk entity.
+// If the Chunk object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChunkMutation) OldHeadings(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldHeadings is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldHeadings requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldHeadings: %w", err)
+	}
+	return oldValue.Headings, nil
+}
+
+// AppendHeadings adds s to the "headings" field.
+func (m *ChunkMutation) AppendHeadings(s []string) {
+	m.appendheadings = append(m.appendheadings, s...)
+}
+
+// AppendedHeadings returns the list of values that were appended to the "headings" field in this mutation.
+func (m *ChunkMutation) AppendedHeadings() ([]string, bool) {
+	if len(m.appendheadings) == 0 {
+		return nil, false
+	}
+	return m.appendheadings, true
+}
+
+// ClearHeadings clears the value of the "headings" field.
+func (m *ChunkMutation) ClearHeadings() {
+	m.headings = nil
+	m.appendheadings = nil
+	m.clearedFields[chunk.FieldHeadings] = struct{}{}
+}
+
+// HeadingsCleared returns if the "headings" field was cleared in this mutation.
+func (m *ChunkMutation) HeadingsCleared() bool {
+	_, ok := m.clearedFields[chunk.FieldHeadings]
+	return ok
+}
+
+// ResetHeadings resets all changes to the "headings" field.
+func (m *ChunkMutation) ResetHeadings() {
+	m.headings = nil
+	m.appendheadings = nil
+	delete(m.clearedFields, chunk.FieldHeadings)
+}
+
+// SetPages sets the "pages" field.
+func (m *ChunkMutation) SetPages(i []int) {
+	m.pages = &i
+	m.appendpages = nil
+}
+
+// Pages returns the value of the "pages" field in the mutation.
+func (m *ChunkMutation) Pages() (r []int, exists bool) {
+	v := m.pages
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPages returns the old "pages" field's value of the Chunk entity.
+// If the Chunk object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChunkMutation) OldPages(ctx context.Context) (v []int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPages is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPages requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPages: %w", err)
+	}
+	return oldValue.Pages, nil
+}
+
+// AppendPages adds i to the "pages" field.
+func (m *ChunkMutation) AppendPages(i []int) {
+	m.appendpages = append(m.appendpages, i...)
+}
+
+// AppendedPages returns the list of values that were appended to the "pages" field in this mutation.
+func (m *ChunkMutation) AppendedPages() ([]int, bool) {
+	if len(m.appendpages) == 0 {
+		return nil, false
+	}
+	return m.appendpages, true
+}
+
+// ClearPages clears the value of the "pages" field.
+func (m *ChunkMutation) ClearPages() {
+	m.pages = nil
+	m.appendpages = nil
+	m.clearedFields[chunk.FieldPages] = struct{}{}
+}
+
+// PagesCleared returns if the "pages" field was cleared in this mutation.
+func (m *ChunkMutation) PagesCleared() bool {
+	_, ok := m.clearedFields[chunk.FieldPages]
+	return ok
+}
+
+// ResetPages resets all changes to the "pages" field.
+func (m *ChunkMutation) ResetPages() {
+	m.pages = nil
+	m.appendpages = nil
+	delete(m.clearedFields, chunk.FieldPages)
+}
+
 // SetEmbedding sets the "embedding" field.
 func (m *ChunkMutation) SetEmbedding(pg pgvector.Vector) {
 	m.embedding = &pg
@@ -1728,43 +1864,43 @@ func (m *ChunkMutation) ResetEmbedding() {
 	delete(m.clearedFields, chunk.FieldEmbedding)
 }
 
-// SetObjectID sets the "object" edge to the Object entity by id.
-func (m *ChunkMutation) SetObjectID(id int) {
-	m.object = &id
+// SetVersionID sets the "version" edge to the ObjectVersion entity by id.
+func (m *ChunkMutation) SetVersionID(id uuid.UUID) {
+	m.version = &id
 }
 
-// ClearObject clears the "object" edge to the Object entity.
-func (m *ChunkMutation) ClearObject() {
-	m.clearedobject = true
+// ClearVersion clears the "version" edge to the ObjectVersion entity.
+func (m *ChunkMutation) ClearVersion() {
+	m.clearedversion = true
 }
 
-// ObjectCleared reports if the "object" edge to the Object entity was cleared.
-func (m *ChunkMutation) ObjectCleared() bool {
-	return m.clearedobject
+// VersionCleared reports if the "version" edge to the ObjectVersion entity was cleared.
+func (m *ChunkMutation) VersionCleared() bool {
+	return m.clearedversion
 }
 
-// ObjectID returns the "object" edge ID in the mutation.
-func (m *ChunkMutation) ObjectID() (id int, exists bool) {
-	if m.object != nil {
-		return *m.object, true
+// VersionID returns the "version" edge ID in the mutation.
+func (m *ChunkMutation) VersionID() (id uuid.UUID, exists bool) {
+	if m.version != nil {
+		return *m.version, true
 	}
 	return
 }
 
-// ObjectIDs returns the "object" edge IDs in the mutation.
+// VersionIDs returns the "version" edge IDs in the mutation.
 // Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
-// ObjectID instead. It exists only for internal usage by the builders.
-func (m *ChunkMutation) ObjectIDs() (ids []int) {
-	if id := m.object; id != nil {
+// VersionID instead. It exists only for internal usage by the builders.
+func (m *ChunkMutation) VersionIDs() (ids []uuid.UUID) {
+	if id := m.version; id != nil {
 		ids = append(ids, *id)
 	}
 	return
 }
 
-// ResetObject resets all changes to the "object" edge.
-func (m *ChunkMutation) ResetObject() {
-	m.object = nil
-	m.clearedobject = false
+// ResetVersion resets all changes to the "version" edge.
+func (m *ChunkMutation) ResetVersion() {
+	m.version = nil
+	m.clearedversion = false
 }
 
 // Where appends a list predicates to the ChunkMutation builder.
@@ -1801,12 +1937,18 @@ func (m *ChunkMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ChunkMutation) Fields() []string {
-	fields := make([]string, 0, 3)
+	fields := make([]string, 0, 5)
 	if m.position != nil {
 		fields = append(fields, chunk.FieldPosition)
 	}
 	if m.content != nil {
 		fields = append(fields, chunk.FieldContent)
+	}
+	if m.headings != nil {
+		fields = append(fields, chunk.FieldHeadings)
+	}
+	if m.pages != nil {
+		fields = append(fields, chunk.FieldPages)
 	}
 	if m.embedding != nil {
 		fields = append(fields, chunk.FieldEmbedding)
@@ -1823,6 +1965,10 @@ func (m *ChunkMutation) Field(name string) (ent.Value, bool) {
 		return m.Position()
 	case chunk.FieldContent:
 		return m.Content()
+	case chunk.FieldHeadings:
+		return m.Headings()
+	case chunk.FieldPages:
+		return m.Pages()
 	case chunk.FieldEmbedding:
 		return m.Embedding()
 	}
@@ -1838,6 +1984,10 @@ func (m *ChunkMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldPosition(ctx)
 	case chunk.FieldContent:
 		return m.OldContent(ctx)
+	case chunk.FieldHeadings:
+		return m.OldHeadings(ctx)
+	case chunk.FieldPages:
+		return m.OldPages(ctx)
 	case chunk.FieldEmbedding:
 		return m.OldEmbedding(ctx)
 	}
@@ -1862,6 +2012,20 @@ func (m *ChunkMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetContent(v)
+		return nil
+	case chunk.FieldHeadings:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetHeadings(v)
+		return nil
+	case chunk.FieldPages:
+		v, ok := value.([]int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPages(v)
 		return nil
 	case chunk.FieldEmbedding:
 		v, ok := value.(pgvector.Vector)
@@ -1915,6 +2079,12 @@ func (m *ChunkMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *ChunkMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(chunk.FieldHeadings) {
+		fields = append(fields, chunk.FieldHeadings)
+	}
+	if m.FieldCleared(chunk.FieldPages) {
+		fields = append(fields, chunk.FieldPages)
+	}
 	if m.FieldCleared(chunk.FieldEmbedding) {
 		fields = append(fields, chunk.FieldEmbedding)
 	}
@@ -1932,6 +2102,12 @@ func (m *ChunkMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *ChunkMutation) ClearField(name string) error {
 	switch name {
+	case chunk.FieldHeadings:
+		m.ClearHeadings()
+		return nil
+	case chunk.FieldPages:
+		m.ClearPages()
+		return nil
 	case chunk.FieldEmbedding:
 		m.ClearEmbedding()
 		return nil
@@ -1949,6 +2125,12 @@ func (m *ChunkMutation) ResetField(name string) error {
 	case chunk.FieldContent:
 		m.ResetContent()
 		return nil
+	case chunk.FieldHeadings:
+		m.ResetHeadings()
+		return nil
+	case chunk.FieldPages:
+		m.ResetPages()
+		return nil
 	case chunk.FieldEmbedding:
 		m.ResetEmbedding()
 		return nil
@@ -1959,8 +2141,8 @@ func (m *ChunkMutation) ResetField(name string) error {
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ChunkMutation) AddedEdges() []string {
 	edges := make([]string, 0, 1)
-	if m.object != nil {
-		edges = append(edges, chunk.EdgeObject)
+	if m.version != nil {
+		edges = append(edges, chunk.EdgeVersion)
 	}
 	return edges
 }
@@ -1969,8 +2151,8 @@ func (m *ChunkMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *ChunkMutation) AddedIDs(name string) []ent.Value {
 	switch name {
-	case chunk.EdgeObject:
-		if id := m.object; id != nil {
+	case chunk.EdgeVersion:
+		if id := m.version; id != nil {
 			return []ent.Value{*id}
 		}
 	}
@@ -1992,8 +2174,8 @@ func (m *ChunkMutation) RemovedIDs(name string) []ent.Value {
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ChunkMutation) ClearedEdges() []string {
 	edges := make([]string, 0, 1)
-	if m.clearedobject {
-		edges = append(edges, chunk.EdgeObject)
+	if m.clearedversion {
+		edges = append(edges, chunk.EdgeVersion)
 	}
 	return edges
 }
@@ -2002,8 +2184,8 @@ func (m *ChunkMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *ChunkMutation) EdgeCleared(name string) bool {
 	switch name {
-	case chunk.EdgeObject:
-		return m.clearedobject
+	case chunk.EdgeVersion:
+		return m.clearedversion
 	}
 	return false
 }
@@ -2012,8 +2194,8 @@ func (m *ChunkMutation) EdgeCleared(name string) bool {
 // if that edge is not defined in the schema.
 func (m *ChunkMutation) ClearEdge(name string) error {
 	switch name {
-	case chunk.EdgeObject:
-		m.ClearObject()
+	case chunk.EdgeVersion:
+		m.ClearVersion()
 		return nil
 	}
 	return fmt.Errorf("unknown Chunk unique edge %s", name)
@@ -2023,8 +2205,8 @@ func (m *ChunkMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *ChunkMutation) ResetEdge(name string) error {
 	switch name {
-	case chunk.EdgeObject:
-		m.ResetObject()
+	case chunk.EdgeVersion:
+		m.ResetVersion()
 		return nil
 	}
 	return fmt.Errorf("unknown Chunk edge %s", name)
@@ -3150,19 +3332,19 @@ func (m *GroupMutation) ResetEdge(name string) error {
 // MetaDataMutation represents an operation that mutates the MetaData nodes in the graph.
 type MetaDataMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *int
-	schema_type   *string
-	property_iri  *string
-	value         *map[string]interface{}
-	created_at    *time.Time
-	clearedFields map[string]struct{}
-	object        *int
-	clearedobject bool
-	done          bool
-	oldValue      func(context.Context) (*MetaData, error)
-	predicates    []predicate.MetaData
+	op             Op
+	typ            string
+	id             *int
+	schema_type    *string
+	property_iri   *string
+	value          *map[string]interface{}
+	created_at     *time.Time
+	clearedFields  map[string]struct{}
+	version        *uuid.UUID
+	clearedversion bool
+	done           bool
+	oldValue       func(context.Context) (*MetaData, error)
+	predicates     []predicate.MetaData
 }
 
 var _ ent.Mutation = (*MetaDataMutation)(nil)
@@ -3420,43 +3602,43 @@ func (m *MetaDataMutation) ResetCreatedAt() {
 	m.created_at = nil
 }
 
-// SetObjectID sets the "object" edge to the Object entity by id.
-func (m *MetaDataMutation) SetObjectID(id int) {
-	m.object = &id
+// SetVersionID sets the "version" edge to the ObjectVersion entity by id.
+func (m *MetaDataMutation) SetVersionID(id uuid.UUID) {
+	m.version = &id
 }
 
-// ClearObject clears the "object" edge to the Object entity.
-func (m *MetaDataMutation) ClearObject() {
-	m.clearedobject = true
+// ClearVersion clears the "version" edge to the ObjectVersion entity.
+func (m *MetaDataMutation) ClearVersion() {
+	m.clearedversion = true
 }
 
-// ObjectCleared reports if the "object" edge to the Object entity was cleared.
-func (m *MetaDataMutation) ObjectCleared() bool {
-	return m.clearedobject
+// VersionCleared reports if the "version" edge to the ObjectVersion entity was cleared.
+func (m *MetaDataMutation) VersionCleared() bool {
+	return m.clearedversion
 }
 
-// ObjectID returns the "object" edge ID in the mutation.
-func (m *MetaDataMutation) ObjectID() (id int, exists bool) {
-	if m.object != nil {
-		return *m.object, true
+// VersionID returns the "version" edge ID in the mutation.
+func (m *MetaDataMutation) VersionID() (id uuid.UUID, exists bool) {
+	if m.version != nil {
+		return *m.version, true
 	}
 	return
 }
 
-// ObjectIDs returns the "object" edge IDs in the mutation.
+// VersionIDs returns the "version" edge IDs in the mutation.
 // Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
-// ObjectID instead. It exists only for internal usage by the builders.
-func (m *MetaDataMutation) ObjectIDs() (ids []int) {
-	if id := m.object; id != nil {
+// VersionID instead. It exists only for internal usage by the builders.
+func (m *MetaDataMutation) VersionIDs() (ids []uuid.UUID) {
+	if id := m.version; id != nil {
 		ids = append(ids, *id)
 	}
 	return
 }
 
-// ResetObject resets all changes to the "object" edge.
-func (m *MetaDataMutation) ResetObject() {
-	m.object = nil
-	m.clearedobject = false
+// ResetVersion resets all changes to the "version" edge.
+func (m *MetaDataMutation) ResetVersion() {
+	m.version = nil
+	m.clearedversion = false
 }
 
 // Where appends a list predicates to the MetaDataMutation builder.
@@ -3653,8 +3835,8 @@ func (m *MetaDataMutation) ResetField(name string) error {
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *MetaDataMutation) AddedEdges() []string {
 	edges := make([]string, 0, 1)
-	if m.object != nil {
-		edges = append(edges, metadata.EdgeObject)
+	if m.version != nil {
+		edges = append(edges, metadata.EdgeVersion)
 	}
 	return edges
 }
@@ -3663,8 +3845,8 @@ func (m *MetaDataMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *MetaDataMutation) AddedIDs(name string) []ent.Value {
 	switch name {
-	case metadata.EdgeObject:
-		if id := m.object; id != nil {
+	case metadata.EdgeVersion:
+		if id := m.version; id != nil {
 			return []ent.Value{*id}
 		}
 	}
@@ -3686,8 +3868,8 @@ func (m *MetaDataMutation) RemovedIDs(name string) []ent.Value {
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *MetaDataMutation) ClearedEdges() []string {
 	edges := make([]string, 0, 1)
-	if m.clearedobject {
-		edges = append(edges, metadata.EdgeObject)
+	if m.clearedversion {
+		edges = append(edges, metadata.EdgeVersion)
 	}
 	return edges
 }
@@ -3696,8 +3878,8 @@ func (m *MetaDataMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *MetaDataMutation) EdgeCleared(name string) bool {
 	switch name {
-	case metadata.EdgeObject:
-		return m.clearedobject
+	case metadata.EdgeVersion:
+		return m.clearedversion
 	}
 	return false
 }
@@ -3706,8 +3888,8 @@ func (m *MetaDataMutation) EdgeCleared(name string) bool {
 // if that edge is not defined in the schema.
 func (m *MetaDataMutation) ClearEdge(name string) error {
 	switch name {
-	case metadata.EdgeObject:
-		m.ClearObject()
+	case metadata.EdgeVersion:
+		m.ClearVersion()
 		return nil
 	}
 	return fmt.Errorf("unknown MetaData unique edge %s", name)
@@ -3717,8 +3899,8 @@ func (m *MetaDataMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *MetaDataMutation) ResetEdge(name string) error {
 	switch name {
-	case metadata.EdgeObject:
-		m.ResetObject()
+	case metadata.EdgeVersion:
+		m.ResetVersion()
 		return nil
 	}
 	return fmt.Errorf("unknown MetaData edge %s", name)
@@ -3739,12 +3921,6 @@ type ObjectMutation struct {
 	clearedFields              map[string]struct{}
 	bucket                     *int
 	clearedbucket              bool
-	metadata                   map[int]struct{}
-	removedmetadata            map[int]struct{}
-	clearedmetadata            bool
-	chunks                     map[int]struct{}
-	removedchunks              map[int]struct{}
-	clearedchunks              bool
 	exact_search_values        map[int]struct{}
 	removedexact_search_values map[int]struct{}
 	clearedexact_search_values bool
@@ -4137,114 +4313,6 @@ func (m *ObjectMutation) ResetBucket() {
 	m.clearedbucket = false
 }
 
-// AddMetadatumIDs adds the "metadata" edge to the MetaData entity by ids.
-func (m *ObjectMutation) AddMetadatumIDs(ids ...int) {
-	if m.metadata == nil {
-		m.metadata = make(map[int]struct{})
-	}
-	for i := range ids {
-		m.metadata[ids[i]] = struct{}{}
-	}
-}
-
-// ClearMetadata clears the "metadata" edge to the MetaData entity.
-func (m *ObjectMutation) ClearMetadata() {
-	m.clearedmetadata = true
-}
-
-// MetadataCleared reports if the "metadata" edge to the MetaData entity was cleared.
-func (m *ObjectMutation) MetadataCleared() bool {
-	return m.clearedmetadata
-}
-
-// RemoveMetadatumIDs removes the "metadata" edge to the MetaData entity by IDs.
-func (m *ObjectMutation) RemoveMetadatumIDs(ids ...int) {
-	if m.removedmetadata == nil {
-		m.removedmetadata = make(map[int]struct{})
-	}
-	for i := range ids {
-		delete(m.metadata, ids[i])
-		m.removedmetadata[ids[i]] = struct{}{}
-	}
-}
-
-// RemovedMetadata returns the removed IDs of the "metadata" edge to the MetaData entity.
-func (m *ObjectMutation) RemovedMetadataIDs() (ids []int) {
-	for id := range m.removedmetadata {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// MetadataIDs returns the "metadata" edge IDs in the mutation.
-func (m *ObjectMutation) MetadataIDs() (ids []int) {
-	for id := range m.metadata {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// ResetMetadata resets all changes to the "metadata" edge.
-func (m *ObjectMutation) ResetMetadata() {
-	m.metadata = nil
-	m.clearedmetadata = false
-	m.removedmetadata = nil
-}
-
-// AddChunkIDs adds the "chunks" edge to the Chunk entity by ids.
-func (m *ObjectMutation) AddChunkIDs(ids ...int) {
-	if m.chunks == nil {
-		m.chunks = make(map[int]struct{})
-	}
-	for i := range ids {
-		m.chunks[ids[i]] = struct{}{}
-	}
-}
-
-// ClearChunks clears the "chunks" edge to the Chunk entity.
-func (m *ObjectMutation) ClearChunks() {
-	m.clearedchunks = true
-}
-
-// ChunksCleared reports if the "chunks" edge to the Chunk entity was cleared.
-func (m *ObjectMutation) ChunksCleared() bool {
-	return m.clearedchunks
-}
-
-// RemoveChunkIDs removes the "chunks" edge to the Chunk entity by IDs.
-func (m *ObjectMutation) RemoveChunkIDs(ids ...int) {
-	if m.removedchunks == nil {
-		m.removedchunks = make(map[int]struct{})
-	}
-	for i := range ids {
-		delete(m.chunks, ids[i])
-		m.removedchunks[ids[i]] = struct{}{}
-	}
-}
-
-// RemovedChunks returns the removed IDs of the "chunks" edge to the Chunk entity.
-func (m *ObjectMutation) RemovedChunksIDs() (ids []int) {
-	for id := range m.removedchunks {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// ChunksIDs returns the "chunks" edge IDs in the mutation.
-func (m *ObjectMutation) ChunksIDs() (ids []int) {
-	for id := range m.chunks {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// ResetChunks resets all changes to the "chunks" edge.
-func (m *ObjectMutation) ResetChunks() {
-	m.chunks = nil
-	m.clearedchunks = false
-	m.removedchunks = nil
-}
-
 // AddExactSearchValueIDs adds the "exact_search_values" edge to the ExactSearchValue entity by ids.
 func (m *ObjectMutation) AddExactSearchValueIDs(ids ...int) {
 	if m.exact_search_values == nil {
@@ -4625,15 +4693,9 @@ func (m *ObjectMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ObjectMutation) AddedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 4)
 	if m.bucket != nil {
 		edges = append(edges, object.EdgeBucket)
-	}
-	if m.metadata != nil {
-		edges = append(edges, object.EdgeMetadata)
-	}
-	if m.chunks != nil {
-		edges = append(edges, object.EdgeChunks)
 	}
 	if m.exact_search_values != nil {
 		edges = append(edges, object.EdgeExactSearchValues)
@@ -4655,18 +4717,6 @@ func (m *ObjectMutation) AddedIDs(name string) []ent.Value {
 		if id := m.bucket; id != nil {
 			return []ent.Value{*id}
 		}
-	case object.EdgeMetadata:
-		ids := make([]ent.Value, 0, len(m.metadata))
-		for id := range m.metadata {
-			ids = append(ids, id)
-		}
-		return ids
-	case object.EdgeChunks:
-		ids := make([]ent.Value, 0, len(m.chunks))
-		for id := range m.chunks {
-			ids = append(ids, id)
-		}
-		return ids
 	case object.EdgeExactSearchValues:
 		ids := make([]ent.Value, 0, len(m.exact_search_values))
 		for id := range m.exact_search_values {
@@ -4689,13 +4739,7 @@ func (m *ObjectMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ObjectMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 6)
-	if m.removedmetadata != nil {
-		edges = append(edges, object.EdgeMetadata)
-	}
-	if m.removedchunks != nil {
-		edges = append(edges, object.EdgeChunks)
-	}
+	edges := make([]string, 0, 4)
 	if m.removedexact_search_values != nil {
 		edges = append(edges, object.EdgeExactSearchValues)
 	}
@@ -4709,18 +4753,6 @@ func (m *ObjectMutation) RemovedEdges() []string {
 // the given name in this mutation.
 func (m *ObjectMutation) RemovedIDs(name string) []ent.Value {
 	switch name {
-	case object.EdgeMetadata:
-		ids := make([]ent.Value, 0, len(m.removedmetadata))
-		for id := range m.removedmetadata {
-			ids = append(ids, id)
-		}
-		return ids
-	case object.EdgeChunks:
-		ids := make([]ent.Value, 0, len(m.removedchunks))
-		for id := range m.removedchunks {
-			ids = append(ids, id)
-		}
-		return ids
 	case object.EdgeExactSearchValues:
 		ids := make([]ent.Value, 0, len(m.removedexact_search_values))
 		for id := range m.removedexact_search_values {
@@ -4739,15 +4771,9 @@ func (m *ObjectMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ObjectMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 4)
 	if m.clearedbucket {
 		edges = append(edges, object.EdgeBucket)
-	}
-	if m.clearedmetadata {
-		edges = append(edges, object.EdgeMetadata)
-	}
-	if m.clearedchunks {
-		edges = append(edges, object.EdgeChunks)
 	}
 	if m.clearedexact_search_values {
 		edges = append(edges, object.EdgeExactSearchValues)
@@ -4767,10 +4793,6 @@ func (m *ObjectMutation) EdgeCleared(name string) bool {
 	switch name {
 	case object.EdgeBucket:
 		return m.clearedbucket
-	case object.EdgeMetadata:
-		return m.clearedmetadata
-	case object.EdgeChunks:
-		return m.clearedchunks
 	case object.EdgeExactSearchValues:
 		return m.clearedexact_search_values
 	case object.EdgeVersions:
@@ -4801,12 +4823,6 @@ func (m *ObjectMutation) ResetEdge(name string) error {
 	switch name {
 	case object.EdgeBucket:
 		m.ResetBucket()
-		return nil
-	case object.EdgeMetadata:
-		m.ResetMetadata()
-		return nil
-	case object.EdgeChunks:
-		m.ResetChunks()
 		return nil
 	case object.EdgeExactSearchValues:
 		m.ResetExactSearchValues()
@@ -4841,6 +4857,14 @@ type ObjectVersionMutation struct {
 	duplicates        map[int]struct{}
 	removedduplicates map[int]struct{}
 	clearedduplicates bool
+	chunks            map[int]struct{}
+	removedchunks     map[int]struct{}
+	clearedchunks     bool
+	metadata          map[int]struct{}
+	removedmetadata   map[int]struct{}
+	clearedmetadata   bool
+	content           *int
+	clearedcontent    bool
 	done              bool
 	oldValue          func(context.Context) (*ObjectVersion, error)
 	predicates        []predicate.ObjectVersion
@@ -5282,6 +5306,153 @@ func (m *ObjectVersionMutation) ResetDuplicates() {
 	m.removedduplicates = nil
 }
 
+// AddChunkIDs adds the "chunks" edge to the Chunk entity by ids.
+func (m *ObjectVersionMutation) AddChunkIDs(ids ...int) {
+	if m.chunks == nil {
+		m.chunks = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.chunks[ids[i]] = struct{}{}
+	}
+}
+
+// ClearChunks clears the "chunks" edge to the Chunk entity.
+func (m *ObjectVersionMutation) ClearChunks() {
+	m.clearedchunks = true
+}
+
+// ChunksCleared reports if the "chunks" edge to the Chunk entity was cleared.
+func (m *ObjectVersionMutation) ChunksCleared() bool {
+	return m.clearedchunks
+}
+
+// RemoveChunkIDs removes the "chunks" edge to the Chunk entity by IDs.
+func (m *ObjectVersionMutation) RemoveChunkIDs(ids ...int) {
+	if m.removedchunks == nil {
+		m.removedchunks = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.chunks, ids[i])
+		m.removedchunks[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedChunks returns the removed IDs of the "chunks" edge to the Chunk entity.
+func (m *ObjectVersionMutation) RemovedChunksIDs() (ids []int) {
+	for id := range m.removedchunks {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ChunksIDs returns the "chunks" edge IDs in the mutation.
+func (m *ObjectVersionMutation) ChunksIDs() (ids []int) {
+	for id := range m.chunks {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetChunks resets all changes to the "chunks" edge.
+func (m *ObjectVersionMutation) ResetChunks() {
+	m.chunks = nil
+	m.clearedchunks = false
+	m.removedchunks = nil
+}
+
+// AddMetadatumIDs adds the "metadata" edge to the MetaData entity by ids.
+func (m *ObjectVersionMutation) AddMetadatumIDs(ids ...int) {
+	if m.metadata == nil {
+		m.metadata = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.metadata[ids[i]] = struct{}{}
+	}
+}
+
+// ClearMetadata clears the "metadata" edge to the MetaData entity.
+func (m *ObjectVersionMutation) ClearMetadata() {
+	m.clearedmetadata = true
+}
+
+// MetadataCleared reports if the "metadata" edge to the MetaData entity was cleared.
+func (m *ObjectVersionMutation) MetadataCleared() bool {
+	return m.clearedmetadata
+}
+
+// RemoveMetadatumIDs removes the "metadata" edge to the MetaData entity by IDs.
+func (m *ObjectVersionMutation) RemoveMetadatumIDs(ids ...int) {
+	if m.removedmetadata == nil {
+		m.removedmetadata = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.metadata, ids[i])
+		m.removedmetadata[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedMetadata returns the removed IDs of the "metadata" edge to the MetaData entity.
+func (m *ObjectVersionMutation) RemovedMetadataIDs() (ids []int) {
+	for id := range m.removedmetadata {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// MetadataIDs returns the "metadata" edge IDs in the mutation.
+func (m *ObjectVersionMutation) MetadataIDs() (ids []int) {
+	for id := range m.metadata {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetMetadata resets all changes to the "metadata" edge.
+func (m *ObjectVersionMutation) ResetMetadata() {
+	m.metadata = nil
+	m.clearedmetadata = false
+	m.removedmetadata = nil
+}
+
+// SetContentID sets the "content" edge to the VersionContent entity by id.
+func (m *ObjectVersionMutation) SetContentID(id int) {
+	m.content = &id
+}
+
+// ClearContent clears the "content" edge to the VersionContent entity.
+func (m *ObjectVersionMutation) ClearContent() {
+	m.clearedcontent = true
+}
+
+// ContentCleared reports if the "content" edge to the VersionContent entity was cleared.
+func (m *ObjectVersionMutation) ContentCleared() bool {
+	return m.clearedcontent
+}
+
+// ContentID returns the "content" edge ID in the mutation.
+func (m *ObjectVersionMutation) ContentID() (id int, exists bool) {
+	if m.content != nil {
+		return *m.content, true
+	}
+	return
+}
+
+// ContentIDs returns the "content" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ContentID instead. It exists only for internal usage by the builders.
+func (m *ObjectVersionMutation) ContentIDs() (ids []int) {
+	if id := m.content; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetContent resets all changes to the "content" edge.
+func (m *ObjectVersionMutation) ResetContent() {
+	m.content = nil
+	m.clearedcontent = false
+}
+
 // Where appends a list predicates to the ObjectVersionMutation builder.
 func (m *ObjectVersionMutation) Where(ps ...predicate.ObjectVersion) {
 	m.predicates = append(m.predicates, ps...)
@@ -5498,7 +5669,7 @@ func (m *ObjectVersionMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ObjectVersionMutation) AddedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 6)
 	if m.object != nil {
 		edges = append(edges, objectversion.EdgeObject)
 	}
@@ -5507,6 +5678,15 @@ func (m *ObjectVersionMutation) AddedEdges() []string {
 	}
 	if m.duplicates != nil {
 		edges = append(edges, objectversion.EdgeDuplicates)
+	}
+	if m.chunks != nil {
+		edges = append(edges, objectversion.EdgeChunks)
+	}
+	if m.metadata != nil {
+		edges = append(edges, objectversion.EdgeMetadata)
+	}
+	if m.content != nil {
+		edges = append(edges, objectversion.EdgeContent)
 	}
 	return edges
 }
@@ -5529,15 +5709,37 @@ func (m *ObjectVersionMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case objectversion.EdgeChunks:
+		ids := make([]ent.Value, 0, len(m.chunks))
+		for id := range m.chunks {
+			ids = append(ids, id)
+		}
+		return ids
+	case objectversion.EdgeMetadata:
+		ids := make([]ent.Value, 0, len(m.metadata))
+		for id := range m.metadata {
+			ids = append(ids, id)
+		}
+		return ids
+	case objectversion.EdgeContent:
+		if id := m.content; id != nil {
+			return []ent.Value{*id}
+		}
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ObjectVersionMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 6)
 	if m.removedduplicates != nil {
 		edges = append(edges, objectversion.EdgeDuplicates)
+	}
+	if m.removedchunks != nil {
+		edges = append(edges, objectversion.EdgeChunks)
+	}
+	if m.removedmetadata != nil {
+		edges = append(edges, objectversion.EdgeMetadata)
 	}
 	return edges
 }
@@ -5552,13 +5754,25 @@ func (m *ObjectVersionMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case objectversion.EdgeChunks:
+		ids := make([]ent.Value, 0, len(m.removedchunks))
+		for id := range m.removedchunks {
+			ids = append(ids, id)
+		}
+		return ids
+	case objectversion.EdgeMetadata:
+		ids := make([]ent.Value, 0, len(m.removedmetadata))
+		for id := range m.removedmetadata {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ObjectVersionMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 6)
 	if m.clearedobject {
 		edges = append(edges, objectversion.EdgeObject)
 	}
@@ -5567,6 +5781,15 @@ func (m *ObjectVersionMutation) ClearedEdges() []string {
 	}
 	if m.clearedduplicates {
 		edges = append(edges, objectversion.EdgeDuplicates)
+	}
+	if m.clearedchunks {
+		edges = append(edges, objectversion.EdgeChunks)
+	}
+	if m.clearedmetadata {
+		edges = append(edges, objectversion.EdgeMetadata)
+	}
+	if m.clearedcontent {
+		edges = append(edges, objectversion.EdgeContent)
 	}
 	return edges
 }
@@ -5581,6 +5804,12 @@ func (m *ObjectVersionMutation) EdgeCleared(name string) bool {
 		return m.clearedprocessing
 	case objectversion.EdgeDuplicates:
 		return m.clearedduplicates
+	case objectversion.EdgeChunks:
+		return m.clearedchunks
+	case objectversion.EdgeMetadata:
+		return m.clearedmetadata
+	case objectversion.EdgeContent:
+		return m.clearedcontent
 	}
 	return false
 }
@@ -5594,6 +5823,9 @@ func (m *ObjectVersionMutation) ClearEdge(name string) error {
 		return nil
 	case objectversion.EdgeProcessing:
 		m.ClearProcessing()
+		return nil
+	case objectversion.EdgeContent:
+		m.ClearContent()
 		return nil
 	}
 	return fmt.Errorf("unknown ObjectVersion unique edge %s", name)
@@ -5612,8 +5844,464 @@ func (m *ObjectVersionMutation) ResetEdge(name string) error {
 	case objectversion.EdgeDuplicates:
 		m.ResetDuplicates()
 		return nil
+	case objectversion.EdgeChunks:
+		m.ResetChunks()
+		return nil
+	case objectversion.EdgeMetadata:
+		m.ResetMetadata()
+		return nil
+	case objectversion.EdgeContent:
+		m.ResetContent()
+		return nil
 	}
 	return fmt.Errorf("unknown ObjectVersion edge %s", name)
+}
+
+// VersionContentMutation represents an operation that mutates the VersionContent nodes in the graph.
+type VersionContentMutation struct {
+	config
+	op             Op
+	typ            string
+	id             *int
+	markdown       *string
+	created_at     *time.Time
+	clearedFields  map[string]struct{}
+	version        *uuid.UUID
+	clearedversion bool
+	done           bool
+	oldValue       func(context.Context) (*VersionContent, error)
+	predicates     []predicate.VersionContent
+}
+
+var _ ent.Mutation = (*VersionContentMutation)(nil)
+
+// versioncontentOption allows management of the mutation configuration using functional options.
+type versioncontentOption func(*VersionContentMutation)
+
+// newVersionContentMutation creates new mutation for the VersionContent entity.
+func newVersionContentMutation(c config, op Op, opts ...versioncontentOption) *VersionContentMutation {
+	m := &VersionContentMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeVersionContent,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withVersionContentID sets the ID field of the mutation.
+func withVersionContentID(id int) versioncontentOption {
+	return func(m *VersionContentMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *VersionContent
+		)
+		m.oldValue = func(ctx context.Context) (*VersionContent, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().VersionContent.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withVersionContent sets the old VersionContent of the mutation.
+func withVersionContent(node *VersionContent) versioncontentOption {
+	return func(m *VersionContentMutation) {
+		m.oldValue = func(context.Context) (*VersionContent, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m VersionContentMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m VersionContentMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *VersionContentMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *VersionContentMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().VersionContent.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetMarkdown sets the "markdown" field.
+func (m *VersionContentMutation) SetMarkdown(s string) {
+	m.markdown = &s
+}
+
+// Markdown returns the value of the "markdown" field in the mutation.
+func (m *VersionContentMutation) Markdown() (r string, exists bool) {
+	v := m.markdown
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMarkdown returns the old "markdown" field's value of the VersionContent entity.
+// If the VersionContent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionContentMutation) OldMarkdown(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMarkdown is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMarkdown requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMarkdown: %w", err)
+	}
+	return oldValue.Markdown, nil
+}
+
+// ResetMarkdown resets all changes to the "markdown" field.
+func (m *VersionContentMutation) ResetMarkdown() {
+	m.markdown = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *VersionContentMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *VersionContentMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the VersionContent entity.
+// If the VersionContent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VersionContentMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *VersionContentMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetVersionID sets the "version" edge to the ObjectVersion entity by id.
+func (m *VersionContentMutation) SetVersionID(id uuid.UUID) {
+	m.version = &id
+}
+
+// ClearVersion clears the "version" edge to the ObjectVersion entity.
+func (m *VersionContentMutation) ClearVersion() {
+	m.clearedversion = true
+}
+
+// VersionCleared reports if the "version" edge to the ObjectVersion entity was cleared.
+func (m *VersionContentMutation) VersionCleared() bool {
+	return m.clearedversion
+}
+
+// VersionID returns the "version" edge ID in the mutation.
+func (m *VersionContentMutation) VersionID() (id uuid.UUID, exists bool) {
+	if m.version != nil {
+		return *m.version, true
+	}
+	return
+}
+
+// VersionIDs returns the "version" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// VersionID instead. It exists only for internal usage by the builders.
+func (m *VersionContentMutation) VersionIDs() (ids []uuid.UUID) {
+	if id := m.version; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetVersion resets all changes to the "version" edge.
+func (m *VersionContentMutation) ResetVersion() {
+	m.version = nil
+	m.clearedversion = false
+}
+
+// Where appends a list predicates to the VersionContentMutation builder.
+func (m *VersionContentMutation) Where(ps ...predicate.VersionContent) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the VersionContentMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *VersionContentMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.VersionContent, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *VersionContentMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *VersionContentMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (VersionContent).
+func (m *VersionContentMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *VersionContentMutation) Fields() []string {
+	fields := make([]string, 0, 2)
+	if m.markdown != nil {
+		fields = append(fields, versioncontent.FieldMarkdown)
+	}
+	if m.created_at != nil {
+		fields = append(fields, versioncontent.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *VersionContentMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case versioncontent.FieldMarkdown:
+		return m.Markdown()
+	case versioncontent.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *VersionContentMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case versioncontent.FieldMarkdown:
+		return m.OldMarkdown(ctx)
+	case versioncontent.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown VersionContent field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *VersionContentMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case versioncontent.FieldMarkdown:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMarkdown(v)
+		return nil
+	case versioncontent.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown VersionContent field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *VersionContentMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *VersionContentMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *VersionContentMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown VersionContent numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *VersionContentMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *VersionContentMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *VersionContentMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown VersionContent nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *VersionContentMutation) ResetField(name string) error {
+	switch name {
+	case versioncontent.FieldMarkdown:
+		m.ResetMarkdown()
+		return nil
+	case versioncontent.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown VersionContent field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *VersionContentMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.version != nil {
+		edges = append(edges, versioncontent.EdgeVersion)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *VersionContentMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case versioncontent.EdgeVersion:
+		if id := m.version; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *VersionContentMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *VersionContentMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *VersionContentMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedversion {
+		edges = append(edges, versioncontent.EdgeVersion)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *VersionContentMutation) EdgeCleared(name string) bool {
+	switch name {
+	case versioncontent.EdgeVersion:
+		return m.clearedversion
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *VersionContentMutation) ClearEdge(name string) error {
+	switch name {
+	case versioncontent.EdgeVersion:
+		m.ClearVersion()
+		return nil
+	}
+	return fmt.Errorf("unknown VersionContent unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *VersionContentMutation) ResetEdge(name string) error {
+	switch name {
+	case versioncontent.EdgeVersion:
+		m.ResetVersion()
+		return nil
+	}
+	return fmt.Errorf("unknown VersionContent edge %s", name)
 }
 
 // VersionProcessingMutation represents an operation that mutates the VersionProcessing nodes in the graph.

@@ -44,10 +44,6 @@ type Object struct {
 type ObjectEdges struct {
 	// Bucket holds the value of the bucket edge.
 	Bucket *Bucket `json:"bucket,omitempty"`
-	// Metadata holds the value of the metadata edge.
-	Metadata []*MetaData `json:"metadata,omitempty"`
-	// Chunks holds the value of the chunks edge.
-	Chunks []*Chunk `json:"chunks,omitempty"`
 	// ExactSearchValues holds the value of the exact_search_values edge.
 	ExactSearchValues []*ExactSearchValue `json:"exact_search_values,omitempty"`
 	// Versions holds the value of the versions edge.
@@ -56,7 +52,7 @@ type ObjectEdges struct {
 	CurrentVersion *ObjectVersion `json:"current_version,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [6]bool
+	loadedTypes [4]bool
 }
 
 // BucketOrErr returns the Bucket value or an error if the edge
@@ -70,28 +66,10 @@ func (e ObjectEdges) BucketOrErr() (*Bucket, error) {
 	return nil, &NotLoadedError{edge: "bucket"}
 }
 
-// MetadataOrErr returns the Metadata value or an error if the edge
-// was not loaded in eager-loading.
-func (e ObjectEdges) MetadataOrErr() ([]*MetaData, error) {
-	if e.loadedTypes[1] {
-		return e.Metadata, nil
-	}
-	return nil, &NotLoadedError{edge: "metadata"}
-}
-
-// ChunksOrErr returns the Chunks value or an error if the edge
-// was not loaded in eager-loading.
-func (e ObjectEdges) ChunksOrErr() ([]*Chunk, error) {
-	if e.loadedTypes[2] {
-		return e.Chunks, nil
-	}
-	return nil, &NotLoadedError{edge: "chunks"}
-}
-
 // ExactSearchValuesOrErr returns the ExactSearchValues value or an error if the edge
 // was not loaded in eager-loading.
 func (e ObjectEdges) ExactSearchValuesOrErr() ([]*ExactSearchValue, error) {
-	if e.loadedTypes[3] {
+	if e.loadedTypes[1] {
 		return e.ExactSearchValues, nil
 	}
 	return nil, &NotLoadedError{edge: "exact_search_values"}
@@ -100,7 +78,7 @@ func (e ObjectEdges) ExactSearchValuesOrErr() ([]*ExactSearchValue, error) {
 // VersionsOrErr returns the Versions value or an error if the edge
 // was not loaded in eager-loading.
 func (e ObjectEdges) VersionsOrErr() ([]*ObjectVersion, error) {
-	if e.loadedTypes[4] {
+	if e.loadedTypes[2] {
 		return e.Versions, nil
 	}
 	return nil, &NotLoadedError{edge: "versions"}
@@ -111,7 +89,7 @@ func (e ObjectEdges) VersionsOrErr() ([]*ObjectVersion, error) {
 func (e ObjectEdges) CurrentVersionOrErr() (*ObjectVersion, error) {
 	if e.CurrentVersion != nil {
 		return e.CurrentVersion, nil
-	} else if e.loadedTypes[5] {
+	} else if e.loadedTypes[3] {
 		return nil, &NotFoundError{label: objectversion.Label}
 	}
 	return nil, &NotLoadedError{edge: "current_version"}
@@ -219,16 +197,6 @@ func (_m *Object) Value(name string) (ent.Value, error) {
 // QueryBucket queries the "bucket" edge of the Object entity.
 func (_m *Object) QueryBucket() *BucketQuery {
 	return NewObjectClient(_m.config).QueryBucket(_m)
-}
-
-// QueryMetadata queries the "metadata" edge of the Object entity.
-func (_m *Object) QueryMetadata() *MetaDataQuery {
-	return NewObjectClient(_m.config).QueryMetadata(_m)
-}
-
-// QueryChunks queries the "chunks" edge of the Object entity.
-func (_m *Object) QueryChunks() *ChunkQuery {
-	return NewObjectClient(_m.config).QueryChunks(_m)
 }
 
 // QueryExactSearchValues queries the "exact_search_values" edge of the Object entity.

@@ -10,7 +10,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// MetaData stores flexible schema.org PropertyValue records for an object.
+// MetaData stores flexible schema.org PropertyValue records for an object version.
 type MetaData struct {
 	ent.Schema
 }
@@ -26,12 +26,12 @@ func (MetaData) Fields() []ent.Field {
 
 func (MetaData) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.From("object", Object.Type).Ref("metadata").Unique().Required(),
+		edge.From("version", ObjectVersion.Type).Ref("metadata").Unique().Required(),
 	}
 }
 
 func (MetaData) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("property_iri").Edges("object"),
+		index.Fields("property_iri").Edges("version"),
 	}
 }

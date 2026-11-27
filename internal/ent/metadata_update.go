@@ -4,7 +4,7 @@ package ent
 
 import (
 	"archio/internal/ent/metadata"
-	"archio/internal/ent/object"
+	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
 	"context"
 	"errors"
@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/google/uuid"
 )
 
 // MetaDataUpdate is the builder for updating MetaData entities.
@@ -68,15 +69,15 @@ func (_u *MetaDataUpdate) ClearValue() *MetaDataUpdate {
 	return _u
 }
 
-// SetObjectID sets the "object" edge to the Object entity by ID.
-func (_u *MetaDataUpdate) SetObjectID(id int) *MetaDataUpdate {
-	_u.mutation.SetObjectID(id)
+// SetVersionID sets the "version" edge to the ObjectVersion entity by ID.
+func (_u *MetaDataUpdate) SetVersionID(id uuid.UUID) *MetaDataUpdate {
+	_u.mutation.SetVersionID(id)
 	return _u
 }
 
-// SetObject sets the "object" edge to the Object entity.
-func (_u *MetaDataUpdate) SetObject(v *Object) *MetaDataUpdate {
-	return _u.SetObjectID(v.ID)
+// SetVersion sets the "version" edge to the ObjectVersion entity.
+func (_u *MetaDataUpdate) SetVersion(v *ObjectVersion) *MetaDataUpdate {
+	return _u.SetVersionID(v.ID)
 }
 
 // Mutation returns the MetaDataMutation object of the builder.
@@ -84,9 +85,9 @@ func (_u *MetaDataUpdate) Mutation() *MetaDataMutation {
 	return _u.mutation
 }
 
-// ClearObject clears the "object" edge to the Object entity.
-func (_u *MetaDataUpdate) ClearObject() *MetaDataUpdate {
-	_u.mutation.ClearObject()
+// ClearVersion clears the "version" edge to the ObjectVersion entity.
+func (_u *MetaDataUpdate) ClearVersion() *MetaDataUpdate {
+	_u.mutation.ClearVersion()
 	return _u
 }
 
@@ -124,8 +125,8 @@ func (_u *MetaDataUpdate) check() error {
 			return &ValidationError{Name: "property_iri", err: fmt.Errorf(`ent: validator failed for field "MetaData.property_iri": %w`, err)}
 		}
 	}
-	if _u.mutation.ObjectCleared() && len(_u.mutation.ObjectIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "MetaData.object"`)
+	if _u.mutation.VersionCleared() && len(_u.mutation.VersionIDs()) > 0 {
+		return errors.New(`ent: clearing a required unique edge "MetaData.version"`)
 	}
 	return nil
 }
@@ -154,28 +155,28 @@ func (_u *MetaDataUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.ValueCleared() {
 		_spec.ClearField(metadata.FieldValue, field.TypeJSON)
 	}
-	if _u.mutation.ObjectCleared() {
+	if _u.mutation.VersionCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   metadata.ObjectTable,
-			Columns: []string{metadata.ObjectColumn},
+			Table:   metadata.VersionTable,
+			Columns: []string{metadata.VersionColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(object.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
 	}
-	if nodes := _u.mutation.ObjectIDs(); len(nodes) > 0 {
+	if nodes := _u.mutation.VersionIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   metadata.ObjectTable,
-			Columns: []string{metadata.ObjectColumn},
+			Table:   metadata.VersionTable,
+			Columns: []string{metadata.VersionColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(object.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -243,15 +244,15 @@ func (_u *MetaDataUpdateOne) ClearValue() *MetaDataUpdateOne {
 	return _u
 }
 
-// SetObjectID sets the "object" edge to the Object entity by ID.
-func (_u *MetaDataUpdateOne) SetObjectID(id int) *MetaDataUpdateOne {
-	_u.mutation.SetObjectID(id)
+// SetVersionID sets the "version" edge to the ObjectVersion entity by ID.
+func (_u *MetaDataUpdateOne) SetVersionID(id uuid.UUID) *MetaDataUpdateOne {
+	_u.mutation.SetVersionID(id)
 	return _u
 }
 
-// SetObject sets the "object" edge to the Object entity.
-func (_u *MetaDataUpdateOne) SetObject(v *Object) *MetaDataUpdateOne {
-	return _u.SetObjectID(v.ID)
+// SetVersion sets the "version" edge to the ObjectVersion entity.
+func (_u *MetaDataUpdateOne) SetVersion(v *ObjectVersion) *MetaDataUpdateOne {
+	return _u.SetVersionID(v.ID)
 }
 
 // Mutation returns the MetaDataMutation object of the builder.
@@ -259,9 +260,9 @@ func (_u *MetaDataUpdateOne) Mutation() *MetaDataMutation {
 	return _u.mutation
 }
 
-// ClearObject clears the "object" edge to the Object entity.
-func (_u *MetaDataUpdateOne) ClearObject() *MetaDataUpdateOne {
-	_u.mutation.ClearObject()
+// ClearVersion clears the "version" edge to the ObjectVersion entity.
+func (_u *MetaDataUpdateOne) ClearVersion() *MetaDataUpdateOne {
+	_u.mutation.ClearVersion()
 	return _u
 }
 
@@ -312,8 +313,8 @@ func (_u *MetaDataUpdateOne) check() error {
 			return &ValidationError{Name: "property_iri", err: fmt.Errorf(`ent: validator failed for field "MetaData.property_iri": %w`, err)}
 		}
 	}
-	if _u.mutation.ObjectCleared() && len(_u.mutation.ObjectIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "MetaData.object"`)
+	if _u.mutation.VersionCleared() && len(_u.mutation.VersionIDs()) > 0 {
+		return errors.New(`ent: clearing a required unique edge "MetaData.version"`)
 	}
 	return nil
 }
@@ -359,28 +360,28 @@ func (_u *MetaDataUpdateOne) sqlSave(ctx context.Context) (_node *MetaData, err 
 	if _u.mutation.ValueCleared() {
 		_spec.ClearField(metadata.FieldValue, field.TypeJSON)
 	}
-	if _u.mutation.ObjectCleared() {
+	if _u.mutation.VersionCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   metadata.ObjectTable,
-			Columns: []string{metadata.ObjectColumn},
+			Table:   metadata.VersionTable,
+			Columns: []string{metadata.VersionColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(object.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
 	}
-	if nodes := _u.mutation.ObjectIDs(); len(nodes) > 0 {
+	if nodes := _u.mutation.VersionIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   metadata.ObjectTable,
-			Columns: []string{metadata.ObjectColumn},
+			Table:   metadata.VersionTable,
+			Columns: []string{metadata.VersionColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(object.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

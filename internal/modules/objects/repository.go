@@ -6,9 +6,7 @@ import (
 
 	"archio/internal/ent"
 	"archio/internal/ent/bucket"
-	"archio/internal/ent/chunk"
 	"archio/internal/ent/exactsearchvalue"
-	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
@@ -143,12 +141,6 @@ func (r *repository) delete(ctx context.Context, bucketID int, key string) (stor
 		return nil, err
 	}
 	if _, err = tx.ObjectVersion.Delete().Where(objectversion.HasObjectWith(ofObject)).Exec(ctx); err != nil {
-		return nil, err
-	}
-	if _, err = tx.MetaData.Delete().Where(metadata.HasObjectWith(ofObject)).Exec(ctx); err != nil {
-		return nil, err
-	}
-	if _, err = tx.Chunk.Delete().Where(chunk.HasObjectWith(ofObject)).Exec(ctx); err != nil {
 		return nil, err
 	}
 	if _, err = tx.ExactSearchValue.Delete().Where(exactsearchvalue.HasObjectWith(ofObject)).Exec(ctx); err != nil {

@@ -175,6 +175,26 @@ func ContentContainsFold(v string) predicate.Chunk {
 	return predicate.Chunk(sql.FieldContainsFold(FieldContent, v))
 }
 
+// HeadingsIsNil applies the IsNil predicate on the "headings" field.
+func HeadingsIsNil() predicate.Chunk {
+	return predicate.Chunk(sql.FieldIsNull(FieldHeadings))
+}
+
+// HeadingsNotNil applies the NotNil predicate on the "headings" field.
+func HeadingsNotNil() predicate.Chunk {
+	return predicate.Chunk(sql.FieldNotNull(FieldHeadings))
+}
+
+// PagesIsNil applies the IsNil predicate on the "pages" field.
+func PagesIsNil() predicate.Chunk {
+	return predicate.Chunk(sql.FieldIsNull(FieldPages))
+}
+
+// PagesNotNil applies the NotNil predicate on the "pages" field.
+func PagesNotNil() predicate.Chunk {
+	return predicate.Chunk(sql.FieldNotNull(FieldPages))
+}
+
 // EmbeddingEQ applies the EQ predicate on the "embedding" field.
 func EmbeddingEQ(v pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldEQ(FieldEmbedding, v))
@@ -225,21 +245,21 @@ func EmbeddingNotNil() predicate.Chunk {
 	return predicate.Chunk(sql.FieldNotNull(FieldEmbedding))
 }
 
-// HasObject applies the HasEdge predicate on the "object" edge.
-func HasObject() predicate.Chunk {
+// HasVersion applies the HasEdge predicate on the "version" edge.
+func HasVersion() predicate.Chunk {
 	return predicate.Chunk(func(s *sql.Selector) {
 		step := sqlgraph.NewStep(
 			sqlgraph.From(Table, FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, ObjectTable, ObjectColumn),
+			sqlgraph.Edge(sqlgraph.M2O, true, VersionTable, VersionColumn),
 		)
 		sqlgraph.HasNeighbors(s, step)
 	})
 }
 
-// HasObjectWith applies the HasEdge predicate on the "object" edge with a given conditions (other predicates).
-func HasObjectWith(preds ...predicate.Object) predicate.Chunk {
+// HasVersionWith applies the HasEdge predicate on the "version" edge with a given conditions (other predicates).
+func HasVersionWith(preds ...predicate.ObjectVersion) predicate.Chunk {
 	return predicate.Chunk(func(s *sql.Selector) {
-		step := newObjectStep()
+		step := newVersionStep()
 		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
 			for _, p := range preds {
 				p(s)

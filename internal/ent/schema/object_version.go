@@ -32,6 +32,9 @@ func (ObjectVersion) Edges() []ent.Edge {
 		edge.From("object", Object.Type).Ref("versions").Unique().Required().Immutable(),
 		edge.To("processing", VersionProcessing.Type).Unique().Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("duplicates", VersionProcessing.Type).Annotations(entsql.OnDelete(entsql.SetNull)),
+		edge.To("chunks", Chunk.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("metadata", MetaData.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("content", VersionContent.Type).Unique().Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

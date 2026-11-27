@@ -4,7 +4,7 @@ package ent
 
 import (
 	"archio/internal/ent/chunk"
-	"archio/internal/ent/object"
+	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
 	"context"
 	"errors"
@@ -12,7 +12,9 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
+	"github.com/google/uuid"
 	pgvector "github.com/pgvector/pgvector-go"
 )
 
@@ -64,6 +66,42 @@ func (_u *ChunkUpdate) SetNillableContent(v *string) *ChunkUpdate {
 	return _u
 }
 
+// SetHeadings sets the "headings" field.
+func (_u *ChunkUpdate) SetHeadings(v []string) *ChunkUpdate {
+	_u.mutation.SetHeadings(v)
+	return _u
+}
+
+// AppendHeadings appends value to the "headings" field.
+func (_u *ChunkUpdate) AppendHeadings(v []string) *ChunkUpdate {
+	_u.mutation.AppendHeadings(v)
+	return _u
+}
+
+// ClearHeadings clears the value of the "headings" field.
+func (_u *ChunkUpdate) ClearHeadings() *ChunkUpdate {
+	_u.mutation.ClearHeadings()
+	return _u
+}
+
+// SetPages sets the "pages" field.
+func (_u *ChunkUpdate) SetPages(v []int) *ChunkUpdate {
+	_u.mutation.SetPages(v)
+	return _u
+}
+
+// AppendPages appends value to the "pages" field.
+func (_u *ChunkUpdate) AppendPages(v []int) *ChunkUpdate {
+	_u.mutation.AppendPages(v)
+	return _u
+}
+
+// ClearPages clears the value of the "pages" field.
+func (_u *ChunkUpdate) ClearPages() *ChunkUpdate {
+	_u.mutation.ClearPages()
+	return _u
+}
+
 // SetEmbedding sets the "embedding" field.
 func (_u *ChunkUpdate) SetEmbedding(v pgvector.Vector) *ChunkUpdate {
 	_u.mutation.SetEmbedding(v)
@@ -84,15 +122,15 @@ func (_u *ChunkUpdate) ClearEmbedding() *ChunkUpdate {
 	return _u
 }
 
-// SetObjectID sets the "object" edge to the Object entity by ID.
-func (_u *ChunkUpdate) SetObjectID(id int) *ChunkUpdate {
-	_u.mutation.SetObjectID(id)
+// SetVersionID sets the "version" edge to the ObjectVersion entity by ID.
+func (_u *ChunkUpdate) SetVersionID(id uuid.UUID) *ChunkUpdate {
+	_u.mutation.SetVersionID(id)
 	return _u
 }
 
-// SetObject sets the "object" edge to the Object entity.
-func (_u *ChunkUpdate) SetObject(v *Object) *ChunkUpdate {
-	return _u.SetObjectID(v.ID)
+// SetVersion sets the "version" edge to the ObjectVersion entity.
+func (_u *ChunkUpdate) SetVersion(v *ObjectVersion) *ChunkUpdate {
+	return _u.SetVersionID(v.ID)
 }
 
 // Mutation returns the ChunkMutation object of the builder.
@@ -100,9 +138,9 @@ func (_u *ChunkUpdate) Mutation() *ChunkMutation {
 	return _u.mutation
 }
 
-// ClearObject clears the "object" edge to the Object entity.
-func (_u *ChunkUpdate) ClearObject() *ChunkUpdate {
-	_u.mutation.ClearObject()
+// ClearVersion clears the "version" edge to the ObjectVersion entity.
+func (_u *ChunkUpdate) ClearVersion() *ChunkUpdate {
+	_u.mutation.ClearVersion()
 	return _u
 }
 
@@ -145,8 +183,8 @@ func (_u *ChunkUpdate) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Chunk.content": %w`, err)}
 		}
 	}
-	if _u.mutation.ObjectCleared() && len(_u.mutation.ObjectIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "Chunk.object"`)
+	if _u.mutation.VersionCleared() && len(_u.mutation.VersionIDs()) > 0 {
+		return errors.New(`ent: clearing a required unique edge "Chunk.version"`)
 	}
 	return nil
 }
@@ -172,34 +210,56 @@ func (_u *ChunkUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(chunk.FieldContent, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.Headings(); ok {
+		_spec.SetField(chunk.FieldHeadings, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedHeadings(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, chunk.FieldHeadings, value)
+		})
+	}
+	if _u.mutation.HeadingsCleared() {
+		_spec.ClearField(chunk.FieldHeadings, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Pages(); ok {
+		_spec.SetField(chunk.FieldPages, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedPages(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, chunk.FieldPages, value)
+		})
+	}
+	if _u.mutation.PagesCleared() {
+		_spec.ClearField(chunk.FieldPages, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.Embedding(); ok {
 		_spec.SetField(chunk.FieldEmbedding, field.TypeOther, value)
 	}
 	if _u.mutation.EmbeddingCleared() {
 		_spec.ClearField(chunk.FieldEmbedding, field.TypeOther)
 	}
-	if _u.mutation.ObjectCleared() {
+	if _u.mutation.VersionCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   chunk.ObjectTable,
-			Columns: []string{chunk.ObjectColumn},
+			Table:   chunk.VersionTable,
+			Columns: []string{chunk.VersionColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(object.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
 	}
-	if nodes := _u.mutation.ObjectIDs(); len(nodes) > 0 {
+	if nodes := _u.mutation.VersionIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   chunk.ObjectTable,
-			Columns: []string{chunk.ObjectColumn},
+			Table:   chunk.VersionTable,
+			Columns: []string{chunk.VersionColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(object.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -262,6 +322,42 @@ func (_u *ChunkUpdateOne) SetNillableContent(v *string) *ChunkUpdateOne {
 	return _u
 }
 
+// SetHeadings sets the "headings" field.
+func (_u *ChunkUpdateOne) SetHeadings(v []string) *ChunkUpdateOne {
+	_u.mutation.SetHeadings(v)
+	return _u
+}
+
+// AppendHeadings appends value to the "headings" field.
+func (_u *ChunkUpdateOne) AppendHeadings(v []string) *ChunkUpdateOne {
+	_u.mutation.AppendHeadings(v)
+	return _u
+}
+
+// ClearHeadings clears the value of the "headings" field.
+func (_u *ChunkUpdateOne) ClearHeadings() *ChunkUpdateOne {
+	_u.mutation.ClearHeadings()
+	return _u
+}
+
+// SetPages sets the "pages" field.
+func (_u *ChunkUpdateOne) SetPages(v []int) *ChunkUpdateOne {
+	_u.mutation.SetPages(v)
+	return _u
+}
+
+// AppendPages appends value to the "pages" field.
+func (_u *ChunkUpdateOne) AppendPages(v []int) *ChunkUpdateOne {
+	_u.mutation.AppendPages(v)
+	return _u
+}
+
+// ClearPages clears the value of the "pages" field.
+func (_u *ChunkUpdateOne) ClearPages() *ChunkUpdateOne {
+	_u.mutation.ClearPages()
+	return _u
+}
+
 // SetEmbedding sets the "embedding" field.
 func (_u *ChunkUpdateOne) SetEmbedding(v pgvector.Vector) *ChunkUpdateOne {
 	_u.mutation.SetEmbedding(v)
@@ -282,15 +378,15 @@ func (_u *ChunkUpdateOne) ClearEmbedding() *ChunkUpdateOne {
 	return _u
 }
 
-// SetObjectID sets the "object" edge to the Object entity by ID.
-func (_u *ChunkUpdateOne) SetObjectID(id int) *ChunkUpdateOne {
-	_u.mutation.SetObjectID(id)
+// SetVersionID sets the "version" edge to the ObjectVersion entity by ID.
+func (_u *ChunkUpdateOne) SetVersionID(id uuid.UUID) *ChunkUpdateOne {
+	_u.mutation.SetVersionID(id)
 	return _u
 }
 
-// SetObject sets the "object" edge to the Object entity.
-func (_u *ChunkUpdateOne) SetObject(v *Object) *ChunkUpdateOne {
-	return _u.SetObjectID(v.ID)
+// SetVersion sets the "version" edge to the ObjectVersion entity.
+func (_u *ChunkUpdateOne) SetVersion(v *ObjectVersion) *ChunkUpdateOne {
+	return _u.SetVersionID(v.ID)
 }
 
 // Mutation returns the ChunkMutation object of the builder.
@@ -298,9 +394,9 @@ func (_u *ChunkUpdateOne) Mutation() *ChunkMutation {
 	return _u.mutation
 }
 
-// ClearObject clears the "object" edge to the Object entity.
-func (_u *ChunkUpdateOne) ClearObject() *ChunkUpdateOne {
-	_u.mutation.ClearObject()
+// ClearVersion clears the "version" edge to the ObjectVersion entity.
+func (_u *ChunkUpdateOne) ClearVersion() *ChunkUpdateOne {
+	_u.mutation.ClearVersion()
 	return _u
 }
 
@@ -356,8 +452,8 @@ func (_u *ChunkUpdateOne) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Chunk.content": %w`, err)}
 		}
 	}
-	if _u.mutation.ObjectCleared() && len(_u.mutation.ObjectIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "Chunk.object"`)
+	if _u.mutation.VersionCleared() && len(_u.mutation.VersionIDs()) > 0 {
+		return errors.New(`ent: clearing a required unique edge "Chunk.version"`)
 	}
 	return nil
 }
@@ -400,34 +496,56 @@ func (_u *ChunkUpdateOne) sqlSave(ctx context.Context) (_node *Chunk, err error)
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(chunk.FieldContent, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.Headings(); ok {
+		_spec.SetField(chunk.FieldHeadings, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedHeadings(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, chunk.FieldHeadings, value)
+		})
+	}
+	if _u.mutation.HeadingsCleared() {
+		_spec.ClearField(chunk.FieldHeadings, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Pages(); ok {
+		_spec.SetField(chunk.FieldPages, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedPages(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, chunk.FieldPages, value)
+		})
+	}
+	if _u.mutation.PagesCleared() {
+		_spec.ClearField(chunk.FieldPages, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.Embedding(); ok {
 		_spec.SetField(chunk.FieldEmbedding, field.TypeOther, value)
 	}
 	if _u.mutation.EmbeddingCleared() {
 		_spec.ClearField(chunk.FieldEmbedding, field.TypeOther)
 	}
-	if _u.mutation.ObjectCleared() {
+	if _u.mutation.VersionCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   chunk.ObjectTable,
-			Columns: []string{chunk.ObjectColumn},
+			Table:   chunk.VersionTable,
+			Columns: []string{chunk.VersionColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(object.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
 	}
-	if nodes := _u.mutation.ObjectIDs(); len(nodes) > 0 {
+	if nodes := _u.mutation.VersionIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   chunk.ObjectTable,
-			Columns: []string{chunk.ObjectColumn},
+			Table:   chunk.VersionTable,
+			Columns: []string{chunk.VersionColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(object.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

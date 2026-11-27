@@ -4,7 +4,7 @@ package ent
 
 import (
 	"archio/internal/ent/metadata"
-	"archio/internal/ent/object"
+	"archio/internal/ent/objectversion"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/google/uuid"
 )
 
 // MetaDataCreate is the builder for creating a MetaData entity.
@@ -63,15 +64,15 @@ func (_c *MetaDataCreate) SetNillableCreatedAt(v *time.Time) *MetaDataCreate {
 	return _c
 }
 
-// SetObjectID sets the "object" edge to the Object entity by ID.
-func (_c *MetaDataCreate) SetObjectID(id int) *MetaDataCreate {
-	_c.mutation.SetObjectID(id)
+// SetVersionID sets the "version" edge to the ObjectVersion entity by ID.
+func (_c *MetaDataCreate) SetVersionID(id uuid.UUID) *MetaDataCreate {
+	_c.mutation.SetVersionID(id)
 	return _c
 }
 
-// SetObject sets the "object" edge to the Object entity.
-func (_c *MetaDataCreate) SetObject(v *Object) *MetaDataCreate {
-	return _c.SetObjectID(v.ID)
+// SetVersion sets the "version" edge to the ObjectVersion entity.
+func (_c *MetaDataCreate) SetVersion(v *ObjectVersion) *MetaDataCreate {
+	return _c.SetVersionID(v.ID)
 }
 
 // Mutation returns the MetaDataMutation object of the builder.
@@ -135,8 +136,8 @@ func (_c *MetaDataCreate) check() error {
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "MetaData.created_at"`)}
 	}
-	if len(_c.mutation.ObjectIDs()) == 0 {
-		return &ValidationError{Name: "object", err: errors.New(`ent: missing required edge "MetaData.object"`)}
+	if len(_c.mutation.VersionIDs()) == 0 {
+		return &ValidationError{Name: "version", err: errors.New(`ent: missing required edge "MetaData.version"`)}
 	}
 	return nil
 }
@@ -181,21 +182,21 @@ func (_c *MetaDataCreate) createSpec() (*MetaData, *sqlgraph.CreateSpec) {
 		_spec.SetField(metadata.FieldCreatedAt, field.TypeTime, value)
 		_node.CreatedAt = value
 	}
-	if nodes := _c.mutation.ObjectIDs(); len(nodes) > 0 {
+	if nodes := _c.mutation.VersionIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   metadata.ObjectTable,
-			Columns: []string{metadata.ObjectColumn},
+			Table:   metadata.VersionTable,
+			Columns: []string{metadata.VersionColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(object.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
 			edge.Target.Nodes = append(edge.Target.Nodes, k)
 		}
-		_node.object_metadata = &nodes[0]
+		_node.object_version_metadata = &nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec

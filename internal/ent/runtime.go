@@ -12,6 +12,7 @@ import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/schema"
+	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 	"time"
 
@@ -168,6 +169,12 @@ func init() {
 	objectversionDescID := objectversionFields[0].Descriptor()
 	// objectversion.DefaultID holds the default value on creation for the id field.
 	objectversion.DefaultID = objectversionDescID.Default.(func() uuid.UUID)
+	versioncontentFields := schema.VersionContent{}.Fields()
+	_ = versioncontentFields
+	// versioncontentDescCreatedAt is the schema descriptor for created_at field.
+	versioncontentDescCreatedAt := versioncontentFields[1].Descriptor()
+	// versioncontent.DefaultCreatedAt holds the default value on creation for the created_at field.
+	versioncontent.DefaultCreatedAt = versioncontentDescCreatedAt.Default.(func() time.Time)
 	versionprocessingFields := schema.VersionProcessing{}.Fields()
 	_ = versionprocessingFields
 	// versionprocessingDescAttempts is the schema descriptor for attempts field.

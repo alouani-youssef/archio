@@ -4,12 +4,14 @@ package ent
 
 import (
 	"archio/internal/ent/chunk"
-	"archio/internal/ent/object"
+	"archio/internal/ent/objectversion"
+	"encoding/json"
 	"fmt"
 	"strings"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
 	pgvector "github.com/pgvector/pgvector-go"
 )
 
@@ -22,33 +24,37 @@ type Chunk struct {
 	Position int `json:"position,omitempty"`
 	// Content holds the value of the "content" field.
 	Content string `json:"content,omitempty"`
+	// Headings holds the value of the "headings" field.
+	Headings []string `json:"headings,omitempty"`
+	// Pages holds the value of the "pages" field.
+	Pages []int `json:"pages,omitempty"`
 	// Embedding holds the value of the "embedding" field.
 	Embedding pgvector.Vector `json:"embedding,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ChunkQuery when eager-loading is set.
-	Edges         ChunkEdges `json:"edges"`
-	object_chunks *int
-	selectValues  sql.SelectValues
+	Edges                 ChunkEdges `json:"edges"`
+	object_version_chunks *uuid.UUID
+	selectValues          sql.SelectValues
 }
 
 // ChunkEdges holds the relations/edges for other nodes in the graph.
 type ChunkEdges struct {
-	// Object holds the value of the object edge.
-	Object *Object `json:"object,omitempty"`
+	// Version holds the value of the version edge.
+	Version *ObjectVersion `json:"version,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
 	loadedTypes [1]bool
 }
 
-// ObjectOrErr returns the Object value or an error if the edge
+// VersionOrErr returns the Version value or an error if the edge
 // was not loaded in eager-loading, or loaded but was not found.
-func (e ChunkEdges) ObjectOrErr() (*Object, error) {
-	if e.Object != nil {
-		return e.Object, nil
+func (e ChunkEdges) VersionOrErr() (*ObjectVersion, error) {
+	if e.Version != nil {
+		return e.Version, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: object.Label}
+		return nil, &NotFoundError{label: objectversion.Label}
 	}
-	return nil, &NotLoadedError{edge: "object"}
+	return nil, &NotLoadedError{edge: "version"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -56,14 +62,16 @@ func (*Chunk) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case chunk.FieldHeadings, chunk.FieldPages:
+			values[i] = new([]byte)
 		case chunk.FieldEmbedding:
 			values[i] = new(pgvector.Vector)
 		case chunk.FieldID, chunk.FieldPosition:
 			values[i] = new(sql.NullInt64)
 		case chunk.FieldContent:
 			values[i] = new(sql.NullString)
-		case chunk.ForeignKeys[0]: // object_chunks
-			values[i] = new(sql.NullInt64)
+		case chunk.ForeignKeys[0]: // object_version_chunks
+			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -97,6 +105,22 @@ func (_m *Chunk) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Content = value.String
 			}
+		case chunk.FieldHeadings:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field headings", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Headings); err != nil {
+					return fmt.Errorf("unmarshal field headings: %w", err)
+				}
+			}
+		case chunk.FieldPages:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field pages", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Pages); err != nil {
+					return fmt.Errorf("unmarshal field pages: %w", err)
+				}
+			}
 		case chunk.FieldEmbedding:
 			if value, ok := values[i].(*pgvector.Vector); !ok {
 				return fmt.Errorf("unexpected type %T for field embedding", values[i])
@@ -104,11 +128,11 @@ func (_m *Chunk) assignValues(columns []string, values []any) error {
 				_m.Embedding = *value
 			}
 		case chunk.ForeignKeys[0]:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for edge-field object_chunks", value)
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field object_version_chunks", values[i])
 			} else if value.Valid {
-				_m.object_chunks = new(int)
-				*_m.object_chunks = int(value.Int64)
+				_m.object_version_chunks = new(uuid.UUID)
+				*_m.object_version_chunks = *value.S.(*uuid.UUID)
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -123,9 +147,9 @@ func (_m *Chunk) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
 }
 
-// QueryObject queries the "object" edge of the Chunk entity.
-func (_m *Chunk) QueryObject() *ObjectQuery {
-	return NewChunkClient(_m.config).QueryObject(_m)
+// QueryVersion queries the "version" edge of the Chunk entity.
+func (_m *Chunk) QueryVersion() *ObjectVersionQuery {
+	return NewChunkClient(_m.config).QueryVersion(_m)
 }
 
 // Update returns a builder for updating this Chunk.
@@ -156,6 +180,12 @@ func (_m *Chunk) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("content=")
 	builder.WriteString(_m.Content)
+	builder.WriteString(", ")
+	builder.WriteString("headings=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Headings))
+	builder.WriteString(", ")
+	builder.WriteString("pages=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Pages))
 	builder.WriteString(", ")
 	builder.WriteString("embedding=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Embedding))

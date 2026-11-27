@@ -9,7 +9,7 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
-// Chunk stores an object's semantic-search text and optional embedding.
+// Chunk stores one version's semantic-search text and optional embedding.
 type Chunk struct {
 	ent.Schema
 }
@@ -18,6 +18,8 @@ func (Chunk) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int("position").NonNegative(),
 		field.Text("content").NotEmpty(),
+		field.JSON("headings", []string{}).Optional(),
+		field.JSON("pages", []int{}).Optional(),
 		field.Other("embedding", pgvector.Vector{}).Optional().SchemaType(map[string]string{
 			dialect.Postgres: "vector",
 		}),
@@ -26,7 +28,7 @@ func (Chunk) Fields() []ent.Field {
 
 func (Chunk) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.From("object", Object.Type).Ref("chunks").Unique().Required(),
+		edge.From("version", ObjectVersion.Type).Ref("chunks").Unique().Required(),
 	}
 }
 
@@ -34,6 +36,6 @@ func (Chunk) Edges() []ent.Edge {
 // pgvector cannot index an unsized vector column.
 func (Chunk) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("position").Edges("object").Unique(),
+		index.Fields("position").Edges("version").Unique(),
 	}
 }

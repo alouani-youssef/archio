@@ -4,9 +4,7 @@ package ent
 
 import (
 	"archio/internal/ent/bucket"
-	"archio/internal/ent/chunk"
 	"archio/internal/ent/exactsearchvalue"
-	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"context"
@@ -113,36 +111,6 @@ func (_c *ObjectCreate) SetBucketID(id int) *ObjectCreate {
 // SetBucket sets the "bucket" edge to the Bucket entity.
 func (_c *ObjectCreate) SetBucket(v *Bucket) *ObjectCreate {
 	return _c.SetBucketID(v.ID)
-}
-
-// AddMetadatumIDs adds the "metadata" edge to the MetaData entity by IDs.
-func (_c *ObjectCreate) AddMetadatumIDs(ids ...int) *ObjectCreate {
-	_c.mutation.AddMetadatumIDs(ids...)
-	return _c
-}
-
-// AddMetadata adds the "metadata" edges to the MetaData entity.
-func (_c *ObjectCreate) AddMetadata(v ...*MetaData) *ObjectCreate {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _c.AddMetadatumIDs(ids...)
-}
-
-// AddChunkIDs adds the "chunks" edge to the Chunk entity by IDs.
-func (_c *ObjectCreate) AddChunkIDs(ids ...int) *ObjectCreate {
-	_c.mutation.AddChunkIDs(ids...)
-	return _c
-}
-
-// AddChunks adds the "chunks" edges to the Chunk entity.
-func (_c *ObjectCreate) AddChunks(v ...*Chunk) *ObjectCreate {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _c.AddChunkIDs(ids...)
 }
 
 // AddExactSearchValueIDs adds the "exact_search_values" edge to the ExactSearchValue entity by IDs.
@@ -331,38 +299,6 @@ func (_c *ObjectCreate) createSpec() (*Object, *sqlgraph.CreateSpec) {
 			edge.Target.Nodes = append(edge.Target.Nodes, k)
 		}
 		_node.bucket_objects = &nodes[0]
-		_spec.Edges = append(_spec.Edges, edge)
-	}
-	if nodes := _c.mutation.MetadataIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.MetadataTable,
-			Columns: []string{object.MetadataColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges = append(_spec.Edges, edge)
-	}
-	if nodes := _c.mutation.ChunksIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   object.ChunksTable,
-			Columns: []string{object.ChunksColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
 		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.ExactSearchValuesIDs(); len(nodes) > 0 {

@@ -3,9 +3,12 @@
 package ent
 
 import (
+	"archio/internal/ent/chunk"
+	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
+	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 	"context"
 	"database/sql/driver"
@@ -30,6 +33,9 @@ type ObjectVersionQuery struct {
 	withObject     *ObjectQuery
 	withProcessing *VersionProcessingQuery
 	withDuplicates *VersionProcessingQuery
+	withChunks     *ChunkQuery
+	withMetadata   *MetaDataQuery
+	withContent    *VersionContentQuery
 	withFKs        bool
 	modifiers      []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
@@ -127,6 +133,72 @@ func (_q *ObjectVersionQuery) QueryDuplicates() *VersionProcessingQuery {
 			sqlgraph.From(objectversion.Table, objectversion.FieldID, selector),
 			sqlgraph.To(versionprocessing.Table, versionprocessing.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, objectversion.DuplicatesTable, objectversion.DuplicatesColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryChunks chains the current query on the "chunks" edge.
+func (_q *ObjectVersionQuery) QueryChunks() *ChunkQuery {
+	query := (&ChunkClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(objectversion.Table, objectversion.FieldID, selector),
+			sqlgraph.To(chunk.Table, chunk.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, objectversion.ChunksTable, objectversion.ChunksColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryMetadata chains the current query on the "metadata" edge.
+func (_q *ObjectVersionQuery) QueryMetadata() *MetaDataQuery {
+	query := (&MetaDataClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(objectversion.Table, objectversion.FieldID, selector),
+			sqlgraph.To(metadata.Table, metadata.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, objectversion.MetadataTable, objectversion.MetadataColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryContent chains the current query on the "content" edge.
+func (_q *ObjectVersionQuery) QueryContent() *VersionContentQuery {
+	query := (&VersionContentClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(objectversion.Table, objectversion.FieldID, selector),
+			sqlgraph.To(versioncontent.Table, versioncontent.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, objectversion.ContentTable, objectversion.ContentColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -329,6 +401,9 @@ func (_q *ObjectVersionQuery) Clone() *ObjectVersionQuery {
 		withObject:     _q.withObject.Clone(),
 		withProcessing: _q.withProcessing.Clone(),
 		withDuplicates: _q.withDuplicates.Clone(),
+		withChunks:     _q.withChunks.Clone(),
+		withMetadata:   _q.withMetadata.Clone(),
+		withContent:    _q.withContent.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -365,6 +440,39 @@ func (_q *ObjectVersionQuery) WithDuplicates(opts ...func(*VersionProcessingQuer
 		opt(query)
 	}
 	_q.withDuplicates = query
+	return _q
+}
+
+// WithChunks tells the query-builder to eager-load the nodes that are connected to
+// the "chunks" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ObjectVersionQuery) WithChunks(opts ...func(*ChunkQuery)) *ObjectVersionQuery {
+	query := (&ChunkClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withChunks = query
+	return _q
+}
+
+// WithMetadata tells the query-builder to eager-load the nodes that are connected to
+// the "metadata" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ObjectVersionQuery) WithMetadata(opts ...func(*MetaDataQuery)) *ObjectVersionQuery {
+	query := (&MetaDataClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withMetadata = query
+	return _q
+}
+
+// WithContent tells the query-builder to eager-load the nodes that are connected to
+// the "content" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ObjectVersionQuery) WithContent(opts ...func(*VersionContentQuery)) *ObjectVersionQuery {
+	query := (&VersionContentClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withContent = query
 	return _q
 }
 
@@ -447,10 +555,13 @@ func (_q *ObjectVersionQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([
 		nodes       = []*ObjectVersion{}
 		withFKs     = _q.withFKs
 		_spec       = _q.querySpec()
-		loadedTypes = [3]bool{
+		loadedTypes = [6]bool{
 			_q.withObject != nil,
 			_q.withProcessing != nil,
 			_q.withDuplicates != nil,
+			_q.withChunks != nil,
+			_q.withMetadata != nil,
+			_q.withContent != nil,
 		}
 	)
 	if _q.withObject != nil {
@@ -496,6 +607,26 @@ func (_q *ObjectVersionQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([
 		if err := _q.loadDuplicates(ctx, query, nodes,
 			func(n *ObjectVersion) { n.Edges.Duplicates = []*VersionProcessing{} },
 			func(n *ObjectVersion, e *VersionProcessing) { n.Edges.Duplicates = append(n.Edges.Duplicates, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withChunks; query != nil {
+		if err := _q.loadChunks(ctx, query, nodes,
+			func(n *ObjectVersion) { n.Edges.Chunks = []*Chunk{} },
+			func(n *ObjectVersion, e *Chunk) { n.Edges.Chunks = append(n.Edges.Chunks, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withMetadata; query != nil {
+		if err := _q.loadMetadata(ctx, query, nodes,
+			func(n *ObjectVersion) { n.Edges.Metadata = []*MetaData{} },
+			func(n *ObjectVersion, e *MetaData) { n.Edges.Metadata = append(n.Edges.Metadata, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withContent; query != nil {
+		if err := _q.loadContent(ctx, query, nodes, nil,
+			func(n *ObjectVersion, e *VersionContent) { n.Edges.Content = e }); err != nil {
 			return nil, err
 		}
 	}
@@ -588,6 +719,96 @@ func (_q *ObjectVersionQuery) loadDuplicates(ctx context.Context, query *Version
 		node, ok := nodeids[*fk]
 		if !ok {
 			return fmt.Errorf(`unexpected referenced foreign-key "object_version_duplicates" returned %v for node %v`, *fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *ObjectVersionQuery) loadChunks(ctx context.Context, query *ChunkQuery, nodes []*ObjectVersion, init func(*ObjectVersion), assign func(*ObjectVersion, *Chunk)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*ObjectVersion)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	query.withFKs = true
+	query.Where(predicate.Chunk(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(objectversion.ChunksColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.object_version_chunks
+		if fk == nil {
+			return fmt.Errorf(`foreign-key "object_version_chunks" is nil for node %v`, n.ID)
+		}
+		node, ok := nodeids[*fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "object_version_chunks" returned %v for node %v`, *fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *ObjectVersionQuery) loadMetadata(ctx context.Context, query *MetaDataQuery, nodes []*ObjectVersion, init func(*ObjectVersion), assign func(*ObjectVersion, *MetaData)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*ObjectVersion)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	query.withFKs = true
+	query.Where(predicate.MetaData(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(objectversion.MetadataColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.object_version_metadata
+		if fk == nil {
+			return fmt.Errorf(`foreign-key "object_version_metadata" is nil for node %v`, n.ID)
+		}
+		node, ok := nodeids[*fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "object_version_metadata" returned %v for node %v`, *fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *ObjectVersionQuery) loadContent(ctx context.Context, query *VersionContentQuery, nodes []*ObjectVersion, init func(*ObjectVersion), assign func(*ObjectVersion, *VersionContent)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*ObjectVersion)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+	}
+	query.withFKs = true
+	query.Where(predicate.VersionContent(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(objectversion.ContentColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.object_version_content
+		if fk == nil {
+			return fmt.Errorf(`foreign-key "object_version_content" is nil for node %v`, n.ID)
+		}
+		node, ok := nodeids[*fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "object_version_content" returned %v for node %v`, *fk, n.ID)
 		}
 		assign(node, n)
 	}

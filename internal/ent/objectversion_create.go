@@ -3,8 +3,11 @@
 package ent
 
 import (
+	"archio/internal/ent/chunk"
+	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
+	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 	"context"
 	"errors"
@@ -121,6 +124,55 @@ func (_c *ObjectVersionCreate) AddDuplicates(v ...*VersionProcessing) *ObjectVer
 		ids[i] = v[i].ID
 	}
 	return _c.AddDuplicateIDs(ids...)
+}
+
+// AddChunkIDs adds the "chunks" edge to the Chunk entity by IDs.
+func (_c *ObjectVersionCreate) AddChunkIDs(ids ...int) *ObjectVersionCreate {
+	_c.mutation.AddChunkIDs(ids...)
+	return _c
+}
+
+// AddChunks adds the "chunks" edges to the Chunk entity.
+func (_c *ObjectVersionCreate) AddChunks(v ...*Chunk) *ObjectVersionCreate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddChunkIDs(ids...)
+}
+
+// AddMetadatumIDs adds the "metadata" edge to the MetaData entity by IDs.
+func (_c *ObjectVersionCreate) AddMetadatumIDs(ids ...int) *ObjectVersionCreate {
+	_c.mutation.AddMetadatumIDs(ids...)
+	return _c
+}
+
+// AddMetadata adds the "metadata" edges to the MetaData entity.
+func (_c *ObjectVersionCreate) AddMetadata(v ...*MetaData) *ObjectVersionCreate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddMetadatumIDs(ids...)
+}
+
+// SetContentID sets the "content" edge to the VersionContent entity by ID.
+func (_c *ObjectVersionCreate) SetContentID(id int) *ObjectVersionCreate {
+	_c.mutation.SetContentID(id)
+	return _c
+}
+
+// SetNillableContentID sets the "content" edge to the VersionContent entity by ID if the given value is not nil.
+func (_c *ObjectVersionCreate) SetNillableContentID(id *int) *ObjectVersionCreate {
+	if id != nil {
+		_c = _c.SetContentID(*id)
+	}
+	return _c
+}
+
+// SetContent sets the "content" edge to the VersionContent entity.
+func (_c *ObjectVersionCreate) SetContent(v *VersionContent) *ObjectVersionCreate {
+	return _c.SetContentID(v.ID)
 }
 
 // Mutation returns the ObjectVersionMutation object of the builder.
@@ -306,6 +358,54 @@ func (_c *ObjectVersionCreate) createSpec() (*ObjectVersion, *sqlgraph.CreateSpe
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.ChunksIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.ChunksTable,
+			Columns: []string{objectversion.ChunksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.MetadataIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.MetadataTable,
+			Columns: []string{objectversion.MetadataColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.ContentIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   objectversion.ContentTable,
+			Columns: []string{objectversion.ContentColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versioncontent.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

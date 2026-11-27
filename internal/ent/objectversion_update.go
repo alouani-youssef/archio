@@ -3,8 +3,11 @@
 package ent
 
 import (
+	"archio/internal/ent/chunk"
+	"archio/internal/ent/metadata"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
+	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 	"context"
 	"errors"
@@ -62,6 +65,55 @@ func (_u *ObjectVersionUpdate) AddDuplicates(v ...*VersionProcessing) *ObjectVer
 	return _u.AddDuplicateIDs(ids...)
 }
 
+// AddChunkIDs adds the "chunks" edge to the Chunk entity by IDs.
+func (_u *ObjectVersionUpdate) AddChunkIDs(ids ...int) *ObjectVersionUpdate {
+	_u.mutation.AddChunkIDs(ids...)
+	return _u
+}
+
+// AddChunks adds the "chunks" edges to the Chunk entity.
+func (_u *ObjectVersionUpdate) AddChunks(v ...*Chunk) *ObjectVersionUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddChunkIDs(ids...)
+}
+
+// AddMetadatumIDs adds the "metadata" edge to the MetaData entity by IDs.
+func (_u *ObjectVersionUpdate) AddMetadatumIDs(ids ...int) *ObjectVersionUpdate {
+	_u.mutation.AddMetadatumIDs(ids...)
+	return _u
+}
+
+// AddMetadata adds the "metadata" edges to the MetaData entity.
+func (_u *ObjectVersionUpdate) AddMetadata(v ...*MetaData) *ObjectVersionUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddMetadatumIDs(ids...)
+}
+
+// SetContentID sets the "content" edge to the VersionContent entity by ID.
+func (_u *ObjectVersionUpdate) SetContentID(id int) *ObjectVersionUpdate {
+	_u.mutation.SetContentID(id)
+	return _u
+}
+
+// SetNillableContentID sets the "content" edge to the VersionContent entity by ID if the given value is not nil.
+func (_u *ObjectVersionUpdate) SetNillableContentID(id *int) *ObjectVersionUpdate {
+	if id != nil {
+		_u = _u.SetContentID(*id)
+	}
+	return _u
+}
+
+// SetContent sets the "content" edge to the VersionContent entity.
+func (_u *ObjectVersionUpdate) SetContent(v *VersionContent) *ObjectVersionUpdate {
+	return _u.SetContentID(v.ID)
+}
+
 // Mutation returns the ObjectVersionMutation object of the builder.
 func (_u *ObjectVersionUpdate) Mutation() *ObjectVersionMutation {
 	return _u.mutation
@@ -92,6 +144,54 @@ func (_u *ObjectVersionUpdate) RemoveDuplicates(v ...*VersionProcessing) *Object
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveDuplicateIDs(ids...)
+}
+
+// ClearChunks clears all "chunks" edges to the Chunk entity.
+func (_u *ObjectVersionUpdate) ClearChunks() *ObjectVersionUpdate {
+	_u.mutation.ClearChunks()
+	return _u
+}
+
+// RemoveChunkIDs removes the "chunks" edge to Chunk entities by IDs.
+func (_u *ObjectVersionUpdate) RemoveChunkIDs(ids ...int) *ObjectVersionUpdate {
+	_u.mutation.RemoveChunkIDs(ids...)
+	return _u
+}
+
+// RemoveChunks removes "chunks" edges to Chunk entities.
+func (_u *ObjectVersionUpdate) RemoveChunks(v ...*Chunk) *ObjectVersionUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveChunkIDs(ids...)
+}
+
+// ClearMetadata clears all "metadata" edges to the MetaData entity.
+func (_u *ObjectVersionUpdate) ClearMetadata() *ObjectVersionUpdate {
+	_u.mutation.ClearMetadata()
+	return _u
+}
+
+// RemoveMetadatumIDs removes the "metadata" edge to MetaData entities by IDs.
+func (_u *ObjectVersionUpdate) RemoveMetadatumIDs(ids ...int) *ObjectVersionUpdate {
+	_u.mutation.RemoveMetadatumIDs(ids...)
+	return _u
+}
+
+// RemoveMetadata removes "metadata" edges to MetaData entities.
+func (_u *ObjectVersionUpdate) RemoveMetadata(v ...*MetaData) *ObjectVersionUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveMetadatumIDs(ids...)
+}
+
+// ClearContent clears the "content" edge to the VersionContent entity.
+func (_u *ObjectVersionUpdate) ClearContent() *ObjectVersionUpdate {
+	_u.mutation.ClearContent()
+	return _u
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -215,6 +315,125 @@ func (_u *ObjectVersionUpdate) sqlSave(ctx context.Context) (_node int, err erro
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.ChunksCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.ChunksTable,
+			Columns: []string{objectversion.ChunksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedChunksIDs(); len(nodes) > 0 && !_u.mutation.ChunksCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.ChunksTable,
+			Columns: []string{objectversion.ChunksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ChunksIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.ChunksTable,
+			Columns: []string{objectversion.ChunksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.MetadataCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.MetadataTable,
+			Columns: []string{objectversion.MetadataColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedMetadataIDs(); len(nodes) > 0 && !_u.mutation.MetadataCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.MetadataTable,
+			Columns: []string{objectversion.MetadataColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.MetadataIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.MetadataTable,
+			Columns: []string{objectversion.MetadataColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.ContentCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   objectversion.ContentTable,
+			Columns: []string{objectversion.ContentColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versioncontent.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ContentIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   objectversion.ContentTable,
+			Columns: []string{objectversion.ContentColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versioncontent.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{objectversion.Label}
@@ -269,6 +488,55 @@ func (_u *ObjectVersionUpdateOne) AddDuplicates(v ...*VersionProcessing) *Object
 	return _u.AddDuplicateIDs(ids...)
 }
 
+// AddChunkIDs adds the "chunks" edge to the Chunk entity by IDs.
+func (_u *ObjectVersionUpdateOne) AddChunkIDs(ids ...int) *ObjectVersionUpdateOne {
+	_u.mutation.AddChunkIDs(ids...)
+	return _u
+}
+
+// AddChunks adds the "chunks" edges to the Chunk entity.
+func (_u *ObjectVersionUpdateOne) AddChunks(v ...*Chunk) *ObjectVersionUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddChunkIDs(ids...)
+}
+
+// AddMetadatumIDs adds the "metadata" edge to the MetaData entity by IDs.
+func (_u *ObjectVersionUpdateOne) AddMetadatumIDs(ids ...int) *ObjectVersionUpdateOne {
+	_u.mutation.AddMetadatumIDs(ids...)
+	return _u
+}
+
+// AddMetadata adds the "metadata" edges to the MetaData entity.
+func (_u *ObjectVersionUpdateOne) AddMetadata(v ...*MetaData) *ObjectVersionUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddMetadatumIDs(ids...)
+}
+
+// SetContentID sets the "content" edge to the VersionContent entity by ID.
+func (_u *ObjectVersionUpdateOne) SetContentID(id int) *ObjectVersionUpdateOne {
+	_u.mutation.SetContentID(id)
+	return _u
+}
+
+// SetNillableContentID sets the "content" edge to the VersionContent entity by ID if the given value is not nil.
+func (_u *ObjectVersionUpdateOne) SetNillableContentID(id *int) *ObjectVersionUpdateOne {
+	if id != nil {
+		_u = _u.SetContentID(*id)
+	}
+	return _u
+}
+
+// SetContent sets the "content" edge to the VersionContent entity.
+func (_u *ObjectVersionUpdateOne) SetContent(v *VersionContent) *ObjectVersionUpdateOne {
+	return _u.SetContentID(v.ID)
+}
+
 // Mutation returns the ObjectVersionMutation object of the builder.
 func (_u *ObjectVersionUpdateOne) Mutation() *ObjectVersionMutation {
 	return _u.mutation
@@ -299,6 +567,54 @@ func (_u *ObjectVersionUpdateOne) RemoveDuplicates(v ...*VersionProcessing) *Obj
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveDuplicateIDs(ids...)
+}
+
+// ClearChunks clears all "chunks" edges to the Chunk entity.
+func (_u *ObjectVersionUpdateOne) ClearChunks() *ObjectVersionUpdateOne {
+	_u.mutation.ClearChunks()
+	return _u
+}
+
+// RemoveChunkIDs removes the "chunks" edge to Chunk entities by IDs.
+func (_u *ObjectVersionUpdateOne) RemoveChunkIDs(ids ...int) *ObjectVersionUpdateOne {
+	_u.mutation.RemoveChunkIDs(ids...)
+	return _u
+}
+
+// RemoveChunks removes "chunks" edges to Chunk entities.
+func (_u *ObjectVersionUpdateOne) RemoveChunks(v ...*Chunk) *ObjectVersionUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveChunkIDs(ids...)
+}
+
+// ClearMetadata clears all "metadata" edges to the MetaData entity.
+func (_u *ObjectVersionUpdateOne) ClearMetadata() *ObjectVersionUpdateOne {
+	_u.mutation.ClearMetadata()
+	return _u
+}
+
+// RemoveMetadatumIDs removes the "metadata" edge to MetaData entities by IDs.
+func (_u *ObjectVersionUpdateOne) RemoveMetadatumIDs(ids ...int) *ObjectVersionUpdateOne {
+	_u.mutation.RemoveMetadatumIDs(ids...)
+	return _u
+}
+
+// RemoveMetadata removes "metadata" edges to MetaData entities.
+func (_u *ObjectVersionUpdateOne) RemoveMetadata(v ...*MetaData) *ObjectVersionUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveMetadatumIDs(ids...)
+}
+
+// ClearContent clears the "content" edge to the VersionContent entity.
+func (_u *ObjectVersionUpdateOne) ClearContent() *ObjectVersionUpdateOne {
+	_u.mutation.ClearContent()
+	return _u
 }
 
 // Where appends a list predicates to the ObjectVersionUpdate builder.
@@ -445,6 +761,125 @@ func (_u *ObjectVersionUpdateOne) sqlSave(ctx context.Context) (_node *ObjectVer
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(versionprocessing.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.ChunksCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.ChunksTable,
+			Columns: []string{objectversion.ChunksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedChunksIDs(); len(nodes) > 0 && !_u.mutation.ChunksCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.ChunksTable,
+			Columns: []string{objectversion.ChunksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ChunksIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.ChunksTable,
+			Columns: []string{objectversion.ChunksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunk.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.MetadataCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.MetadataTable,
+			Columns: []string{objectversion.MetadataColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedMetadataIDs(); len(nodes) > 0 && !_u.mutation.MetadataCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.MetadataTable,
+			Columns: []string{objectversion.MetadataColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.MetadataIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   objectversion.MetadataTable,
+			Columns: []string{objectversion.MetadataColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(metadata.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.ContentCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   objectversion.ContentTable,
+			Columns: []string{objectversion.ContentColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versioncontent.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ContentIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   objectversion.ContentTable,
+			Columns: []string{objectversion.ContentColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(versioncontent.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

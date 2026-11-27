@@ -4,9 +4,7 @@ package ent
 
 import (
 	"archio/internal/ent/bucket"
-	"archio/internal/ent/chunk"
 	"archio/internal/ent/exactsearchvalue"
-	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
@@ -31,8 +29,6 @@ type ObjectQuery struct {
 	inters                []Interceptor
 	predicates            []predicate.Object
 	withBucket            *BucketQuery
-	withMetadata          *MetaDataQuery
-	withChunks            *ChunkQuery
 	withExactSearchValues *ExactSearchValueQuery
 	withVersions          *ObjectVersionQuery
 	withCurrentVersion    *ObjectVersionQuery
@@ -89,50 +85,6 @@ func (_q *ObjectQuery) QueryBucket() *BucketQuery {
 			sqlgraph.From(object.Table, object.FieldID, selector),
 			sqlgraph.To(bucket.Table, bucket.FieldID),
 			sqlgraph.Edge(sqlgraph.M2O, true, object.BucketTable, object.BucketColumn),
-		)
-		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
-		return fromU, nil
-	}
-	return query
-}
-
-// QueryMetadata chains the current query on the "metadata" edge.
-func (_q *ObjectQuery) QueryMetadata() *MetaDataQuery {
-	query := (&MetaDataClient{config: _q.config}).Query()
-	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
-		if err := _q.prepareQuery(ctx); err != nil {
-			return nil, err
-		}
-		selector := _q.sqlQuery(ctx)
-		if err := selector.Err(); err != nil {
-			return nil, err
-		}
-		step := sqlgraph.NewStep(
-			sqlgraph.From(object.Table, object.FieldID, selector),
-			sqlgraph.To(metadata.Table, metadata.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, object.MetadataTable, object.MetadataColumn),
-		)
-		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
-		return fromU, nil
-	}
-	return query
-}
-
-// QueryChunks chains the current query on the "chunks" edge.
-func (_q *ObjectQuery) QueryChunks() *ChunkQuery {
-	query := (&ChunkClient{config: _q.config}).Query()
-	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
-		if err := _q.prepareQuery(ctx); err != nil {
-			return nil, err
-		}
-		selector := _q.sqlQuery(ctx)
-		if err := selector.Err(); err != nil {
-			return nil, err
-		}
-		step := sqlgraph.NewStep(
-			sqlgraph.From(object.Table, object.FieldID, selector),
-			sqlgraph.To(chunk.Table, chunk.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, object.ChunksTable, object.ChunksColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -399,8 +351,6 @@ func (_q *ObjectQuery) Clone() *ObjectQuery {
 		inters:                append([]Interceptor{}, _q.inters...),
 		predicates:            append([]predicate.Object{}, _q.predicates...),
 		withBucket:            _q.withBucket.Clone(),
-		withMetadata:          _q.withMetadata.Clone(),
-		withChunks:            _q.withChunks.Clone(),
 		withExactSearchValues: _q.withExactSearchValues.Clone(),
 		withVersions:          _q.withVersions.Clone(),
 		withCurrentVersion:    _q.withCurrentVersion.Clone(),
@@ -418,28 +368,6 @@ func (_q *ObjectQuery) WithBucket(opts ...func(*BucketQuery)) *ObjectQuery {
 		opt(query)
 	}
 	_q.withBucket = query
-	return _q
-}
-
-// WithMetadata tells the query-builder to eager-load the nodes that are connected to
-// the "metadata" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *ObjectQuery) WithMetadata(opts ...func(*MetaDataQuery)) *ObjectQuery {
-	query := (&MetaDataClient{config: _q.config}).Query()
-	for _, opt := range opts {
-		opt(query)
-	}
-	_q.withMetadata = query
-	return _q
-}
-
-// WithChunks tells the query-builder to eager-load the nodes that are connected to
-// the "chunks" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *ObjectQuery) WithChunks(opts ...func(*ChunkQuery)) *ObjectQuery {
-	query := (&ChunkClient{config: _q.config}).Query()
-	for _, opt := range opts {
-		opt(query)
-	}
-	_q.withChunks = query
 	return _q
 }
 
@@ -555,10 +483,8 @@ func (_q *ObjectQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Objec
 		nodes       = []*Object{}
 		withFKs     = _q.withFKs
 		_spec       = _q.querySpec()
-		loadedTypes = [6]bool{
+		loadedTypes = [4]bool{
 			_q.withBucket != nil,
-			_q.withMetadata != nil,
-			_q.withChunks != nil,
 			_q.withExactSearchValues != nil,
 			_q.withVersions != nil,
 			_q.withCurrentVersion != nil,
@@ -594,20 +520,6 @@ func (_q *ObjectQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Objec
 	if query := _q.withBucket; query != nil {
 		if err := _q.loadBucket(ctx, query, nodes, nil,
 			func(n *Object, e *Bucket) { n.Edges.Bucket = e }); err != nil {
-			return nil, err
-		}
-	}
-	if query := _q.withMetadata; query != nil {
-		if err := _q.loadMetadata(ctx, query, nodes,
-			func(n *Object) { n.Edges.Metadata = []*MetaData{} },
-			func(n *Object, e *MetaData) { n.Edges.Metadata = append(n.Edges.Metadata, e) }); err != nil {
-			return nil, err
-		}
-	}
-	if query := _q.withChunks; query != nil {
-		if err := _q.loadChunks(ctx, query, nodes,
-			func(n *Object) { n.Edges.Chunks = []*Chunk{} },
-			func(n *Object, e *Chunk) { n.Edges.Chunks = append(n.Edges.Chunks, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -663,68 +575,6 @@ func (_q *ObjectQuery) loadBucket(ctx context.Context, query *BucketQuery, nodes
 		for i := range nodes {
 			assign(nodes[i], n)
 		}
-	}
-	return nil
-}
-func (_q *ObjectQuery) loadMetadata(ctx context.Context, query *MetaDataQuery, nodes []*Object, init func(*Object), assign func(*Object, *MetaData)) error {
-	fks := make([]driver.Value, 0, len(nodes))
-	nodeids := make(map[int]*Object)
-	for i := range nodes {
-		fks = append(fks, nodes[i].ID)
-		nodeids[nodes[i].ID] = nodes[i]
-		if init != nil {
-			init(nodes[i])
-		}
-	}
-	query.withFKs = true
-	query.Where(predicate.MetaData(func(s *sql.Selector) {
-		s.Where(sql.InValues(s.C(object.MetadataColumn), fks...))
-	}))
-	neighbors, err := query.All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, n := range neighbors {
-		fk := n.object_metadata
-		if fk == nil {
-			return fmt.Errorf(`foreign-key "object_metadata" is nil for node %v`, n.ID)
-		}
-		node, ok := nodeids[*fk]
-		if !ok {
-			return fmt.Errorf(`unexpected referenced foreign-key "object_metadata" returned %v for node %v`, *fk, n.ID)
-		}
-		assign(node, n)
-	}
-	return nil
-}
-func (_q *ObjectQuery) loadChunks(ctx context.Context, query *ChunkQuery, nodes []*Object, init func(*Object), assign func(*Object, *Chunk)) error {
-	fks := make([]driver.Value, 0, len(nodes))
-	nodeids := make(map[int]*Object)
-	for i := range nodes {
-		fks = append(fks, nodes[i].ID)
-		nodeids[nodes[i].ID] = nodes[i]
-		if init != nil {
-			init(nodes[i])
-		}
-	}
-	query.withFKs = true
-	query.Where(predicate.Chunk(func(s *sql.Selector) {
-		s.Where(sql.InValues(s.C(object.ChunksColumn), fks...))
-	}))
-	neighbors, err := query.All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, n := range neighbors {
-		fk := n.object_chunks
-		if fk == nil {
-			return fmt.Errorf(`foreign-key "object_chunks" is nil for node %v`, n.ID)
-		}
-		node, ok := nodeids[*fk]
-		if !ok {
-			return fmt.Errorf(`unexpected referenced foreign-key "object_chunks" returned %v for node %v`, *fk, n.ID)
-		}
-		assign(node, n)
 	}
 	return nil
 }

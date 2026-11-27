@@ -24,6 +24,7 @@ import (
 	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
+	"archio/internal/ent/versioncontent"
 	"archio/internal/events"
 	"archio/internal/storage"
 	"archio/internal/testutil"
@@ -105,8 +106,6 @@ func setup(t *testing.T, opts ...option) *env {
 	t.Cleanup(func() {
 		for _, b := range []*ent.Bucket{e.bkt, e.other} {
 			inBucket := object.HasBucketWith(bucket.ID(b.ID))
-			_, _ = client.MetaData.Delete().Where(metadata.HasObjectWith(inBucket)).Exec(ctx)
-			_, _ = client.Chunk.Delete().Where(chunk.HasObjectWith(inBucket)).Exec(ctx)
 			_, _ = client.ExactSearchValue.Delete().Where(exactsearchvalue.HasObjectWith(inBucket)).Exec(ctx)
 			_, _ = client.ObjectVersion.Delete().Where(objectversion.HasObjectWith(inBucket)).Exec(ctx)
 			_, _ = client.Object.Delete().Where(inBucket).Exec(ctx)
@@ -487,11 +486,17 @@ func TestDelete_RemovesVersionsAndFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.client.MetaData.Create().SetPropertyIri("https://schema.org/name").SetObject(o).Save(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.client.Chunk.Create().SetPosition(0).SetContent("text").SetObject(o).Save(ctx); err != nil {
-		t.Fatal(err)
+	for _, vj := range []versionJSON{v1, v2} {
+		vid := uuid.MustParse(vj.VersionID)
+		if _, err := e.client.MetaData.Create().SetPropertyIri("https://schema.org/name").SetVersionID(vid).Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.client.Chunk.Create().SetPosition(0).SetContent("text").SetVersionID(vid).Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.client.VersionContent.Create().SetMarkdown("# text").SetVersionID(vid).Save(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := e.client.ExactSearchValue.Create().SetPropertyIri("https://schema.org/name").
 		SetNormalizedValue("k").SetValueType("text").SetObject(o).Save(ctx); err != nil {
@@ -510,11 +515,14 @@ func TestDelete_RemovesVersionsAndFiles(t *testing.T) {
 			t.Fatalf("file for %s still exists: %v", v.VersionID, err)
 		}
 	}
-	if n, err := e.client.MetaData.Query().Where(metadata.HasObjectWith(object.ID(o.ID))).Count(ctx); err != nil || n != 0 {
+	if n, err := e.client.MetaData.Query().Where(metadata.HasVersionWith(objectversion.HasObjectWith(object.ID(o.ID)))).Count(ctx); err != nil || n != 0 {
 		t.Fatalf("metadata rows = %d, %v", n, err)
 	}
-	if n, err := e.client.Chunk.Query().Where(chunk.HasObjectWith(object.ID(o.ID))).Count(ctx); err != nil || n != 0 {
+	if n, err := e.client.Chunk.Query().Where(chunk.HasVersionWith(objectversion.HasObjectWith(object.ID(o.ID)))).Count(ctx); err != nil || n != 0 {
 		t.Fatalf("chunk rows = %d, %v", n, err)
+	}
+	if n, err := e.client.VersionContent.Query().Where(versioncontent.HasVersionWith(objectversion.HasObjectWith(object.ID(o.ID)))).Count(ctx); err != nil || n != 0 {
+		t.Fatalf("content rows = %d, %v", n, err)
 	}
 	if n, err := e.client.ExactSearchValue.Query().Where(exactsearchvalue.HasObjectWith(object.ID(o.ID))).Count(ctx); err != nil || n != 0 {
 		t.Fatalf("exact search value rows = %d, %v", n, err)

@@ -19,6 +19,7 @@ import (
 	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
+	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 
 	"entgo.io/ent"
@@ -49,6 +50,8 @@ type Client struct {
 	Object *ObjectClient
 	// ObjectVersion is the client for interacting with the ObjectVersion builders.
 	ObjectVersion *ObjectVersionClient
+	// VersionContent is the client for interacting with the VersionContent builders.
+	VersionContent *VersionContentClient
 	// VersionProcessing is the client for interacting with the VersionProcessing builders.
 	VersionProcessing *VersionProcessingClient
 }
@@ -70,6 +73,7 @@ func (c *Client) init() {
 	c.MetaData = NewMetaDataClient(c.config)
 	c.Object = NewObjectClient(c.config)
 	c.ObjectVersion = NewObjectVersionClient(c.config)
+	c.VersionContent = NewVersionContentClient(c.config)
 	c.VersionProcessing = NewVersionProcessingClient(c.config)
 }
 
@@ -171,6 +175,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		MetaData:          NewMetaDataClient(cfg),
 		Object:            NewObjectClient(cfg),
 		ObjectVersion:     NewObjectVersionClient(cfg),
+		VersionContent:    NewVersionContentClient(cfg),
 		VersionProcessing: NewVersionProcessingClient(cfg),
 	}, nil
 }
@@ -199,6 +204,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		MetaData:          NewMetaDataClient(cfg),
 		Object:            NewObjectClient(cfg),
 		ObjectVersion:     NewObjectVersionClient(cfg),
+		VersionContent:    NewVersionContentClient(cfg),
 		VersionProcessing: NewVersionProcessingClient(cfg),
 	}, nil
 }
@@ -230,7 +236,7 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.ApiKey, c.Bucket, c.Chunk, c.ExactSearchValue, c.Group, c.MetaData, c.Object,
-		c.ObjectVersion, c.VersionProcessing,
+		c.ObjectVersion, c.VersionContent, c.VersionProcessing,
 	} {
 		n.Use(hooks...)
 	}
@@ -241,7 +247,7 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.ApiKey, c.Bucket, c.Chunk, c.ExactSearchValue, c.Group, c.MetaData, c.Object,
-		c.ObjectVersion, c.VersionProcessing,
+		c.ObjectVersion, c.VersionContent, c.VersionProcessing,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -266,6 +272,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Object.mutate(ctx, m)
 	case *ObjectVersionMutation:
 		return c.ObjectVersion.mutate(ctx, m)
+	case *VersionContentMutation:
+		return c.VersionContent.mutate(ctx, m)
 	case *VersionProcessingMutation:
 		return c.VersionProcessing.mutate(ctx, m)
 	default:
@@ -695,15 +703,15 @@ func (c *ChunkClient) GetX(ctx context.Context, id int) *Chunk {
 	return obj
 }
 
-// QueryObject queries the object edge of a Chunk.
-func (c *ChunkClient) QueryObject(_m *Chunk) *ObjectQuery {
-	query := (&ObjectClient{config: c.config}).Query()
+// QueryVersion queries the version edge of a Chunk.
+func (c *ChunkClient) QueryVersion(_m *Chunk) *ObjectVersionQuery {
+	query := (&ObjectVersionClient{config: c.config}).Query()
 	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
 		id := _m.ID
 		step := sqlgraph.NewStep(
 			sqlgraph.From(chunk.Table, chunk.FieldID, id),
-			sqlgraph.To(object.Table, object.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, chunk.ObjectTable, chunk.ObjectColumn),
+			sqlgraph.To(objectversion.Table, objectversion.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, chunk.VersionTable, chunk.VersionColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -1158,15 +1166,15 @@ func (c *MetaDataClient) GetX(ctx context.Context, id int) *MetaData {
 	return obj
 }
 
-// QueryObject queries the object edge of a MetaData.
-func (c *MetaDataClient) QueryObject(_m *MetaData) *ObjectQuery {
-	query := (&ObjectClient{config: c.config}).Query()
+// QueryVersion queries the version edge of a MetaData.
+func (c *MetaDataClient) QueryVersion(_m *MetaData) *ObjectVersionQuery {
+	query := (&ObjectVersionClient{config: c.config}).Query()
 	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
 		id := _m.ID
 		step := sqlgraph.NewStep(
 			sqlgraph.From(metadata.Table, metadata.FieldID, id),
-			sqlgraph.To(object.Table, object.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, metadata.ObjectTable, metadata.ObjectColumn),
+			sqlgraph.To(objectversion.Table, objectversion.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, metadata.VersionTable, metadata.VersionColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -1316,38 +1324,6 @@ func (c *ObjectClient) QueryBucket(_m *Object) *BucketQuery {
 			sqlgraph.From(object.Table, object.FieldID, id),
 			sqlgraph.To(bucket.Table, bucket.FieldID),
 			sqlgraph.Edge(sqlgraph.M2O, true, object.BucketTable, object.BucketColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// QueryMetadata queries the metadata edge of a Object.
-func (c *ObjectClient) QueryMetadata(_m *Object) *MetaDataQuery {
-	query := (&MetaDataClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(object.Table, object.FieldID, id),
-			sqlgraph.To(metadata.Table, metadata.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, object.MetadataTable, object.MetadataColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// QueryChunks queries the chunks edge of a Object.
-func (c *ObjectClient) QueryChunks(_m *Object) *ChunkQuery {
-	query := (&ChunkClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(object.Table, object.FieldID, id),
-			sqlgraph.To(chunk.Table, chunk.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, object.ChunksTable, object.ChunksColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -1584,6 +1560,54 @@ func (c *ObjectVersionClient) QueryDuplicates(_m *ObjectVersion) *VersionProcess
 	return query
 }
 
+// QueryChunks queries the chunks edge of a ObjectVersion.
+func (c *ObjectVersionClient) QueryChunks(_m *ObjectVersion) *ChunkQuery {
+	query := (&ChunkClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(objectversion.Table, objectversion.FieldID, id),
+			sqlgraph.To(chunk.Table, chunk.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, objectversion.ChunksTable, objectversion.ChunksColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryMetadata queries the metadata edge of a ObjectVersion.
+func (c *ObjectVersionClient) QueryMetadata(_m *ObjectVersion) *MetaDataQuery {
+	query := (&MetaDataClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(objectversion.Table, objectversion.FieldID, id),
+			sqlgraph.To(metadata.Table, metadata.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, objectversion.MetadataTable, objectversion.MetadataColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryContent queries the content edge of a ObjectVersion.
+func (c *ObjectVersionClient) QueryContent(_m *ObjectVersion) *VersionContentQuery {
+	query := (&VersionContentClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(objectversion.Table, objectversion.FieldID, id),
+			sqlgraph.To(versioncontent.Table, versioncontent.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, objectversion.ContentTable, objectversion.ContentColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *ObjectVersionClient) Hooks() []Hook {
 	return c.hooks.ObjectVersion
@@ -1606,6 +1630,155 @@ func (c *ObjectVersionClient) mutate(ctx context.Context, m *ObjectVersionMutati
 		return (&ObjectVersionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown ObjectVersion mutation op: %q", m.Op())
+	}
+}
+
+// VersionContentClient is a client for the VersionContent schema.
+type VersionContentClient struct {
+	config
+}
+
+// NewVersionContentClient returns a client for the VersionContent from the given config.
+func NewVersionContentClient(c config) *VersionContentClient {
+	return &VersionContentClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `versioncontent.Hooks(f(g(h())))`.
+func (c *VersionContentClient) Use(hooks ...Hook) {
+	c.hooks.VersionContent = append(c.hooks.VersionContent, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `versioncontent.Intercept(f(g(h())))`.
+func (c *VersionContentClient) Intercept(interceptors ...Interceptor) {
+	c.inters.VersionContent = append(c.inters.VersionContent, interceptors...)
+}
+
+// Create returns a builder for creating a VersionContent entity.
+func (c *VersionContentClient) Create() *VersionContentCreate {
+	mutation := newVersionContentMutation(c.config, OpCreate)
+	return &VersionContentCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of VersionContent entities.
+func (c *VersionContentClient) CreateBulk(builders ...*VersionContentCreate) *VersionContentCreateBulk {
+	return &VersionContentCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *VersionContentClient) MapCreateBulk(slice any, setFunc func(*VersionContentCreate, int)) *VersionContentCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &VersionContentCreateBulk{err: fmt.Errorf("calling to VersionContentClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*VersionContentCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &VersionContentCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for VersionContent.
+func (c *VersionContentClient) Update() *VersionContentUpdate {
+	mutation := newVersionContentMutation(c.config, OpUpdate)
+	return &VersionContentUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *VersionContentClient) UpdateOne(_m *VersionContent) *VersionContentUpdateOne {
+	mutation := newVersionContentMutation(c.config, OpUpdateOne, withVersionContent(_m))
+	return &VersionContentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *VersionContentClient) UpdateOneID(id int) *VersionContentUpdateOne {
+	mutation := newVersionContentMutation(c.config, OpUpdateOne, withVersionContentID(id))
+	return &VersionContentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for VersionContent.
+func (c *VersionContentClient) Delete() *VersionContentDelete {
+	mutation := newVersionContentMutation(c.config, OpDelete)
+	return &VersionContentDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *VersionContentClient) DeleteOne(_m *VersionContent) *VersionContentDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *VersionContentClient) DeleteOneID(id int) *VersionContentDeleteOne {
+	builder := c.Delete().Where(versioncontent.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &VersionContentDeleteOne{builder}
+}
+
+// Query returns a query builder for VersionContent.
+func (c *VersionContentClient) Query() *VersionContentQuery {
+	return &VersionContentQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeVersionContent},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a VersionContent entity by its id.
+func (c *VersionContentClient) Get(ctx context.Context, id int) (*VersionContent, error) {
+	return c.Query().Where(versioncontent.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *VersionContentClient) GetX(ctx context.Context, id int) *VersionContent {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryVersion queries the version edge of a VersionContent.
+func (c *VersionContentClient) QueryVersion(_m *VersionContent) *ObjectVersionQuery {
+	query := (&ObjectVersionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(versioncontent.Table, versioncontent.FieldID, id),
+			sqlgraph.To(objectversion.Table, objectversion.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, true, versioncontent.VersionTable, versioncontent.VersionColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *VersionContentClient) Hooks() []Hook {
+	return c.hooks.VersionContent
+}
+
+// Interceptors returns the client interceptors.
+func (c *VersionContentClient) Interceptors() []Interceptor {
+	return c.inters.VersionContent
+}
+
+func (c *VersionContentClient) mutate(ctx context.Context, m *VersionContentMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&VersionContentCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&VersionContentUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&VersionContentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&VersionContentDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown VersionContent mutation op: %q", m.Op())
 	}
 }
 
@@ -1778,10 +1951,10 @@ func (c *VersionProcessingClient) mutate(ctx context.Context, m *VersionProcessi
 type (
 	hooks struct {
 		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object, ObjectVersion,
-		VersionProcessing []ent.Hook
+		VersionContent, VersionProcessing []ent.Hook
 	}
 	inters struct {
 		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object, ObjectVersion,
-		VersionProcessing []ent.Interceptor
+		VersionContent, VersionProcessing []ent.Interceptor
 	}
 )

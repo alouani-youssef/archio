@@ -104,6 +104,18 @@ func (f ObjectVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Valu
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ObjectVersionMutation", m)
 }
 
+// The VersionContentFunc type is an adapter to allow the use of ordinary
+// function as VersionContent mutator.
+type VersionContentFunc func(context.Context, *ent.VersionContentMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f VersionContentFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.VersionContentMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.VersionContentMutation", m)
+}
+
 // The VersionProcessingFunc type is an adapter to allow the use of ordinary
 // function as VersionProcessing mutator.
 type VersionProcessingFunc func(context.Context, *ent.VersionProcessingMutation) (ent.Value, error)

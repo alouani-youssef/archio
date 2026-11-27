@@ -29,8 +29,6 @@ func (Object) Fields() []ent.Field {
 func (Object) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("bucket", Bucket.Type).Ref("objects").Unique().Required(),
-		edge.To("metadata", MetaData.Type),
-		edge.To("chunks", Chunk.Type),
 		edge.To("exact_search_values", ExactSearchValue.Type),
 		edge.To("versions", ObjectVersion.Type),
 		edge.To("current_version", ObjectVersion.Type).Unique(),

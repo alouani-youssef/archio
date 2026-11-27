@@ -250,21 +250,21 @@ func CreatedAtLTE(v time.Time) predicate.MetaData {
 	return predicate.MetaData(sql.FieldLTE(FieldCreatedAt, v))
 }
 
-// HasObject applies the HasEdge predicate on the "object" edge.
-func HasObject() predicate.MetaData {
+// HasVersion applies the HasEdge predicate on the "version" edge.
+func HasVersion() predicate.MetaData {
 	return predicate.MetaData(func(s *sql.Selector) {
 		step := sqlgraph.NewStep(
 			sqlgraph.From(Table, FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, ObjectTable, ObjectColumn),
+			sqlgraph.Edge(sqlgraph.M2O, true, VersionTable, VersionColumn),
 		)
 		sqlgraph.HasNeighbors(s, step)
 	})
 }
 
-// HasObjectWith applies the HasEdge predicate on the "object" edge with a given conditions (other predicates).
-func HasObjectWith(preds ...predicate.Object) predicate.MetaData {
+// HasVersionWith applies the HasEdge predicate on the "version" edge with a given conditions (other predicates).
+func HasVersionWith(preds ...predicate.ObjectVersion) predicate.MetaData {
 	return predicate.MetaData(func(s *sql.Selector) {
-		step := newObjectStep()
+		step := newVersionStep()
 		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
 			for _, p := range preds {
 				p(s)

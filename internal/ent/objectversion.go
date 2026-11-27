@@ -5,6 +5,7 @@ package ent
 import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
+	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 	"fmt"
 	"strings"
@@ -45,9 +46,15 @@ type ObjectVersionEdges struct {
 	Processing *VersionProcessing `json:"processing,omitempty"`
 	// Duplicates holds the value of the duplicates edge.
 	Duplicates []*VersionProcessing `json:"duplicates,omitempty"`
+	// Chunks holds the value of the chunks edge.
+	Chunks []*Chunk `json:"chunks,omitempty"`
+	// Metadata holds the value of the metadata edge.
+	Metadata []*MetaData `json:"metadata,omitempty"`
+	// Content holds the value of the content edge.
+	Content *VersionContent `json:"content,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [3]bool
+	loadedTypes [6]bool
 }
 
 // ObjectOrErr returns the Object value or an error if the edge
@@ -79,6 +86,35 @@ func (e ObjectVersionEdges) DuplicatesOrErr() ([]*VersionProcessing, error) {
 		return e.Duplicates, nil
 	}
 	return nil, &NotLoadedError{edge: "duplicates"}
+}
+
+// ChunksOrErr returns the Chunks value or an error if the edge
+// was not loaded in eager-loading.
+func (e ObjectVersionEdges) ChunksOrErr() ([]*Chunk, error) {
+	if e.loadedTypes[3] {
+		return e.Chunks, nil
+	}
+	return nil, &NotLoadedError{edge: "chunks"}
+}
+
+// MetadataOrErr returns the Metadata value or an error if the edge
+// was not loaded in eager-loading.
+func (e ObjectVersionEdges) MetadataOrErr() ([]*MetaData, error) {
+	if e.loadedTypes[4] {
+		return e.Metadata, nil
+	}
+	return nil, &NotLoadedError{edge: "metadata"}
+}
+
+// ContentOrErr returns the Content value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e ObjectVersionEdges) ContentOrErr() (*VersionContent, error) {
+	if e.Content != nil {
+		return e.Content, nil
+	} else if e.loadedTypes[5] {
+		return nil, &NotFoundError{label: versioncontent.Label}
+	}
+	return nil, &NotLoadedError{edge: "content"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -180,6 +216,21 @@ func (_m *ObjectVersion) QueryProcessing() *VersionProcessingQuery {
 // QueryDuplicates queries the "duplicates" edge of the ObjectVersion entity.
 func (_m *ObjectVersion) QueryDuplicates() *VersionProcessingQuery {
 	return NewObjectVersionClient(_m.config).QueryDuplicates(_m)
+}
+
+// QueryChunks queries the "chunks" edge of the ObjectVersion entity.
+func (_m *ObjectVersion) QueryChunks() *ChunkQuery {
+	return NewObjectVersionClient(_m.config).QueryChunks(_m)
+}
+
+// QueryMetadata queries the "metadata" edge of the ObjectVersion entity.
+func (_m *ObjectVersion) QueryMetadata() *MetaDataQuery {
+	return NewObjectVersionClient(_m.config).QueryMetadata(_m)
+}
+
+// QueryContent queries the "content" edge of the ObjectVersion entity.
+func (_m *ObjectVersion) QueryContent() *VersionContentQuery {
+	return NewObjectVersionClient(_m.config).QueryContent(_m)
 }
 
 // Update returns a builder for updating this ObjectVersion.

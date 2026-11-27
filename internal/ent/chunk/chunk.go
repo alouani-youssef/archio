@@ -16,19 +16,23 @@ const (
 	FieldPosition = "position"
 	// FieldContent holds the string denoting the content field in the database.
 	FieldContent = "content"
+	// FieldHeadings holds the string denoting the headings field in the database.
+	FieldHeadings = "headings"
+	// FieldPages holds the string denoting the pages field in the database.
+	FieldPages = "pages"
 	// FieldEmbedding holds the string denoting the embedding field in the database.
 	FieldEmbedding = "embedding"
-	// EdgeObject holds the string denoting the object edge name in mutations.
-	EdgeObject = "object"
+	// EdgeVersion holds the string denoting the version edge name in mutations.
+	EdgeVersion = "version"
 	// Table holds the table name of the chunk in the database.
 	Table = "chunks"
-	// ObjectTable is the table that holds the object relation/edge.
-	ObjectTable = "chunks"
-	// ObjectInverseTable is the table name for the Object entity.
-	// It exists in this package in order to avoid circular dependency with the "object" package.
-	ObjectInverseTable = "objects"
-	// ObjectColumn is the table column denoting the object relation/edge.
-	ObjectColumn = "object_chunks"
+	// VersionTable is the table that holds the version relation/edge.
+	VersionTable = "chunks"
+	// VersionInverseTable is the table name for the ObjectVersion entity.
+	// It exists in this package in order to avoid circular dependency with the "objectversion" package.
+	VersionInverseTable = "object_versions"
+	// VersionColumn is the table column denoting the version relation/edge.
+	VersionColumn = "object_version_chunks"
 )
 
 // Columns holds all SQL columns for chunk fields.
@@ -36,13 +40,15 @@ var Columns = []string{
 	FieldID,
 	FieldPosition,
 	FieldContent,
+	FieldHeadings,
+	FieldPages,
 	FieldEmbedding,
 }
 
 // ForeignKeys holds the SQL foreign-keys that are owned by the "chunks"
 // table and are not defined as standalone fields in the schema.
 var ForeignKeys = []string{
-	"object_chunks",
+	"object_version_chunks",
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -90,16 +96,16 @@ func ByEmbedding(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldEmbedding, opts...).ToFunc()
 }
 
-// ByObjectField orders the results by object field.
-func ByObjectField(field string, opts ...sql.OrderTermOption) OrderOption {
+// ByVersionField orders the results by version field.
+func ByVersionField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newObjectStep(), sql.OrderByField(field, opts...))
+		sqlgraph.OrderByNeighborTerms(s, newVersionStep(), sql.OrderByField(field, opts...))
 	}
 }
-func newObjectStep() *sqlgraph.Step {
+func newVersionStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(ObjectInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.M2O, true, ObjectTable, ObjectColumn),
+		sqlgraph.To(VersionInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.M2O, true, VersionTable, VersionColumn),
 	)
 }
