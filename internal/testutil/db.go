@@ -23,6 +23,33 @@ import (
 // across test packages running in parallel against the same database.
 const migrateLockID = 7243001
 
+// OpenConn is like OpenDB but returns the migrated database connection, for
+// tests that need raw SQL. Migration runs under the shared advisory lock.
+func OpenConn(t *testing.T) *database.Connection {
+	t.Helper()
+	cfg := dbConfig()
+	pingCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	conn, err := database.Open(pingCtx, cfg)
+	if err != nil {
+		t.Skipf("postgres unavailable: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	MigrateLocked(t, conn)
+	return conn
+}
+
+// MigrateLocked runs conn.Migrate under the advisory lock that serializes
+// migrations across test packages.
+func MigrateLocked(t *testing.T, conn *database.Connection) {
+	t.Helper()
+	unlock := lockMigrations(t, dbConfig())
+	defer unlock()
+	if err := conn.Migrate(context.Background()); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+}
+
 // OpenDB returns a migrated Ent client, skipping the test when Postgres is unreachable.
 func OpenDB(t *testing.T) *ent.Client {
 	t.Helper()

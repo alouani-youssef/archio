@@ -6,6 +6,7 @@ import (
 	"archio/internal/embeddings"
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
@@ -35,10 +36,14 @@ func (Chunk) Edges() []ent.Edge {
 	}
 }
 
-// The HNSW index on embedding is created by database.Migrate; Ent cannot
-// express an index with an operator class.
+// chunks_embedding_hnsw is the cosine-distance ANN index over embeddings.
+// Ent owns it so migrations (which drop unknown indexes) keep it.
 func (Chunk) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("position").Edges("version").Unique(),
+		index.Fields("embedding").StorageKey("chunks_embedding_hnsw").Annotations(
+			entsql.IndexTypes(map[string]string{dialect.Postgres: "hnsw"}),
+			entsql.OpClass("vector_cosine_ops"),
+		),
 	}
 }

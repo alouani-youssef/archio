@@ -87,6 +87,17 @@ var (
 				Unique:  true,
 				Columns: []*schema.Column{ChunksColumns[1], ChunksColumns[6]},
 			},
+			{
+				Name:    "chunks_embedding_hnsw",
+				Unique:  false,
+				Columns: []*schema.Column{ChunksColumns[5]},
+				Annotation: &entsql.IndexAnnotation{
+					OpClass: "vector_cosine_ops",
+					Types: map[string]string{
+						"postgres": "hnsw",
+					},
+				},
+			},
 		},
 	}
 	// ExactSearchValuesColumns holds the columns for the "exact_search_values" table.
