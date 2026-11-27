@@ -11,6 +11,9 @@ info:
     - All other `/v1` endpoints use `Authorization: Bearer <api-key>`.
     - Anything that belongs to another group answers `404`, never `403`.
     - Read URLs (`/v1/objects/{versionId}`) are public: no credentials needed.
+    - Search (`GET /v1/search`, `POST /v1/search/{searchId}/feedback`) uses a per-bucket
+      search key, `Authorization: Bearer sk_...`, which reaches only its own bucket.
+      Search keys are managed with a group API key.
 servers:
   - url: /
 tags:
@@ -18,12 +21,16 @@ tags:
   - name: admin
   - name: buckets
   - name: objects
+  - name: search
 
 paths:
   /health:
     get:
       tags: [health]
       summary: Readiness check for PostgreSQL, Redis and RabbitMQ
+      description: |
+        `dependencies.embeddings` is informational: it is reported but never makes
+        the service not ready (only search needs the embeddings service).
       security: []
       responses:
         "200":
@@ -340,6 +347,200 @@ paths:
         "200": { description: Same headers as GET, no body }
         "404": { description: Version not found }
 
+  /v1/buckets/{bucket}/search-keys:
+    parameters:
+      - $ref: "#/components/parameters/Bucket"
+    post:
+      tags: [search]
+      summary: Create a search key for the bucket
+      description: The plaintext key is returned only once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "201":
+          description: Search key created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedSearchKey" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+    get:
+      tags: [search]
+      summary: List the bucket's search keys, oldest first
+      responses:
+        "200":
+          description: Search keys (revoked ones included)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [searchKeys]
+                properties:
+                  searchKeys:
+                    type: array
+                    items: { $ref: "#/components/schemas/SearchKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/buckets/{bucket}/search-keys/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Bucket"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [search]
+      summary: Revoke a search key (idempotent)
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Bucket or search key not found (`bucket_not_found`, `search_key_not_found`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/search:
+    get:
+      tags: [search]
+      summary: Semantic search over the key's bucket
+      description: |
+        The bucket comes from the search key. Only finished content is searched: a
+        version is searchable once it has completed processing; while a newer
+        version is still processing, the previous finished version is served.
+        Skipped duplicates resolve to the original (listed in `alsoAt` when they
+        sit under other keys). Unknown parameters are rejected.
+
+        Metadata filters are `meta.<prop>.<op>` with `<prop>` one of `name`,
+        `numberOfPages`, `wordCount`, `encodingFormat`, and `<op>` one of `eq`,
+        `in` (comma-separated), and, on the numeric properties only, `gte` and `lte`.
+        Example: `meta.numberOfPages.gte=2`.
+      security: [{ searchKey: [] }]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: The query text, 1 to 1000 characters.
+          schema: { type: string, minLength: 1, maxLength: 1000 }
+        - name: contentType
+          in: query
+          description: Restrict to these content types. Repeat the parameter for several.
+          schema: { type: array, items: { type: string } }
+          style: form
+          explode: true
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        - name: allVersions
+          in: query
+          description: Search every finished version instead of only each object's current one.
+          schema: { type: boolean, default: false }
+        - name: groupBy
+          in: query
+          description: "`chunk` returns the best chunks; `version` the best chunk of each version."
+          schema: { type: string, enum: [chunk, version], default: chunk }
+        - name: meta.numberOfPages.gte
+          in: query
+          description: |
+            One of the `meta.<prop>.<op>` metadata filters (shown here with an example);
+            see the operation description for the full set.
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Ranked hits. `searchId` identifies the search for feedback.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchResponse" }
+        "400":
+          description: Invalid parameters (`invalid_search`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503":
+          description: The embeddings service is unavailable (`embeddings_unavailable`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/search/{searchId}/feedback:
+    parameters:
+      - name: searchId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [search]
+      summary: Rate one result of a search
+      description: Rating the same rank again replaces the earlier rating.
+      security: [{ searchKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rank, rating]
+              additionalProperties: false
+              properties:
+                rank: { type: integer, description: Rank of a result of this search }
+                rating: { type: string, enum: [relevant, not_relevant] }
+                comment: { type: string, maxLength: 1000 }
+      responses:
+        "204": { description: Recorded }
+        "400":
+          description: Invalid feedback (`invalid_feedback`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: No such search in the key's bucket (`search_not_found`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/buckets/{bucket}/search-metrics:
+    parameters:
+      - $ref: "#/components/parameters/Bucket"
+    get:
+      tags: [search]
+      summary: Search quality metrics for the bucket
+      description: |
+        Searches with `from <= time < to`. Precision@k is the mean, over searches
+        with at least one rating at rank <= k, of the share of those ratings that
+        are relevant; `overall` has no rank cut-off. `meanReciprocalRank` averages
+        1 / (lowest rank rated relevant) over searches with at least one relevant
+        rating. Values are `null` when no search qualifies.
+      parameters:
+        - name: from
+          in: query
+          description: RFC 3339, inclusive. Defaults to 7 days before `to`.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: RFC 3339, exclusive. Defaults to now.
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Metrics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchMetrics" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
 security:
   - bearerAuth: []
 
@@ -353,6 +554,10 @@ components:
       type: http
       scheme: bearer
       description: A group API key (`ak_...`)
+    searchKey:
+      type: http
+      scheme: bearer
+      description: A per-bucket search key (`sk_...`), distinct from the group API key
 
   parameters:
     GroupId:
@@ -423,6 +628,10 @@ components:
             postgres: { type: string, enum: [ok, unavailable] }
             redis: { type: string, enum: [ok, unavailable] }
             rabbitmq: { type: string, enum: [ok, unavailable] }
+            embeddings:
+              type: string
+              enum: [ok, unavailable]
+              description: Informational; never affects `status`.
     NameRequest:
       type: object
       required: [name]
@@ -481,3 +690,87 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Version"
             - type: "null"
+    SearchKey:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string, example: sk_AbCdEfGh }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, "null"], format: date-time }
+        revokedAt: { type: [string, "null"], format: date-time }
+    CreatedSearchKey:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string, example: sk_AbCdEfGh }
+        createdAt: { type: string, format: date-time }
+        key:
+          type: string
+          description: Plaintext key. Shown only in this response — store it now.
+    SearchResponse:
+      type: object
+      required: [results]
+      properties:
+        searchId:
+          type: string
+          format: uuid
+          description: Pass to the feedback endpoint. Omitted when the search was not recorded.
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/SearchHit" }
+    SearchHit:
+      type: object
+      properties:
+        rank: { type: integer, description: 1-based position }
+        score: { type: number, description: Cosine similarity }
+        chunk:
+          type: object
+          properties:
+            position: { type: integer }
+            content: { type: string }
+            headings: { type: array, items: { type: string } }
+            pages: { type: array, items: { type: integer } }
+        version:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            contentType: { type: string }
+            createdAt: { type: string, format: date-time }
+            readUrl: { type: string, format: uri }
+        object:
+          type: object
+          properties:
+            key: { type: string }
+        metadata:
+          type: object
+          additionalProperties: true
+          description: The version's schema.org metadata, by property
+        alsoAt:
+          type: array
+          items: { type: string }
+          description: Other object keys holding the same content (duplicates)
+    SearchMetrics:
+      type: object
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        searches: { type: integer }
+        searchesWithFeedback: { type: integer }
+        feedbackRate: { type: [number, "null"] }
+        precisionAtK:
+          type: object
+          properties:
+            "1": { type: [number, "null"] }
+            "3": { type: [number, "null"] }
+            "5": { type: [number, "null"] }
+            "10": { type: [number, "null"] }
+            overall: { type: [number, "null"] }
+        meanReciprocalRank: { type: [number, "null"] }
+        zeroResultSearches: { type: integer }
+        latencyMs:
+          type: object
+          properties:
+            p50: { type: [number, "null"] }
+            p95: { type: [number, "null"] }

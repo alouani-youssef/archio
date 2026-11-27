@@ -10,6 +10,7 @@ import (
 	"archio/internal/modules/buckets"
 	"archio/internal/modules/docs"
 	"archio/internal/modules/objects"
+	"archio/internal/modules/search"
 	"archio/internal/server"
 
 	"gopkg.in/yaml.v3"
@@ -23,6 +24,7 @@ func appMux() *http.ServeMux {
 		func(m *http.ServeMux) { admin.RegisterRoutes(m, nil, passthrough) },
 		func(m *http.ServeMux) { buckets.RegisterRoutes(m, nil, passthrough) },
 		func(m *http.ServeMux) { objects.RegisterRoutes(m, objects.Deps{}, passthrough) },
+		func(m *http.ServeMux) { search.RegisterRoutes(m, search.Deps{}, passthrough) },
 		docs.RegisterRoutes,
 	)
 }
@@ -70,6 +72,8 @@ func TestDocs_SpecMatchesRoutes(t *testing.T) {
 		"{versionId}", "6f1c2f3e-0000-4000-8000-000000000003",
 		"{bucket}", "my-bucket",
 		"{key}", "photos/a.jpg",
+		"{id}", "6f1c2f3e-0000-4000-8000-000000000004",
+		"{searchId}", "6f1c2f3e-0000-4000-8000-000000000005",
 	)
 	mux := appMux()
 	documented := map[string]bool{}
@@ -99,10 +103,28 @@ func TestDocs_SpecMatchesRoutes(t *testing.T) {
 		"GET /v1/buckets/{bucket}/objects", "PUT /v1/buckets/{bucket}/objects/{key...}",
 		"DELETE /v1/buckets/{bucket}/objects/{key...}", "GET /v1/buckets/{bucket}/versions/{key...}",
 		"GET /v1/objects/{versionId}",
+		"POST /v1/buckets/{bucket}/search-keys", "GET /v1/buckets/{bucket}/search-keys",
+		"DELETE /v1/buckets/{bucket}/search-keys/{id}",
+		"GET /v1/search", "POST /v1/search/{searchId}/feedback",
+		"GET /v1/buckets/{bucket}/search-metrics",
 	}
 	for _, p := range served {
 		if !documented[p] {
 			t.Errorf("route %q is not documented in openapi.yaml", p)
 		}
+	}
+}
+
+func TestDocs_SearchKeySchemeDocumented(t *testing.T) {
+	var doc struct {
+		Components struct {
+			SecuritySchemes map[string]map[string]any `yaml:"securitySchemes"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(get(t, appMux(), "/openapi.yaml").Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.Components.SecuritySchemes["searchKey"]; !ok {
+		t.Fatal("searchKey security scheme is not documented")
 	}
 }

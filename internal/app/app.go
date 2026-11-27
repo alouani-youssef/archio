@@ -81,6 +81,12 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 
 	client := connection.Client()
+	// Not pinged at startup: the API serves everything else while the
+	// embeddings service is down; search answers 503 and /health reports it.
+	embedder := embeddings.New(embeddings.Config{
+		BaseURL:    cfg.Worker.EmbeddingsURL,
+		HTTPClient: &http.Client{Timeout: searchEmbedTimeout},
+	})
 	basicAuth := middlewares.BasicAuth(cfg.Auth.RootUsername, cfg.Auth.RootPassword)
 	keyAuth := middlewares.APIKeyAuth(admin.NewKeyAuthenticator(client))
 
@@ -88,6 +94,8 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		Postgres: connection,
 		Redis:    cacheConnection,
 		RabbitMQ: broker,
+		// Reported only: search needs it, nothing else does.
+		Embeddings: embedder,
 	}),
 		func(m *http.ServeMux) { admin.RegisterRoutes(m, client, basicAuth) },
 		func(m *http.ServeMux) { buckets.RegisterRoutes(m, client, keyAuth) },
@@ -101,15 +109,10 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 			}, keyAuth)
 		},
 		func(m *http.ServeMux) {
-			// Not pinged: the API starts and serves everything else while
-			// the embeddings service is down; search answers 503 meanwhile.
 			search.RegisterRoutes(m, search.Deps{
-				Client: client,
-				DB:     connection.DB(),
-				Embedder: embeddings.New(embeddings.Config{
-					BaseURL:    cfg.Worker.EmbeddingsURL,
-					HTTPClient: &http.Client{Timeout: searchEmbedTimeout},
-				}),
+				Client:        client,
+				DB:            connection.DB(),
+				Embedder:      embedder,
 				PublicBaseURL: cfg.Storage.PublicBaseURL,
 			}, keyAuth)
 		},

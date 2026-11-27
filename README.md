@@ -55,7 +55,7 @@ To run the background worker on your host as well (in a second terminal):
 go run ./cmd/worker
 ```
 
-At startup, Archio opens PostgreSQL, Redis, and RabbitMQ, enables pgvector if needed, and applies the Ent schema. `/health` is a readiness check: it returns HTTP 200 when all three services are reachable and HTTP 503 otherwise, with a per-service status and no raw connection errors. If `.env` specifies `RUN_MODE=development`, a `statsviz` visualization dashboard is available.
+At startup, Archio opens PostgreSQL, Redis, and RabbitMQ, enables pgvector if needed, and applies the Ent schema. `/health` is a readiness check: it returns HTTP 200 when all three services are reachable and HTTP 503 otherwise, with a per-service status and no raw connection errors. It also reports `dependencies.embeddings`, which is informational and never changes the status code (only search needs the embeddings server, and the API starts without it). If `.env` specifies `RUN_MODE=development`, a `statsviz` visualization dashboard is available.
 
 After changing an Ent schema, regenerate the client and migration definitions:
 
@@ -91,7 +91,7 @@ The worker reads only the database, broker, `STORAGE_PATH`, docling and embeddin
 | `DOCLING_TIMEOUT` | no | Time limit for one conversion, as a Go duration. Defaults to `25m`. Also the lease the conversion phase holds on its version. Each of the conversion's two docling tasks is sent a per-document limit of half of it minus 30 seconds (at least 60 seconds), so docling stops tasks left behind by a cancelled conversion; docling-serve caps that limit with `DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT` (Compose sets `1800`). |
 | `DOCLING_POLL_INTERVAL` | no | How often a pending conversion is polled. Defaults to `2s`. |
 | `DOCLING_CONCURRENCY` | no | Conversions handled at once. Defaults to `2`. |
-| `EMBEDDINGS_URL` | yes (worker) | Base URL of the text embeddings server: an `http` or `https` URL with a host, for example `http://127.0.0.1:8081`. The API does not need it. The worker only logs a warning at startup if it is unreachable; while it is down, the embedding phase is put back and retried without spending attempts. |
+| `EMBEDDINGS_URL` | yes (API and worker) | Base URL of the text embeddings server: an `http` or `https` URL with a host, for example `http://127.0.0.1:8081`. Neither process fails at startup if it is unreachable. While it is down, the worker puts the embedding phase back and retries without spending attempts, and `GET /v1/search` answers `503 embeddings_unavailable`. |
 | `EMBEDDINGS_BATCH` | no | Chunks embedded and written together (one transaction per batch). Defaults to `32`. |
 | `EMBEDDINGS_CONCURRENCY` | no | Embedding phases handled at once. Defaults to `2`. The phase's time limit is `WORKER_HANDLER_TIMEOUT`. |
 | `BROKER_CONSUMER_TIMEOUT` | no | The broker's delivery-acknowledgement timeout (RabbitMQ `consumer_timeout`), as a Go duration. Defaults to `30m`, RabbitMQ's default. Set it only when you change the broker's value. |
@@ -126,12 +126,17 @@ Admin endpoints use HTTP Basic auth with the root credentials. Every other `/v1`
 | `GET /v1/buckets/{bucket}/versions/{key...}` | Key | List all versions of an object, newest first. |
 | `DELETE /v1/buckets/{bucket}/objects/{key...}` | Key | Delete the object and all its versions. |
 | `GET`/`HEAD /v1/objects/{versionId}` | Public | Download one version. No key needed. Supports `Range` and `If-None-Match`. |
+| `POST`/`GET /v1/buckets/{bucket}/search-keys` | Key | Create or list the bucket's search keys. |
+| `DELETE /v1/buckets/{bucket}/search-keys/{id}` | Key | Revoke a search key. |
+| `GET /v1/search?q=...` | Search key | Semantic search over the key's bucket. |
+| `POST /v1/search/{searchId}/feedback` | Search key | Rate one result of a search. |
+| `GET /v1/buckets/{bucket}/search-metrics?from=&to=` | Key | Search quality metrics. |
 
 After each upload, Archio publishes `object.version.created` on the durable topic exchange `archio.events`.
 
 ## Background Worker
 
-`cmd/worker` (`archio-worker`) runs every new object version through a pipeline of **phases**. There are two phases, in order: `deduplication` and `conversion`; embeddings will be added as a further phase.
+`cmd/worker` (`archio-worker`) runs every new object version through a pipeline of **phases**. There are three phases, in order: `deduplication`, `conversion` and `embedding`.
 
 ### State: the `version_processing` table
 
@@ -212,6 +217,82 @@ curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: text/plain' -X PUT --d
 curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:3000/v1/buckets/my-bucket/versions/doc.txt
 curl -s <readUrl>
 ```
+
+## Semantic search
+
+Search runs over the chunks of finished documents (see the worker above) using vector similarity. Callers search with a per-bucket **search key** (`sk_...`), which can search that one bucket and rate results, and nothing else. Search keys are managed with a group API key (`ak_...`).
+
+### Search keys
+
+```bash
+# Create (the plaintext key is returned only once)
+curl -s -H "Authorization: Bearer $KEY" -X POST http://127.0.0.1:3000/v1/buckets/my-bucket/search-keys -d '{"name":"docs-site"}'
+# {"id":"...","name":"docs-site","prefix":"sk_AbCdEfGh","key":"sk_...","createdAt":"..."}
+
+# List (oldest first, revoked keys included) and revoke (idempotent, 204)
+curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:3000/v1/buckets/my-bucket/search-keys
+curl -s -H "Authorization: Bearer $KEY" -X DELETE http://127.0.0.1:3000/v1/buckets/my-bucket/search-keys/<id>
+
+export SK=sk_...
+```
+
+### Searching
+
+`GET /v1/search` with `Authorization: Bearer $SK`. The bucket comes from the key. Unknown parameters are rejected with `400 invalid_search`.
+
+| Parameter | Description |
+|---|---|
+| `q` | Required. The query, 1 to 1000 characters. |
+| `contentType` | Restrict to a content type. Repeat it for several (any of them matches). |
+| `meta.<prop>.<op>` | Metadata filter. `<prop>` is `name`, `numberOfPages`, `wordCount` or `encodingFormat`. `<op>` is `eq`, `in` (comma-separated), and, on `numberOfPages` and `wordCount` only, `gte` and `lte`. |
+| `limit` | 1 to 50. Defaults to 10. |
+| `allVersions` | `true` searches every finished version of each object instead of only its current one. Defaults to `false`. |
+| `groupBy` | `chunk` (default) returns the best chunks; `version` returns the best chunk of each version. |
+
+```bash
+# Documents of at least 2 pages, PDF or DOCX
+curl -sG -H "Authorization: Bearer $SK" http://127.0.0.1:3000/v1/search \
+  --data-urlencode 'q=how do I rotate credentials' \
+  --data-urlencode 'meta.numberOfPages.gte=2' \
+  --data-urlencode 'contentType=application/pdf' \
+  --data-urlencode 'contentType=application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+```
+
+The response is `{"searchId": "...", "results": [...]}`. Each result has `rank`, `score` (cosine similarity), `chunk` (`position`, `content`, `headings`, `pages`), `version` (`id`, `contentType`, `createdAt`, `readUrl`), `object.key`, `metadata` and, for duplicates, `alsoAt`. If the embeddings server is down the answer is `503 embeddings_unavailable`.
+
+**Which versions are searchable.** Only finished content: a version is searchable once it has completed processing, including embedding. While a new version of an object is still processing, the previous finished version keeps being served. A version skipped as a duplicate is not searched itself; its hits resolve to the original, and the duplicate's key is listed in `alsoAt`.
+
+### Feedback
+
+Rate a result of a search made with the same key's bucket. Rating a rank again replaces the earlier rating. A search of another bucket answers `404 search_not_found`; a rank that is not a result, or a bad rating, answers `400 invalid_feedback`.
+
+```bash
+curl -s -H "Authorization: Bearer $SK" -X POST http://127.0.0.1:3000/v1/search/<searchId>/feedback \
+  -d '{"rank":1,"rating":"relevant","comment":"exactly the section I needed"}'   # 204
+```
+
+`rating` is `relevant` or `not_relevant`; `comment` is optional (up to 1000 characters).
+
+### Metrics
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" 'http://127.0.0.1:3000/v1/buckets/my-bucket/search-metrics?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z'
+```
+
+The range is half-open on search time: searches with `from <= time < to`. `from` and `to` are RFC 3339; they default to 7 days before `to` and to now. The response has:
+
+- `searches`, `searchesWithFeedback`, `feedbackRate` (their ratio), `zeroResultSearches`.
+- `precisionAtK` for `1`, `3`, `5`, `10` and `overall`: for each search, the share of its ratings at rank <= k that are `relevant`; then the mean (macro-average) over the searches that have at least one rating at rank <= k. `overall` has no rank cut-off.
+- `meanReciprocalRank`: for each search, 1 / the lowest rank rated `relevant`; the mean over searches that have at least one relevant rating.
+- `latencyMs` `p50` and `p95`.
+
+A value is `null` when no search qualifies.
+
+### The embeddings service
+
+Compose runs [text-embeddings-inference](https://github.com/huggingface/text-embeddings-inference) (`embeddings`, on `http://127.0.0.1:8081`) serving IBM's `granite-embedding-278m-multilingual` (768 dimensions) with CLS pooling. The official `ibm-granite` repository ships an ONNX whose output is already pooled, which TEI's ONNX backend cannot load. So Compose serves a third-party, unmodified ONNX re-export of the same model (`sirasagi62/granite-embedding-278m-multilingual-ONNX`, pinned to a fixed revision) that outputs `last_hidden_state`, and TEI pools it with CLS like the original model. The image tag `cpu-arm64-1.10.0` is arm64-only (Apple silicon, Graviton); on amd64 the `cpu-*` tags hit the same loading error with the official ONNX, so this setup needs an arm64 host or a model/backend change.
+
+The `chunks.embedding` column is `vector(768)` with an HNSW index. An existing database created with a different dimension needs a fresh volume (`docker compose down -v`), or `ALTER TABLE chunks ALTER COLUMN embedding TYPE vector(768);` (existing embeddings must be empty or recomputed).
 
 ## Building from Source
 

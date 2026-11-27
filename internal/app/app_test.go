@@ -256,3 +256,31 @@ func TestApp_EndToEnd(t *testing.T) {
 		t.Fatalf("health: %d %s", status, body)
 	}
 }
+
+func TestApp_StartsWithoutEmbeddings(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	cfg := testConfig(t)
+	cfg.Worker.EmbeddingsURL = "http://127.0.0.1:1" // nothing listens here
+	a, err := app.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("app.New with unreachable embeddings: %v", err)
+	}
+	defer a.Close()
+
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health = %d %s, want 200", rec.Code, rec.Body)
+	}
+	var body struct {
+		Dependencies map[string]string `json:"dependencies"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Dependencies["embeddings"] != "unavailable" {
+		t.Fatalf("embeddings = %q, want unavailable", body.Dependencies["embeddings"])
+	}
+}

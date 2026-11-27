@@ -16,6 +16,9 @@ type Dependencies struct {
 	Postgres Checker
 	Redis    Checker
 	RabbitMQ Checker
+	// Embeddings is optional and informational: it is reported but never makes
+	// the service not ready, because only search depends on it. Nil omits it.
+	Embeddings Checker
 }
 
 type Handler struct {
@@ -27,6 +30,8 @@ type dependencyStatus struct {
 	Postgres string `json:"postgres"`
 	Redis    string `json:"redis"`
 	RabbitMQ string `json:"rabbitmq"`
+	// Embeddings is omitted when no checker is configured.
+	Embeddings string `json:"embeddings,omitempty"`
 }
 
 type response struct {
@@ -54,6 +59,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Postgres: check(ctx, h.dependencies.Postgres),
 		Redis:    check(ctx, h.dependencies.Redis),
 		RabbitMQ: check(ctx, h.dependencies.RabbitMQ),
+	}
+	if h.dependencies.Embeddings != nil {
+		status.Embeddings = check(ctx, h.dependencies.Embeddings)
 	}
 	if status.Postgres != "ok" || status.Redis != "ok" || status.RabbitMQ != "ok" {
 		w.WriteHeader(http.StatusServiceUnavailable)
