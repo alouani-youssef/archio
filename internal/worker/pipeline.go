@@ -66,9 +66,11 @@ type claim struct {
 	result  events.Result
 	rowID   int
 	lease   time.Time // the lease written by this claim; record only writes while it still holds
-	// prevAttempts is the row's attempts before this claim, restored when
-	// shutdown interrupts the phase.
-	prevAttempts int
+	// prevStatus, prevAttempts and prevFinishedAt are the row's state before
+	// this claim, restored when shutdown interrupts the phase.
+	prevStatus     versionprocessing.Status
+	prevAttempts   int
+	prevFinishedAt *time.Time
 }
 
 // Handle implements events.Handler.
@@ -101,8 +103,10 @@ func (p *Pipeline) Handle(ctx context.Context, m events.Message) (events.Result,
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
 	if runErr != nil && errors.Is(context.Cause(ctx), events.ErrShutdown) {
-		// Interrupted, not failed: hand the row back without spending the attempt.
-		owned, err := p.release(recordCtx, c, nil)
+		// Interrupted, not failed: put the row back exactly as it was. The
+		// requeued delivery keeps its headers (x-death included), so it takes
+		// the same decision again.
+		owned, err := p.restore(recordCtx, c)
 		if err != nil {
 			return events.Result{}, fmt.Errorf("release processing row: %w (phase interrupted: %w)", err, events.ErrShutdown)
 		}
@@ -117,7 +121,7 @@ func (p *Pipeline) Handle(ctx context.Context, m events.Message) (events.Result,
 		// A dependency is down: the document is not at fault, so hand the row
 		// back without spending the attempt and try again after the first
 		// retry delay. This repeats for as long as the outage lasts.
-		owned, err := p.release(recordCtx, c, runErr)
+		owned, err := p.releaseForRetry(recordCtx, c, runErr)
 		if err != nil {
 			return events.Result{Attempt: c.attempt}, fmt.Errorf("release processing row: %w (phase failed: %w)", err, runErr)
 		}
@@ -126,7 +130,10 @@ func (p *Pipeline) Handle(ctx context.Context, m events.Message) (events.Result,
 			return events.Result{}, nil
 		}
 		log.Warn("dependency unavailable, row released and retry delayed without spending an attempt", "error", runErr)
-		return events.Result{Delay: true}, nil
+		// The delayed copy is a new message (no x-death, not redelivered); it
+		// carries this claim's attempt, which is above the row's, so it runs
+		// at the same attempt (a DLQ replay stays a replay at attempt 1).
+		return events.Result{Delay: true, Attempt: c.attempt}, nil
 	}
 	if runErr == nil {
 		runErr = validateOutcome(outcome)
@@ -176,7 +183,7 @@ func (p *Pipeline) claim(ctx context.Context, versionID uuid.UUID, m events.Mess
 
 	now := p.opts.Now()
 	samePhase := events.Phase(row.Phase) == m.Phase
-	c.rowID, c.prevAttempts = row.ID, row.Attempts
+	c.rowID, c.prevStatus, c.prevAttempts, c.prevFinishedAt = row.ID, row.Status, row.Attempts, row.FinishedAt
 	switch {
 	case row.Status == versionprocessing.StatusCompleted || row.Status == versionprocessing.StatusSkipped:
 		// Done already.
@@ -281,18 +288,30 @@ func (p *Pipeline) record(ctx context.Context, c claim, phase events.Phase, outc
 	return res, n == 1, nil
 }
 
-// release hands a claim back without spending its attempt: the row goes to
-// retrying with the attempts it had before the claim and no lease, so the
-// next delivery runs it again. cause, when set, is stored as last_error. Like
-// record, it writes only while the claim still owns the row.
-func (p *Pipeline) release(ctx context.Context, c claim, cause error) (owned bool, err error) {
+// restore puts an interrupted claim's row back in its pre-claim state
+// (status, attempts, finished_at) with no lease. Like record, it writes only
+// while the claim still owns the row.
+func (p *Pipeline) restore(ctx context.Context, c claim) (owned bool, err error) {
 	upd := p.ownedBy(c).
-		SetStatus(versionprocessing.StatusRetrying).
+		SetStatus(c.prevStatus).
 		SetAttempts(c.prevAttempts)
-	if cause != nil {
-		upd.SetLastError(truncateError(cause.Error()))
+	if c.prevFinishedAt != nil {
+		upd.SetFinishedAt(*c.prevFinishedAt)
 	}
 	n, err := upd.Save(ctx)
+	return n == 1, err
+}
+
+// releaseForRetry hands a claim back without spending its attempt: the row
+// goes to retrying with attempts one below the claim's and no lease, so a new
+// message at the claim's attempt runs it again. cause is stored as
+// last_error. Like record, it writes only while the claim still owns the row.
+func (p *Pipeline) releaseForRetry(ctx context.Context, c claim, cause error) (owned bool, err error) {
+	n, err := p.ownedBy(c).
+		SetStatus(versionprocessing.StatusRetrying).
+		SetAttempts(c.attempt - 1).
+		SetLastError(truncateError(cause.Error())).
+		Save(ctx)
 	return n == 1, err
 }
 

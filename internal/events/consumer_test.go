@@ -167,6 +167,18 @@ func TestSettle_DelaySendsToFirstRetryLevel(t *testing.T) {
 	}
 }
 
+func TestSettle_DelayUsesResultAttempt(t *testing.T) {
+	ack, pub := &fakeAcknowledger{}, &fakePublisher{}
+	testConsumer(result(Result{Delay: true, Attempt: 1}, nil), pub).process(context.Background(), PhaseDeduplication, delivery(t, ack, int32(4)))
+	sent := pub.all()
+	if len(sent) != 1 || sent[0].key != "deduplication.1" || sent[0].headers[HeaderAttempt] != int32(1) {
+		t.Fatalf("published %+v, want attempt header 1", sent)
+	}
+	if got := ack.only(t); got.kind != "ack" {
+		t.Fatalf("ack %+v", got)
+	}
+}
+
 func TestSettle_ErrorRetriesWithIncrementedAttempt(t *testing.T) {
 	for attempt, wantKey := range map[int32]string{1: "deduplication.1", 2: "deduplication.2"} {
 		ack, pub := &fakeAcknowledger{}, &fakePublisher{}

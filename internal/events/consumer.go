@@ -37,11 +37,13 @@ type Message struct {
 type Result struct {
 	// Next, when set, publishes the event to that phase before acking.
 	Next Phase
-	// Delay sends the message to the first retry level with the same attempt
-	// before acking, so it comes back later without counting an attempt.
+	// Delay sends the message to the first retry level before acking, so it
+	// comes back later without counting an attempt. The copy carries Attempt
+	// when set, else Message.Attempt.
 	Delay bool
-	// Attempt, on error, is the attempt the handler recorded; 0 means
-	// Message.Attempt. It decides the retry level and dead-lettering.
+	// Attempt is the attempt the handler recorded; 0 means Message.Attempt.
+	// On error it decides the retry level and dead-lettering; with Delay it
+	// is the attempt the delayed copy carries.
 	Attempt int
 }
 
@@ -403,7 +405,11 @@ func (c *Consumer) process(ctx context.Context, p Phase, d amqp.Delivery) {
 
 	switch {
 	case res.Delay:
-		headers := amqp.Table{HeaderPhase: string(p), HeaderAttempt: int32(m.Attempt)}
+		attempt := m.Attempt
+		if res.Attempt > 0 {
+			attempt = res.Attempt
+		}
+		headers := amqp.Table{HeaderPhase: string(p), HeaderAttempt: int32(attempt)}
 		if err := c.publisher.Publish(pubCtx, topo.RetryExchange(), topo.RetryKey(p, 1), headers, d.Body); err != nil {
 			log.Error("delay failed, requeueing", "error", err)
 			c.settle(log, d.Nack(false, true))

@@ -381,7 +381,7 @@ func TestPipeline_UnavailableReleasesWithoutSpendingAttempt(t *testing.T) {
 	// Repeats while the dependency is down; the attempts never run out.
 	for i := 0; i < 5; i++ {
 		res, err := p.Handle(context.Background(), f.msg(v, 2, false))
-		if err != nil || res != (events.Result{Delay: true}) {
+		if err != nil || res != (events.Result{Delay: true, Attempt: 2}) {
 			t.Fatalf("run %d: res %+v err %v, want Delay and no error", i, res, err)
 		}
 		row := f.Row(t, v)
@@ -400,11 +400,105 @@ func TestPipeline_UnavailableOnLastAttemptDoesNotFail(t *testing.T) {
 	v := f.Version(t, f.Bucket, "c", 1)
 	f.WithRow(t, v, versionprocessing.StatusRetrying, 2, nil)
 	res, err := f.pipeline(&fakePhase{err: processing.ErrUnavailable}).Handle(context.Background(), f.msg(v, 3, false))
-	if err != nil || res != (events.Result{Delay: true}) {
+	if err != nil || res != (events.Result{Delay: true, Attempt: 3}) {
 		t.Fatalf("res %+v err %v", res, err)
 	}
 	if row := f.Row(t, v); row.Status != versionprocessing.StatusRetrying || row.Attempts != 2 {
 		t.Fatalf("row = %+v, want retrying with attempts 2", row)
+	}
+}
+
+// attemptRecorder fails with errs[i] on call i (nil past the end) and
+// records the row's attempts seen during each call.
+type attemptRecorder struct {
+	f        *fixture
+	t        *testing.T
+	v        *ent.ObjectVersion
+	errs     []error
+	attempts []int
+}
+
+func (r *attemptRecorder) Run(context.Context, *ent.ObjectVersion, events.ObjectVersionCreatedEvent) (processing.PhaseOutcome, error) {
+	i := len(r.attempts)
+	r.attempts = append(r.attempts, r.f.Row(r.t, r.v).Attempts)
+	if i < len(r.errs) {
+		return processing.PhaseOutcome{}, r.errs[i]
+	}
+	return processing.PhaseOutcome{}, nil
+}
+
+func TestPipeline_UnavailableDelayedCopyRunsAtSameAttempt(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusRetrying, 1, nil)
+	phase := &attemptRecorder{f: f, t: t, v: v, errs: []error{processing.ErrUnavailable}}
+	p := f.pipeline(phase)
+	res, err := p.Handle(context.Background(), f.msg(v, 2, false))
+	if err != nil || res != (events.Result{Delay: true, Attempt: 2}) {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	if row := f.Row(t, v); row.Status != versionprocessing.StatusRetrying || row.Attempts != 1 {
+		t.Fatalf("row = %+v, want retrying attempts 1", row)
+	}
+	// The delayed copy is a fresh message carrying Result.Attempt.
+	if _, err := p.Handle(context.Background(), f.msg(v, 2, false)); err != nil {
+		t.Fatal(err)
+	}
+	if len(phase.attempts) != 2 || phase.attempts[1] != 2 {
+		t.Fatalf("attempts seen = %v, want the copy to run at attempt 2", phase.attempts)
+	}
+}
+
+func TestPipeline_UnavailableKeepsReplay(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusFailed, 4, nil)
+	phase := &attemptRecorder{f: f, t: t, v: v, errs: []error{processing.ErrUnavailable}}
+	p := f.pipeline(phase)
+	m := f.msg(v, 4, false)
+	m.Replayed = true
+	res, err := p.Handle(context.Background(), m)
+	if err != nil || res != (events.Result{Delay: true, Attempt: 1}) {
+		t.Fatalf("res %+v err %v, want Delay at attempt 1", res, err)
+	}
+	if row := f.Row(t, v); row.Status != versionprocessing.StatusRetrying || row.Attempts != 0 || row.LeaseUntil != nil || row.LastError == nil {
+		t.Fatalf("row = %+v, want retrying attempts 0", row)
+	}
+	// The delayed copy has no x-death (not replayed) and attempt 1: it must run.
+	if _, err := p.Handle(context.Background(), f.msg(v, 1, false)); err != nil {
+		t.Fatal(err)
+	}
+	if len(phase.attempts) != 2 || phase.attempts[1] != 1 {
+		t.Fatalf("attempts seen = %v, want the copy to run at attempt 1", phase.attempts)
+	}
+}
+
+func TestPipeline_ShutdownRestoresReplayedFailedRow(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusFailed, 4, nil)
+	finished := testNow.Add(-time.Hour)
+	f.Client.VersionProcessing.UpdateOneID(f.Row(t, v).ID).SetFinishedAt(finished).ExecX(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
+	time.AfterFunc(100*time.Millisecond, func() { cancel(events.ErrShutdown) })
+	m := f.msg(v, 4, false)
+	m.Replayed = true
+	if _, err := f.pipeline(blockingPhase{}).Handle(ctx, m); !errors.Is(err, events.ErrShutdown) {
+		t.Fatalf("err = %v, want ErrShutdown", err)
+	}
+	row := f.Row(t, v)
+	if row.Status != versionprocessing.StatusFailed || row.Attempts != 4 || row.LeaseUntil != nil ||
+		row.FinishedAt == nil || !row.FinishedAt.Equal(finished) {
+		t.Fatalf("row = %+v, want failed, attempts 4, finished_at restored, no lease", row)
+	}
+	// The requeued delivery keeps its x-death: the replay restarts at attempt 1.
+	phase := &attemptRecorder{f: f, t: t, v: v}
+	m.Redelivered = true
+	if _, err := f.pipeline(phase).Handle(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	if len(phase.attempts) != 1 || phase.attempts[0] != 1 {
+		t.Fatalf("attempts seen = %v, want the replay to restart at attempt 1", phase.attempts)
 	}
 }
 
