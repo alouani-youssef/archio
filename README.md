@@ -258,9 +258,13 @@ curl -sG -H "Authorization: Bearer $SK" http://127.0.0.1:3000/v1/search \
   --data-urlencode 'contentType=application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 ```
 
-The response is `{"searchId": "...", "results": [...]}`. Each result has `rank`, `score` (cosine similarity), `chunk` (`position`, `content`, `headings`, `pages`), `version` (`id`, `contentType`, `createdAt`, `readUrl`), `object.key`, `metadata` and, for duplicates, `alsoAt`. If the embeddings server is down the answer is `503 embeddings_unavailable`.
+The response is `{"searchId": "...", "results": [...]}`. Each result has `rank`, `score` (cosine similarity), `chunk` (`position`, `content`, `headings`, `pages`), `version` (`id`, `contentType`, `createdAt`, `readUrl`), `object.key`, `metadata` and, for duplicates, `alsoAt`. If the embeddings server is down, or answers with an error or an unusable vector, the answer is `503 embeddings_unavailable` (the cause is logged).
 
-**Which versions are searchable.** Only finished content: a version is searchable once it has completed processing, including embedding. While a new version of an object is still processing, the previous finished version keeps being served. A version skipped as a duplicate is not searched itself; its hits resolve to the original, and the duplicate's key is listed in `alsoAt`.
+Numeric metadata values are plain decimals of at most 32 characters: zero, or a magnitude between `1e-300` and `1e300`. Every parameter value must be valid UTF-8 without NUL bytes. Anything else is `400 invalid_search`.
+
+**Approximate search.** Chunk results come from an HNSW index, which is approximate. On a very large table with a selective filter (bucket, content type, metadata), the index scan can stop before it finds `limit` matches although more exist. When a chunk-mode search returns fewer than `limit` hits, it is re-run once without the index, which is exact, so a short result is always complete. Results that fill `limit` are the index's (near-)best matches.
+
+**Which versions are searchable.** Only finished content: a version is searchable once it has completed processing, including embedding. While a new version of an object is still processing, the previous finished version keeps being served. A version skipped as a duplicate is not searched itself; its hits resolve to the original, and the duplicate's key is listed in `alsoAt`. `contentType` and `meta.*` filters on such a hit are evaluated against the original version's content type and metadata, not the duplicate's.
 
 ### Feedback
 
@@ -284,15 +288,63 @@ The range is half-open on search time: searches with `from <= time < to`. `from`
 - `searches`, `searchesWithFeedback`, `feedbackRate` (their ratio), `zeroResultSearches`.
 - `precisionAtK` for `1`, `3`, `5`, `10` and `overall`: for each search, the share of its ratings at rank <= k that are `relevant`; then the mean (macro-average) over the searches that have at least one rating at rank <= k. `overall` has no rank cut-off.
 - `meanReciprocalRank`: for each search, 1 / the lowest rank rated `relevant`; the mean over searches that have at least one relevant rating.
-- `latencyMs` `p50` and `p95`.
+- `latencyMs` `p50` and `p95`: the time of the database search query only; embedding the query text is not included.
 
 A value is `null` when no search qualifies.
 
 ### The embeddings service
 
-Compose runs [text-embeddings-inference](https://github.com/huggingface/text-embeddings-inference) (`embeddings`, on `http://127.0.0.1:8081`) serving IBM's `granite-embedding-278m-multilingual` (768 dimensions) with CLS pooling. The official `ibm-granite` repository ships an ONNX whose output is already pooled, which TEI's ONNX backend cannot load. So Compose serves a third-party, unmodified ONNX re-export of the same model (`sirasagi62/granite-embedding-278m-multilingual-ONNX`, pinned to a fixed revision) that outputs `last_hidden_state`, and TEI pools it with CLS like the original model. The image tag `cpu-arm64-1.10.0` is arm64-only (Apple silicon, Graviton); on amd64 the `cpu-*` tags hit the same loading error with the official ONNX, so this setup needs an arm64 host or a model/backend change.
+Compose runs [text-embeddings-inference](https://github.com/huggingface/text-embeddings-inference) (`embeddings`, on `http://127.0.0.1:8081`) serving IBM's `granite-embedding-278m-multilingual` (768 dimensions) with CLS pooling. The official `ibm-granite` repository ships an ONNX whose output is already pooled, which TEI's ONNX backend cannot load. So Compose serves a third-party, unmodified ONNX re-export of the same model (`sirasagi62/granite-embedding-278m-multilingual-ONNX`, pinned to a fixed revision) that outputs `last_hidden_state`, and TEI pools it with CLS like the original model. The default image tag `cpu-arm64-1.10.0` is arm64-only (Apple silicon, Graviton). On amd64, set `EMBEDDINGS_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.0` (in `.env` or the shell); this ONNX export has only been verified on arm64. (The amd64 `cpu-*` tags fail with the official `ibm-granite` ONNX the same way the arm64 one does.)
 
-The `chunks.embedding` column is `vector(768)` with an HNSW index. An existing database created with a different dimension needs a fresh volume (`docker compose down -v`), or `ALTER TABLE chunks ALTER COLUMN embedding TYPE vector(768);` (existing embeddings must be empty or recomputed).
+TEI rejects requests with more than `--max-client-batch-size` inputs (32 by default). The client never sends more than 32 inputs per request; `EMBEDDINGS_BATCH` only sets how many chunks are written per transaction. If you lower `--max-client-batch-size` below 32 in the `embeddings` command, larger documents fail to embed.
+
+The worker starts once the `embeddings` container has started, without waiting for it to be healthy: until the model is loaded, the embedding phase is put back and retried without spending attempts. The API never waits for it.
+
+The `chunks.embedding` column is `vector(768)` with an HNSW index (`chunks_embedding_hnsw`).
+
+#### Changing the embedding model
+
+Changing the model, its revision or its pooling (the `embeddings` command in `docker-compose.yaml`) is not a Compose-only change. Vectors from different models are not comparable, and nothing records which model produced a stored vector, so after a swap old chunks keep their old vectors and rankings are silently wrong. Every chunk must be re-embedded. The model must still produce 768-dimension vectors (`embeddings.Dimensions`); a different size also needs a code change.
+
+The supported path is a fresh volume, which deletes all data (objects, versions, keys, searches):
+
+```bash
+docker compose down -v
+docker compose up -d --build
+```
+
+To keep the data, re-embed in place:
+
+1. Stop the worker (`docker compose stop worker`) so no embedding with the old model is in flight, change the `embeddings` command, and restart the service (`docker compose up -d embeddings`).
+2. Clear the vectors and put every completed version back on the embedding phase:
+
+   ```sql
+   BEGIN;
+   UPDATE chunks SET embedding = NULL;
+   UPDATE version_processing
+      SET phase = 'embedding', status = 'pending', attempts = 0,
+          finished_at = NULL, last_error = NULL, lease_until = NULL, updated_at = now()
+    WHERE status = 'completed';
+   COMMIT;
+   ```
+
+   Skipped duplicates need nothing: they resolve to their original's chunks.
+3. Start the worker (`docker compose start worker`) and publish one message per version to the embedding queue: routing key `object.processing.embedding` on `archio.events`, with body `{"versionId":"<id>"}`. The worker runs the embedding phase for a `pending` row at phase `embedding` whatever attempt the message carries; extra copies end without running it again. With the default Compose credentials:
+
+   ```bash
+   docker compose exec -T postgres psql -U archio_user -d archio -Atc \
+     "SELECT object_version_processing FROM version_processing WHERE phase = 'embedding' AND status = 'pending'" |
+   while read -r id; do
+     curl -fsS -u archio:rabbitmq_local_password -H 'content-type: application/json' \
+       -X POST http://127.0.0.1:15672/api/exchanges/%2F/archio.events/publish \
+       -d "{\"properties\":{\"delivery_mode\":2},\"routing_key\":\"object.processing.embedding\",\"payload\":\"{\\\"versionId\\\":\\\"$id\\\"}\",\"payload_encoding\":\"string\"}"
+     echo
+   done
+   ```
+
+   Each call should print `{"routed":true}`. Until a version is re-embedded it is not searchable (only `completed` versions are), so search results are incomplete while this runs.
+
+The same applies to a database whose `chunks.embedding` column was created with another dimension: use a fresh volume, or clear the vectors first and change the column type (`UPDATE chunks SET embedding = NULL; ALTER TABLE chunks ALTER COLUMN embedding TYPE vector(768);`, which also rebuilds the HNSW index), then re-queue as in steps 2 and 3, since every completed version is left without embeddings.
 
 ## Building from Source
 

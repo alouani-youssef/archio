@@ -419,7 +419,12 @@ paths:
         version is searchable once it has completed processing; while a newer
         version is still processing, the previous finished version is served.
         Skipped duplicates resolve to the original (listed in `alsoAt` when they
-        sit under other keys). Unknown parameters are rejected.
+        sit under other keys); `contentType` and `meta.*` filters on such a hit
+        evaluate the original version's attributes. Unknown parameters are rejected.
+
+        Chunk results come from an approximate (HNSW) index. When a chunk-mode
+        search returns fewer than `limit` hits it is re-run exactly, so a short
+        result is complete.
 
         Metadata filters are `meta.<prop>.<op>` with `<prop>` one of `name`,
         `numberOfPages`, `wordCount`, `encodingFormat`, and `<op>` one of `eq`,
@@ -470,7 +475,7 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503":
-          description: The embeddings service is unavailable (`embeddings_unavailable`)
+          description: The embeddings service is unavailable or returned an unusable answer (`embeddings_unavailable`)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -773,6 +778,7 @@ components:
         zeroResultSearches: { type: integer }
         latencyMs:
           type: object
+          description: Database search query time only; embedding the query text is not included.
           properties:
             p50: { type: [number, "null"] }
             p95: { type: [number, "null"] }
