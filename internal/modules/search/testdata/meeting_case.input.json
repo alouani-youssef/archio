@@ -1,0 +1,11 @@
+{
+  "query": "meeting",
+  "chunks": [
+    {"text": "Please wait until a meeting host brings you into the call", "relevant": true},
+    {"text": "Ö i", "relevant": false},
+    {"text": "A Software Factory Circa 2022", "relevant": false},
+    {"text": "Historique des leads\nAucune interaction ouverte Vous pouvez en créer une nouvelle", "relevant": false},
+    {"text": "Contact Data\nDémographique\nGéographique\nÂge Titre D'emploi Genre Ville Région Pays", "relevant": false},
+    {"text": "Dish cards show a high-resolution photo, name, description, price and dietary badge, and guests can add a dish to the order from the card.", "relevant": false}
+  ]
+}
