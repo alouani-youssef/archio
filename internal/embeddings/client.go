@@ -84,7 +84,7 @@ func (c *Client) embedBatch(ctx context.Context, batch []string) ([][]float32, e
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, transportError(ctx, err)
 	}
 	defer resp.Body.Close()
 	if err := statusError(resp); err != nil {
@@ -114,7 +114,7 @@ func (c *Client) Ping(ctx context.Context) error {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return transportError(ctx, err)
 	}
 	defer resp.Body.Close()
 	return statusError(resp)
@@ -129,4 +129,12 @@ func statusError(resp *http.Response) error {
 		return fmt.Errorf("%w: status %d: %s", ErrUnavailable, resp.StatusCode, snippet)
 	}
 	return fmt.Errorf("embeddings: status %d: %s", resp.StatusCode, snippet)
+}
+
+// transportError keeps the caller's own cancellation or deadline distinct from a service outage.
+func transportError(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("embeddings: %w", errors.Join(ctxErr, err))
+	}
+	return fmt.Errorf("%w: %w", ErrUnavailable, err)
 }

@@ -174,3 +174,56 @@ func TestEmbed_Live(t *testing.T) {
 		t.Fatalf("unexpected shape")
 	}
 }
+
+func stallServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	return srv
+}
+
+func TestEmbed_CallerContextCancelled(t *testing.T) {
+	srv := stallServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	_, err := New(Config{BaseURL: srv.URL}).Embed(ctx, []string{"a"})
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("want Canceled and not ErrUnavailable, got %v", err)
+	}
+}
+
+func TestEmbed_CallerDeadlineExceeded(t *testing.T) {
+	srv := stallServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := New(Config{BaseURL: srv.URL}).Embed(ctx, []string{"a"})
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("want DeadlineExceeded and not ErrUnavailable, got %v", err)
+	}
+}
+
+func TestPing_CallerContextCancelled(t *testing.T) {
+	srv := stallServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	err := New(Config{BaseURL: srv.URL}).Ping(ctx)
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("want Canceled and not ErrUnavailable, got %v", err)
+	}
+}
+
+func TestPing_CallerDeadlineExceeded(t *testing.T) {
+	srv := stallServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	err := New(Config{BaseURL: srv.URL}).Ping(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("want DeadlineExceeded and not ErrUnavailable, got %v", err)
+	}
+}
