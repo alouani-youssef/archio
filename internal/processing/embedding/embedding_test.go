@@ -46,9 +46,43 @@ func seed(t *testing.T, f *testutil.Fixture, contents ...string) *ent.ObjectVers
 	t.Helper()
 	v := f.Version(t, f.Bucket, testutil.Unique("sum"), 1)
 	for i, c := range contents {
-		f.Client.Chunk.Create().SetVersionID(v.ID).SetPosition(i).SetContent(c).SaveX(context.Background())
+		f.Client.Chunk.Create().SetVersionID(v.ID).SetPosition(i).SetContent(c).SetQuality(chunk.QualityAccepted).SaveX(context.Background())
 	}
 	return v
+}
+
+// seedWithQuality creates one chunk per quality; a nil quality is unassessed.
+func seedWithQuality(t *testing.T, f *testutil.Fixture, qualities ...*chunk.Quality) *ent.ObjectVersion {
+	t.Helper()
+	v := f.Version(t, f.Bucket, testutil.Unique("sum"), 1)
+	for i, q := range qualities {
+		f.Client.Chunk.Create().SetVersionID(v.ID).SetPosition(i).SetContent(fmt.Sprintf("c%d", i)).
+			SetNillableQuality(q).SaveX(context.Background())
+	}
+	return v
+}
+
+func TestEmbedding_SkipsRejectedAndUnassessed(t *testing.T) {
+	f := testutil.NewFixture(t)
+	q := func(v chunk.Quality) *chunk.Quality { return &v }
+	v := seedWithQuality(t, f, q(chunk.QualityAccepted), q(chunk.QualityFlagged), q(chunk.QualityRejected), nil)
+	emb := &fakeEmbedder{}
+	if _, err := embedding.New(f.Client, emb, 32).Run(context.Background(), v, f.Event(v)); err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	for _, c := range emb.calls {
+		sent = append(sent, c...)
+	}
+	if !slices.Equal(sent, []string{"c0", "c1"}) {
+		t.Fatalf("embedded %v, want [c0 c1]", sent)
+	}
+	rows := f.Client.Chunk.Query().Where(chunk.HasVersionWith(objectversion.ID(v.ID))).Order(ent.Asc(chunk.FieldPosition)).AllX(context.Background())
+	for i, r := range rows {
+		if (r.Embedding != nil) != (i < 2) {
+			t.Fatalf("chunk %d: embedding set %v", i, r.Embedding != nil)
+		}
+	}
 }
 
 func nullCount(t *testing.T, f *testutil.Fixture, v *ent.ObjectVersion) int {

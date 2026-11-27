@@ -22,7 +22,8 @@ type Embedder interface {
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
 }
 
-// Phase embeds the chunks of a version that have no embedding yet.
+// Phase embeds the accepted and flagged chunks of a version that have no
+// embedding yet.
 type Phase struct {
 	client    *ent.Client
 	emb       Embedder
@@ -41,7 +42,9 @@ func New(client *ent.Client, emb Embedder, batchSize int) *Phase {
 // stay written and a rerun only does the rest.
 func (p *Phase) Run(ctx context.Context, v *ent.ObjectVersion, _ events.ObjectVersionCreatedEvent) (processing.PhaseOutcome, error) {
 	pending, err := p.client.Chunk.Query().
-		Where(chunk.HasVersionWith(objectversion.ID(v.ID)), chunk.EmbeddingIsNil()).
+		// Only searchable chunks: rejected and not yet assessed ones are skipped.
+		Where(chunk.HasVersionWith(objectversion.ID(v.ID)), chunk.EmbeddingIsNil(),
+			chunk.QualityIn(chunk.QualityAccepted, chunk.QualityFlagged)).
 		Order(ent.Asc(chunk.FieldPosition)).
 		Select(chunk.FieldID, chunk.FieldContent).
 		All(ctx)
