@@ -8,10 +8,11 @@ Docling's hybrid chunker produces some chunks that carry no useful content: page
 
 ## Goals
 
-- A pure Go package `internal/processing/quality` (no I/O) that assesses all chunks of one version together and returns a verdict and reasons for each chunk.
+- A new pipeline phase **`quality`**, between `conversion` and `embedding` (deduplication → conversion → **quality** → embedding), with its own queues and its own `version_processing` progress like every other phase. *(Owner's call.)*
+- Inside it, a pure Go assessor in `internal/processing/quality` (rules have no I/O) that assesses all chunks of one version together and returns a verdict and reasons for each chunk.
 - Verdicts: `accepted`, `flagged`, `rejected`.
   - **rejected**: stored, never embedded, never returned by search.
-  - **flagged**: stored, embedded and searchable; the reasons are recorded so they can be reviewed. *(Owner's call: flagged stays searchable, because soft signals have false positives on tables, code and short clauses.)*
+  - **flagged**: stored, embedded and **searchable**; the reasons are recorded so they can be reviewed. A flag never changes ranking. *(Owner's call: confirmed.)*
   - **accepted**: unchanged from today's behaviour.
 - Reasons are stored on every non-accepted chunk as structured data: rule, measured value and threshold.
 - Every threshold is configurable through `CHUNK_QUALITY_*` worker environment variables, with defaults and startup validation. The filter can be turned off completely.
@@ -20,7 +21,7 @@ Docling's hybrid chunker produces some chunks that carry no useful content: page
 
 ## Non-goals
 
-- Rescoring existing chunks without converting again. A changed threshold applies to versions converted after the change.
+- A command or endpoint to rerun the quality phase on existing versions. The phase is idempotent and supports a rerun (redelivery, replay), but triggering one for already-completed versions is future work. A changed threshold applies to versions processed after the change.
 - Model-based or language-detection-based quality scoring.
 - Exposing verdicts or reasons over the HTTP API (they live in the database; see "Inspecting").
 - Per-bucket or per-request thresholds.
@@ -41,7 +42,7 @@ Docling's hybrid chunker produces some chunks that carry no useful content: page
 | **B** | **Store a verdict and reasons; skip embedding rejected chunks** | **Chosen.** Junk never reaches search, rejected chunks stay visible with reasons, and no embedding is spent on them. Costs a schema change. |
 | C | Store a score; filter at query time | Thresholds change without reprocessing, but junk is still embedded and every search query gets more complex. |
 
-Within B, the filter runs **inside the conversion phase** rather than as a new pipeline phase: only conversion holds all of a version's chunks at once (needed for repetition), and a new phase would add an enum value, queues and topology for no gain now.
+Within B, the filter is **its own pipeline phase** *(owner's call)* rather than code inside conversion. It gets its own status, retries and errors in `version_processing`, a docling failure and a quality failure are told apart, and rerunning quality never calls docling again. It loads all of a version's chunks from the database, so the repetition rule still sees the whole document.
 
 ## Design
 
@@ -49,7 +50,7 @@ Within B, the filter runs **inside the conversion phase** rather than as a new p
 
 New fields on `Chunk`:
 
-- `quality` — enum `accepted | flagged | rejected`, default `accepted`.
+- `quality` — enum `accepted | flagged | rejected`, **optional and nillable**. NULL means "not assessed yet": conversion writes chunks without it, and the quality phase fills it in.
 - `quality_reasons` — JSON `[]QualityReason`, optional, empty for accepted chunks.
 
 ```go
@@ -61,7 +62,9 @@ type QualityReason struct {
 }
 ```
 
-All failing rules are recorded, not only the first. The chunk verdict is the most severe one (`rejected` > `flagged` > `accepted`). An index on `(quality)` is not needed. Search filters on `embedding IS NOT NULL` already, plus the safety net below.
+All failing rules are recorded, not only the first. The chunk verdict is the most severe one (`rejected` > `flagged` > `accepted`). An index on `(quality)` is not needed: per-version loads already use the version index, and search filters on `embedding IS NOT NULL` plus the safety net below.
+
+`internal/ent/schema/version_processing.go`: the `phase` enum gains `quality` (between `conversion` and `embedding`). `internal/events/phase.go`: `PhaseQuality = "quality"` and `Phases = {deduplication, conversion, quality, embedding}`. The queues and retry queues come from `events.Phases`, so the topology follows automatically.
 
 ### What text is measured
 
@@ -127,9 +130,10 @@ func Assess(cfg Config, chunks []Input) []Assessment // len(out) == len(chunks),
 
 ### Pipeline changes
 
-- **Conversion** (`internal/processing/docling/conversion.go`): after the existing NUL stripping and blank-chunk removal, call `quality.Assess` on the chunk list and set `quality` and `quality_reasons` on each create. `Conversion` gets the `quality.Config` through `NewConversion`. It also logs one line per version with counts per verdict (`accepted`, `flagged`, `rejected`).
-- **Embedding** (`internal/processing/embedding/embedding.go`): the pending query adds `chunk.QualityNEQ(chunk.QualityRejected)`. Rejected chunks keep `embedding = NULL`.
-- **Search** (`internal/modules/search/repository.go`, `hitFrom`): add `AND c.quality <> 'rejected'`. This is a safety net; rejected chunks have no embedding already. It is a cheap check on the joined row and does not affect HNSW index use.
+- **Conversion** (`internal/processing/docling/conversion.go`): unchanged. It stores chunks with `quality` NULL. A rerun of conversion deletes and recreates the chunks, so they are NULL again until the quality phase runs after it.
+- **Quality phase** (new, `internal/processing/quality/phase.go`, implements `processing.Phase`): loads all chunks of the version ordered by `position` (`id`, `content`, `headings`), calls `Assess`, then, in one transaction, sets `quality` and `quality_reasons` on every chunk, and sets `embedding = NULL` on chunks that are now `rejected` (so a rerun with stricter settings also takes them out of search). It is idempotent: a rerun overwrites every verdict. A version with no chunks, or with every chunk rejected, succeeds. It logs one line per version with counts per verdict. Built with `quality.NewPhase(client, cfg)` and wired in `internal/worker/worker.go` with the default handler timeout and concurrency (no docling or embeddings dependency, so it never returns `ErrUnavailable`).
+- **Embedding** (`internal/processing/embedding/embedding.go`): the pending query embeds only chunks with `quality IN (accepted, flagged)`. Rejected chunks, and chunks not yet assessed, are never embedded.
+- **Search** (`internal/modules/search/repository.go`, `hitFrom`): add `AND c.quality IN ('accepted', 'flagged')`. This is a safety net: rejected chunks already have no embedding. It is a cheap check on the joined row and does not affect HNSW index use. Flagged chunks are returned like accepted ones.
 
 ### Inspecting
 
@@ -152,24 +156,28 @@ One case per rule, triggering and not triggering at the boundary: `min_chars`, `
 - `Enabled=false` and each rule's "off" value;
 - determinism: the same input run twice gives deeply equal output, and shuffling *other* chunks doesn't change a non-repetition verdict.
 
-### Conversion (`docling/conversion_test.go`, existing DB test harness)
+### Quality phase (`internal/processing/quality/phase_test.go`, existing DB test harness)
 
-A fake converter returns a mixed set of real paragraphs, footers, a timestamp, an OCR fragment and a stopword-heavy chunk. Assertions: all chunks are stored with contiguous positions, and `quality` / `quality_reasons` (rule, value, threshold) match. A rerun replaces them identically. With all chunks rejected, the phase succeeds.
+A version is seeded with chunks of real paragraphs, footers, a timestamp, an OCR fragment and a stopword-heavy chunk, all with `quality` NULL. Assertions: after `Run`, `quality` / `quality_reasons` (rule, value, threshold) match on every chunk and positions are untouched. A rerun gives identical rows. A rerun with stricter settings rejects an already-embedded chunk and clears its embedding. A version with no chunks, and one with every chunk rejected, both succeed.
+
+### Pipeline (`internal/worker`, existing phase and topology tests)
+
+The phase order is deduplication → conversion → quality → embedding. A version moves through all four and completes. A failure in the quality phase is retried and recorded on the `quality` phase. The topology declares the quality queues.
 
 ### Embedding (`embedding/embedding_test.go`)
 
-Rejected chunks are never sent to the embedder and keep a NULL embedding. Flagged and accepted chunks are embedded.
+Rejected chunks and chunks not assessed yet (NULL) are never sent to the embedder and keep a NULL embedding. Flagged and accepted chunks are embedded.
 
 ### Search improvement use cases (`internal/modules/search/search_api_test.go` plus a new `internal/modules/search/quality_test.go`)
 
-These use the existing fake embedder, which maps text to fixed vectors, so the "junk is near the query" situation is reproduced exactly. Each case builds the same version twice, once as it would be stored without the filter (all chunks `accepted` and embedded) and once with the filter, then runs the same query:
+These use the existing fake embedder, which maps text to fixed vectors, so the "junk is near the query" situation is reproduced exactly. Each case builds the same version twice and runs the same query on both. The first copy is stored as it would be without the filter: every chunk `accepted` and embedded. The second copy has the verdicts the quality phase gives, which `quality.Assess` with default settings computes, so the tests exercise the real rules:
 
 1. **Footer outranks content**: a footer "Page 0 of 0" repeated on every page has the vector closest to the query. Without the filter it is hit #1 (and fills several of the top 5). With the filter, the top hits are the real passages, and no footer appears.
 2. **Timestamp noise**: an isolated "2024-01-05 10:45" chunk that is nearest to the query. With the filter, it is gone and the relevant paragraph is #1.
 3. **`groupBy=version`**: a version whose best chunk is junk is represented by its best *real* chunk, so its rank among versions reflects its content.
 4. **Flagged stays searchable**: a stopword-heavy but relevant chunk is still returned.
 5. **Precision at k**: a fixture bucket with labelled relevant chunks. The test computes precision@5 over a fixed query set without and with the filter, and asserts it improves (and logs both numbers).
-6. **Safety net**: a chunk marked `rejected` but given an embedding by hand is never returned.
+6. **Safety net**: a chunk marked `rejected`, or not assessed yet, but given an embedding by hand is never returned.
 7. **Tables stay searchable**: a number-heavy table chunk nearest to the query is still returned (flagged, not rejected), while a short timestamp chunk in the same version is not.
 
 ### Config (`internal/config/config_test.go`)
