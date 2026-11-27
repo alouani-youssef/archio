@@ -17,13 +17,17 @@ Docling's hybrid chunker produces some chunks that carry no useful content: page
 - Reasons are stored on every non-accepted chunk as structured data: rule, measured value and threshold.
 - Every threshold is configurable through `CHUNK_QUALITY_*` worker environment variables, with defaults and startup validation. The filter can be turned off completely.
 - Number-heavy tables are not rejected (see Anti-goals).
+- A version whose only chunk is a short but real caption keeps it (flagged), so a captioned image stays searchable. *(Owner's call.)*
+- **Minimum score**: search drops hits below a configurable cosine similarity, so weak, irrelevant nearest neighbours stop filling the results. *(Owner's call.)*
+- **Richer search responses**: each hit carries its chunk's quality verdict and reasons, and the response echoes the applied parameters and explains short or empty results. *(Owner's call.)*
 - Tests that show the effect on search: with the filter, junk chunks no longer show up in or outrank real results for queries that previously hit them.
 
 ## Non-goals
 
 - A command or endpoint to rerun the quality phase on existing versions. The phase is idempotent and supports a rerun (redelivery, replay), but triggering one for already-completed versions is future work. A changed threshold applies to versions processed after the change.
 - Model-based or language-detection-based quality scoring.
-- Exposing verdicts or reasons over the HTTP API (they live in the database; see "Inspecting").
+- An endpoint to list rejected chunks (they live in the database; see "Inspecting"). Search hits expose the verdict of the chunks they return.
+- Ranking changes for flagged chunks. A flag never changes the score.
 - Per-bucket or per-request thresholds.
 - Migrating existing databases: as with earlier schema changes, reset with `docker compose down -v`.
 
@@ -99,6 +103,12 @@ Docling's `text` is contextualized: the heading line(s) come first, then the bod
 
 Rules run in a fixed order (the table order), and reasons are stored in that order.
 
+### Sole short chunk
+
+When a version has **exactly one** stored chunk, a reject caused only by `min_chars` and/or `min_tokens` becomes a **flag**, provided the body has at least `sole_chunk_min_words` words of 3 or more letters (default 2) and trips neither OCR rule. The reasons are still recorded with `verdict: "flagged"`. Any other reject (`numeric_only`, `repeated`) still rejects.
+
+Measured on the owner's data: "A Software Factory Circa 2022" (the only text of an image; words `software`, `factory`, `circa`) is flagged and stays searchable. "Ö i" (the only text of another image; no word of 3+ letters) stays rejected.
+
 ### Configuration (worker only)
 
 | Variable | Default | Meaning |
@@ -114,6 +124,7 @@ Rules run in a fixed order (the table order), and reasons are stored in that ord
 | `CHUNK_QUALITY_MAX_STOPWORD_RATIO` | `0.60` | `stopword_ratio` threshold (0–1; `1` turns it off). |
 | `CHUNK_QUALITY_MAX_SHORT_TOKEN_RATIO` | `0.50` | `ocr_short_tokens` threshold (0–1; `1` turns it off). |
 | `CHUNK_QUALITY_MAX_MIXED_TOKEN_RATIO` | `0.30` | `ocr_mixed_tokens` threshold (0–1; `1` turns it off). |
+| `CHUNK_QUALITY_SOLE_CHUNK_MIN_WORDS` | `2` | words of 3+ letters a version's only chunk needs to be flagged instead of rejected (≥ 0; `0` turns the exception off). |
 
 A threshold of `0` turns a minimum rule off. Values are parsed in `internal/config` (`WorkerConfig.ChunkQuality`) and validated in `ValidateWorker` (out-of-range or unparsable → startup error, like `EMBEDDINGS_BATCH`). `.env.example` and the README configuration tables are updated. The package takes a `quality.Config` struct, and `quality.DefaultConfig()` returns the defaults so tests and the config loader share them.
 
@@ -135,6 +146,55 @@ func Assess(cfg Config, chunks []Input) []Assessment // len(out) == len(chunks),
 - **Embedding** (`internal/processing/embedding/embedding.go`): the pending query embeds only chunks with `quality IN (accepted, flagged)`. Rejected chunks, and chunks not yet assessed, are never embedded.
 - **Search** (`internal/modules/search/repository.go`, `hitFrom`): add `AND c.quality IN ('accepted', 'flagged')`. This is a safety net: rejected chunks already have no embedding. It is a cheap check on the joined row and does not affect HNSW index use. Flagged chunks are returned like accepted ones.
 
+### Search: minimum score (API)
+
+- New API setting `SEARCH_MIN_SCORE` (cosine similarity, 0–1, default `0.6`). The default was chosen from the owner's data, where the one relevant hit for `q=meeting` scored 0.663 and every irrelevant one scored 0.602 or less. Scores depend on the embedding model, so the README says to re-tune it whenever `EMBEDDINGS_URL` points at a different model. `0` turns the cutoff off. Validated at startup (out of range → error).
+- New query parameter `minScore` (0–1) overrides it per request. Invalid values → `400 invalid_search`.
+- Applied **in Go after the SQL**, not in SQL: the HNSW query and its exact re-run stay as they are, and the re-run decision (`len(hits) < limit`) uses the count **before** the cutoff. Otherwise every cut result would trigger a pointless exact scan. Hits below the cutoff are removed and the ranks renumbered from 1. The stored `Search.result_count` and `SearchResult` rows hold what was returned (after the cutoff). `storedParams` gains `minScore` (the applied value).
+- In `groupBy=version` mode it applies the same way to each version's best chunk.
+
+### Search response (DTOs, `internal/modules/search/controller.go`, OpenAPI)
+
+```json
+{
+  "searchId": "…",
+  "query": "meeting",
+  "params": {
+    "limit": 10, "minScore": 0.6, "allVersions": true, "groupBy": "chunk",
+    "contentTypes": [], "metadata": []
+  },
+  "count": 1,
+  "stats": { "versionsSearched": 11, "belowMinScore": 9 },
+  "notice": null,
+  "results": [
+    {
+      "rank": 1, "score": 0.663,
+      "chunk": {
+        "position": 0, "content": "Please wait until a meeting host brings you into the call",
+        "headings": [], "pages": [1],
+        "quality": { "verdict": "accepted", "reasons": [] }
+      },
+      "version": { "id": "…", "contentType": "image/png", "createdAt": "…", "readUrl": "…" },
+      "object": { "key": "meeting" },
+      "metadata": { "encodingFormat": "image/png", "wordCount": 11 }
+    }
+  ]
+}
+```
+
+- `query`, `params`: the trimmed query and the parameters as applied, including defaults (same shape as `storedParams`).
+- `count`: `len(results)`.
+- `stats.versionsSearched`: how many versions were in scope (rows of the `sources` CTE, the same filters and scope as the hit query, before content-type and metadata filters on chunks are applied). Computed by one extra `SELECT count(*)` over the same CTEs in the same read-only transaction. `stats.belowMinScore`: how many hits the cutoff removed.
+- `chunk.quality`: `verdict` (`accepted` or `flagged`; rejected chunks are never returned) and `reasons` (the stored reasons; `[]` when accepted). This gives callers a reason to treat a flagged hit with care, without changing its rank.
+- `notice`: `null`, or a short, fixed machine code with a message that explains an empty result:
+  - `no_searchable_versions`: `versionsSearched` is 0;
+  - `current_versions_have_no_text`: `allVersions=false`, no hits, and some object in scope has an older completed version with chunks. The message suggests `allVersions=true`. (Found by the same extra count query: versions with chunks across all versions vs. current ones. This is the owner's case: 16 uploads under one key, and the newest has no text.)
+  - `all_below_min_score`: hits were found but all fell under the cutoff. The message names the applied `minScore`.
+  Codes and messages are constants. The notice is only informational: the status stays 200.
+- The `Hit` struct gains `Quality` and `QualityReasons`, and the SQL selects `c.quality, c.quality_reasons`.
+- `internal/modules/docs/openapi.yaml`: `SearchResponse` and `SearchHit` are updated with the new fields, the `minScore` parameter, and a `ChunkQuality` schema. The description says that rejected chunks are never searched.
+- Additive only: no existing field changes name or type.
+
 ### Inspecting
 
 ```sql
@@ -151,6 +211,7 @@ The database schema guide (`docs/database-schema.md`) documents the two fields a
 
 One case per rule, triggering and not triggering at the boundary: `min_chars`, `min_tokens`, `alpha_ratio`, `numeric_only` ("2024-01-05", "10:45 AM", "12 / 03 / 2024", "lundi 5 mars 2024" rejected; "5 apples" kept; a long table body such as several rows of "Jan 2024 | 1,234 | 5,678 | 12.5%" kept, only flagged by `alpha_ratio`), `repeated` ("Page 3 of 12" ×3 rejected, ×2 kept, a long repeated paragraph kept), `stopword_ratio` (EN and FR), `ocr_short_tokens`, `ocr_mixed_tokens`. Plus:
 
+- sole short chunk: a version's only chunk "A Software Factory Circa 2022" is flagged; "Ö i" is rejected; the same caption alongside other chunks is rejected; the exception turned off with `0`;
 - heading stripping: a long heading over a two-word body is rejected; a heading that doesn't match the first line is not stripped;
 - several failing rules on one chunk all appear in order, and the verdict is the most severe;
 - `Enabled=false` and each rule's "off" value;
@@ -180,9 +241,23 @@ These use the existing fake embedder, which maps text to fixed vectors, so the "
 6. **Safety net**: a chunk marked `rejected`, or not assessed yet, but given an embedding by hand is never returned.
 7. **Tables stay searchable**: a number-heavy table chunk nearest to the query is still returned (flagged, not rejected), while a short timestamp chunk in the same version is not.
 
+8. **Owner's real case (recorded vectors)**: `internal/modules/search/testdata/meeting_case.json` holds the query `meeting` and these chunks with their vectors, recorded once from the Compose embeddings server (like the docling fixtures, with a README telling how to re-record):
+   - "Please wait until a meeting host brings you into the call" (relevant)
+   - "Ö i"
+   - "A Software Factory Circa 2022"
+   - the generic French CRM lines ("Historique des leads…", "Contact Data / Démographique…")
+   - one generic spec paragraph
+
+   **No personal data** goes into the fixture: no names, emails, phone numbers or CV text. The test uses a fake embedder that returns the recorded vectors for the recorded texts. Assertions:
+   - without the filter and cutoff, "Ö i" is #2;
+   - with the quality verdicts, "Ö i" is gone and the caption is still present (flagged);
+   - with `minScore=0.6`, only the relevant chunk is returned, and `stats.belowMinScore` matches.
+9. **Empty-result notices**: an object whose newest completed version has no chunks while an older one does gives `current_versions_have_no_text`; a cutoff that removes everything gives `all_below_min_score`; an empty bucket gives `no_searchable_versions`.
+10. **Response shape**: `query`, `params` (with defaults), `count`, `stats`, and `chunk.quality` with reasons for a flagged hit. Existing fields are unchanged. The `minScore` parameter is parsed and validated (`params_test.go`).
+
 ### Config (`internal/config/config_test.go`)
 
-Defaults, overrides, and each invalid value (negative, ratio > 1, unparsable) producing a startup error.
+Defaults, overrides, and each invalid value (negative, ratio > 1, unparsable) producing a startup error, for both the `CHUNK_QUALITY_*` worker settings and `SEARCH_MIN_SCORE`.
 
 ## Left to the builder
 
