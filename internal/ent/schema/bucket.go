@@ -29,6 +29,7 @@ func (Bucket) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.To("objects", Object.Type),
 		edge.To("search_keys", SearchKey.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("searches", Search.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.From("group", Group.Type).Ref("buckets").Unique().Required(),
 	}
 }

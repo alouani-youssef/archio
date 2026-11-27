@@ -247,6 +247,44 @@ var (
 			},
 		},
 	}
+	// SearchesColumns holds the columns for the "searches" table.
+	SearchesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "query", Type: field.TypeString, Size: 2147483647},
+		{Name: "params", Type: field.TypeJSON},
+		{Name: "result_count", Type: field.TypeInt},
+		{Name: "latency_ms", Type: field.TypeInt},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "bucket_searches", Type: field.TypeInt},
+		{Name: "search_key_searches", Type: field.TypeUUID},
+	}
+	// SearchesTable holds the schema information for the "searches" table.
+	SearchesTable = &schema.Table{
+		Name:       "searches",
+		Columns:    SearchesColumns,
+		PrimaryKey: []*schema.Column{SearchesColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "searches_buckets_searches",
+				Columns:    []*schema.Column{SearchesColumns[6]},
+				RefColumns: []*schema.Column{BucketsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "searches_search_keys_searches",
+				Columns:    []*schema.Column{SearchesColumns[7]},
+				RefColumns: []*schema.Column{SearchKeysColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "search_created_at_bucket_searches",
+				Unique:  false,
+				Columns: []*schema.Column{SearchesColumns[5], SearchesColumns[6]},
+			},
+		},
+	}
 	// SearchKeysColumns holds the columns for the "search_keys" table.
 	SearchKeysColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -269,6 +307,36 @@ var (
 				Columns:    []*schema.Column{SearchKeysColumns[7]},
 				RefColumns: []*schema.Column{BucketsColumns[0]},
 				OnDelete:   schema.Cascade,
+			},
+		},
+	}
+	// SearchResultsColumns holds the columns for the "search_results" table.
+	SearchResultsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "rank", Type: field.TypeInt},
+		{Name: "score", Type: field.TypeFloat64},
+		{Name: "version_id", Type: field.TypeUUID},
+		{Name: "chunk_position", Type: field.TypeInt},
+		{Name: "search_results", Type: field.TypeUUID},
+	}
+	// SearchResultsTable holds the schema information for the "search_results" table.
+	SearchResultsTable = &schema.Table{
+		Name:       "search_results",
+		Columns:    SearchResultsColumns,
+		PrimaryKey: []*schema.Column{SearchResultsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "search_results_searches_results",
+				Columns:    []*schema.Column{SearchResultsColumns[5]},
+				RefColumns: []*schema.Column{SearchesColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "searchresult_rank_search_results",
+				Unique:  true,
+				Columns: []*schema.Column{SearchResultsColumns[1], SearchResultsColumns[5]},
 			},
 		},
 	}
@@ -358,7 +426,9 @@ var (
 		MetaDataTable,
 		ObjectsTable,
 		ObjectVersionsTable,
+		SearchesTable,
 		SearchKeysTable,
+		SearchResultsTable,
 		VersionContentTable,
 		VersionProcessingTable,
 	}
@@ -373,7 +443,10 @@ func init() {
 	ObjectsTable.ForeignKeys[0].RefTable = BucketsTable
 	ObjectsTable.ForeignKeys[1].RefTable = ObjectVersionsTable
 	ObjectVersionsTable.ForeignKeys[0].RefTable = ObjectsTable
+	SearchesTable.ForeignKeys[0].RefTable = BucketsTable
+	SearchesTable.ForeignKeys[1].RefTable = SearchKeysTable
 	SearchKeysTable.ForeignKeys[0].RefTable = BucketsTable
+	SearchResultsTable.ForeignKeys[0].RefTable = SearchesTable
 	VersionContentTable.ForeignKeys[0].RefTable = ObjectVersionsTable
 	VersionContentTable.Annotation = &entsql.Annotation{
 		Table: "version_content",

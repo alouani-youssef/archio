@@ -5,6 +5,7 @@ package ent
 import (
 	"archio/internal/ent/bucket"
 	"archio/internal/ent/predicate"
+	"archio/internal/ent/search"
 	"archio/internal/ent/searchkey"
 	"context"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/google/uuid"
 )
 
 // SearchKeyUpdate is the builder for updating SearchKey entities.
@@ -122,6 +124,21 @@ func (_u *SearchKeyUpdate) SetBucket(v *Bucket) *SearchKeyUpdate {
 	return _u.SetBucketID(v.ID)
 }
 
+// AddSearchIDs adds the "searches" edge to the Search entity by IDs.
+func (_u *SearchKeyUpdate) AddSearchIDs(ids ...uuid.UUID) *SearchKeyUpdate {
+	_u.mutation.AddSearchIDs(ids...)
+	return _u
+}
+
+// AddSearches adds the "searches" edges to the Search entity.
+func (_u *SearchKeyUpdate) AddSearches(v ...*Search) *SearchKeyUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddSearchIDs(ids...)
+}
+
 // Mutation returns the SearchKeyMutation object of the builder.
 func (_u *SearchKeyUpdate) Mutation() *SearchKeyMutation {
 	return _u.mutation
@@ -131,6 +148,27 @@ func (_u *SearchKeyUpdate) Mutation() *SearchKeyMutation {
 func (_u *SearchKeyUpdate) ClearBucket() *SearchKeyUpdate {
 	_u.mutation.ClearBucket()
 	return _u
+}
+
+// ClearSearches clears all "searches" edges to the Search entity.
+func (_u *SearchKeyUpdate) ClearSearches() *SearchKeyUpdate {
+	_u.mutation.ClearSearches()
+	return _u
+}
+
+// RemoveSearchIDs removes the "searches" edge to Search entities by IDs.
+func (_u *SearchKeyUpdate) RemoveSearchIDs(ids ...uuid.UUID) *SearchKeyUpdate {
+	_u.mutation.RemoveSearchIDs(ids...)
+	return _u
+}
+
+// RemoveSearches removes "searches" edges to Search entities.
+func (_u *SearchKeyUpdate) RemoveSearches(v ...*Search) *SearchKeyUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveSearchIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -238,6 +276,51 @@ func (_u *SearchKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(bucket.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.SearchesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   searchkey.SearchesTable,
+			Columns: []string{searchkey.SearchesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedSearchesIDs(); len(nodes) > 0 && !_u.mutation.SearchesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   searchkey.SearchesTable,
+			Columns: []string{searchkey.SearchesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.SearchesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   searchkey.SearchesTable,
+			Columns: []string{searchkey.SearchesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -358,6 +441,21 @@ func (_u *SearchKeyUpdateOne) SetBucket(v *Bucket) *SearchKeyUpdateOne {
 	return _u.SetBucketID(v.ID)
 }
 
+// AddSearchIDs adds the "searches" edge to the Search entity by IDs.
+func (_u *SearchKeyUpdateOne) AddSearchIDs(ids ...uuid.UUID) *SearchKeyUpdateOne {
+	_u.mutation.AddSearchIDs(ids...)
+	return _u
+}
+
+// AddSearches adds the "searches" edges to the Search entity.
+func (_u *SearchKeyUpdateOne) AddSearches(v ...*Search) *SearchKeyUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddSearchIDs(ids...)
+}
+
 // Mutation returns the SearchKeyMutation object of the builder.
 func (_u *SearchKeyUpdateOne) Mutation() *SearchKeyMutation {
 	return _u.mutation
@@ -367,6 +465,27 @@ func (_u *SearchKeyUpdateOne) Mutation() *SearchKeyMutation {
 func (_u *SearchKeyUpdateOne) ClearBucket() *SearchKeyUpdateOne {
 	_u.mutation.ClearBucket()
 	return _u
+}
+
+// ClearSearches clears all "searches" edges to the Search entity.
+func (_u *SearchKeyUpdateOne) ClearSearches() *SearchKeyUpdateOne {
+	_u.mutation.ClearSearches()
+	return _u
+}
+
+// RemoveSearchIDs removes the "searches" edge to Search entities by IDs.
+func (_u *SearchKeyUpdateOne) RemoveSearchIDs(ids ...uuid.UUID) *SearchKeyUpdateOne {
+	_u.mutation.RemoveSearchIDs(ids...)
+	return _u
+}
+
+// RemoveSearches removes "searches" edges to Search entities.
+func (_u *SearchKeyUpdateOne) RemoveSearches(v ...*Search) *SearchKeyUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveSearchIDs(ids...)
 }
 
 // Where appends a list predicates to the SearchKeyUpdate builder.
@@ -504,6 +623,51 @@ func (_u *SearchKeyUpdateOne) sqlSave(ctx context.Context) (_node *SearchKey, er
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(bucket.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.SearchesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   searchkey.SearchesTable,
+			Columns: []string{searchkey.SearchesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedSearchesIDs(); len(nodes) > 0 && !_u.mutation.SearchesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   searchkey.SearchesTable,
+			Columns: []string{searchkey.SearchesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.SearchesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   searchkey.SearchesTable,
+			Columns: []string{searchkey.SearchesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

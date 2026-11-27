@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
@@ -29,5 +30,8 @@ func (SearchKey) Fields() []ent.Field {
 func (SearchKey) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("bucket", Bucket.Type).Ref("search_keys").Unique().Required(),
+		// Keys are only revoked; the cascade only fires when the bucket (and
+		// with it every key and search) is deleted.
+		edge.To("searches", Search.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }

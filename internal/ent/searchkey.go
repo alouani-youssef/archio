@@ -42,9 +42,11 @@ type SearchKey struct {
 type SearchKeyEdges struct {
 	// Bucket holds the value of the bucket edge.
 	Bucket *Bucket `json:"bucket,omitempty"`
+	// Searches holds the value of the searches edge.
+	Searches []*Search `json:"searches,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [1]bool
+	loadedTypes [2]bool
 }
 
 // BucketOrErr returns the Bucket value or an error if the edge
@@ -56,6 +58,15 @@ func (e SearchKeyEdges) BucketOrErr() (*Bucket, error) {
 		return nil, &NotFoundError{label: bucket.Label}
 	}
 	return nil, &NotLoadedError{edge: "bucket"}
+}
+
+// SearchesOrErr returns the Searches value or an error if the edge
+// was not loaded in eager-loading.
+func (e SearchKeyEdges) SearchesOrErr() ([]*Search, error) {
+	if e.loadedTypes[1] {
+		return e.Searches, nil
+	}
+	return nil, &NotLoadedError{edge: "searches"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -153,6 +164,11 @@ func (_m *SearchKey) Value(name string) (ent.Value, error) {
 // QueryBucket queries the "bucket" edge of the SearchKey entity.
 func (_m *SearchKey) QueryBucket() *BucketQuery {
 	return NewSearchKeyClient(_m.config).QueryBucket(_m)
+}
+
+// QuerySearches queries the "searches" edge of the SearchKey entity.
+func (_m *SearchKey) QuerySearches() *SearchQuery {
+	return NewSearchKeyClient(_m.config).QuerySearches(_m)
 }
 
 // Update returns a builder for updating this SearchKey.

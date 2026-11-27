@@ -40,6 +40,8 @@ func baseValidEnv() MapEnv {
 		"ROOT_USERNAME": "admin",
 		"ROOT_PASSWORD": "secret",
 		"STORAGE_PATH":  "/tmp/archio",
+
+		"EMBEDDINGS_URL": "http://embeddings:80",
 	}
 }
 
@@ -623,8 +625,26 @@ func TestLoadWorker_Embeddings(t *testing.T) {
 		}
 	}
 
-	// The API does not need embeddings settings.
-	if _, err := LoadFrom(baseValidEnv(), LoadOptions{AllowEmptyOptional: true}); err != nil {
-		t.Fatalf("API must not require EMBEDDINGS_URL: %v", err)
+}
+
+func TestLoadFrom_RequiresEmbeddingsURL(t *testing.T) {
+	cfg, err := LoadFrom(baseValidEnv(), LoadOptions{AllowEmptyOptional: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Worker.EmbeddingsURL != "http://embeddings:80" {
+		t.Fatalf("EmbeddingsURL = %q", cfg.Worker.EmbeddingsURL)
+	}
+	missing := baseValidEnv()
+	delete(missing, "EMBEDDINGS_URL")
+	if _, err := LoadFrom(missing, LoadOptions{AllowEmptyOptional: true}); err == nil || !strings.Contains(err.Error(), "EMBEDDINGS_URL") {
+		t.Fatalf("missing url: got %v", err)
+	}
+	for _, v := range []string{"ftp://e", "e:80", "http://"} {
+		env := baseValidEnv()
+		env["EMBEDDINGS_URL"] = v
+		if _, err := LoadFrom(env, LoadOptions{AllowEmptyOptional: true}); err == nil || !strings.Contains(err.Error(), "EMBEDDINGS_URL") {
+			t.Fatalf("%q: got %v, want EMBEDDINGS_URL error", v, err)
+		}
 	}
 }

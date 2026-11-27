@@ -104,6 +104,18 @@ func (f ObjectVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Valu
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ObjectVersionMutation", m)
 }
 
+// The SearchFunc type is an adapter to allow the use of ordinary
+// function as Search mutator.
+type SearchFunc func(context.Context, *ent.SearchMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SearchFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SearchMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SearchMutation", m)
+}
+
 // The SearchKeyFunc type is an adapter to allow the use of ordinary
 // function as SearchKey mutator.
 type SearchKeyFunc func(context.Context, *ent.SearchKeyMutation) (ent.Value, error)
@@ -114,6 +126,18 @@ func (f SearchKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, e
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SearchKeyMutation", m)
+}
+
+// The SearchResultFunc type is an adapter to allow the use of ordinary
+// function as SearchResult mutator.
+type SearchResultFunc func(context.Context, *ent.SearchResultMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SearchResultFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SearchResultMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SearchResultMutation", m)
 }
 
 // The VersionContentFunc type is an adapter to allow the use of ordinary

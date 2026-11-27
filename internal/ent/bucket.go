@@ -42,11 +42,13 @@ type BucketEdges struct {
 	Objects []*Object `json:"objects,omitempty"`
 	// SearchKeys holds the value of the search_keys edge.
 	SearchKeys []*SearchKey `json:"search_keys,omitempty"`
+	// Searches holds the value of the searches edge.
+	Searches []*Search `json:"searches,omitempty"`
 	// Group holds the value of the group edge.
 	Group *Group `json:"group,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [3]bool
+	loadedTypes [4]bool
 }
 
 // ObjectsOrErr returns the Objects value or an error if the edge
@@ -67,12 +69,21 @@ func (e BucketEdges) SearchKeysOrErr() ([]*SearchKey, error) {
 	return nil, &NotLoadedError{edge: "search_keys"}
 }
 
+// SearchesOrErr returns the Searches value or an error if the edge
+// was not loaded in eager-loading.
+func (e BucketEdges) SearchesOrErr() ([]*Search, error) {
+	if e.loadedTypes[2] {
+		return e.Searches, nil
+	}
+	return nil, &NotLoadedError{edge: "searches"}
+}
+
 // GroupOrErr returns the Group value or an error if the edge
 // was not loaded in eager-loading, or loaded but was not found.
 func (e BucketEdges) GroupOrErr() (*Group, error) {
 	if e.Group != nil {
 		return e.Group, nil
-	} else if e.loadedTypes[2] {
+	} else if e.loadedTypes[3] {
 		return nil, &NotFoundError{label: group.Label}
 	}
 	return nil, &NotLoadedError{edge: "group"}
@@ -170,6 +181,11 @@ func (_m *Bucket) QueryObjects() *ObjectQuery {
 // QuerySearchKeys queries the "search_keys" edge of the Bucket entity.
 func (_m *Bucket) QuerySearchKeys() *SearchKeyQuery {
 	return NewBucketClient(_m.config).QuerySearchKeys(_m)
+}
+
+// QuerySearches queries the "searches" edge of the Bucket entity.
+func (_m *Bucket) QuerySearches() *SearchQuery {
+	return NewBucketClient(_m.config).QuerySearches(_m)
 }
 
 // QueryGroup queries the "group" edge of the Bucket entity.

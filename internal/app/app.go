@@ -10,6 +10,7 @@ import (
 	"archio/internal/cache"
 	"archio/internal/config"
 	"archio/internal/database"
+	"archio/internal/embeddings"
 	"archio/internal/events"
 	"archio/internal/middlewares"
 	"archio/internal/modules/admin"
@@ -22,6 +23,10 @@ import (
 	"archio/internal/storage"
 	"github.com/arl/statsviz"
 )
+
+// searchEmbedTimeout bounds embedding one search query, well under the
+// server's write timeout.
+const searchEmbedTimeout = 10 * time.Second
 
 // App owns the infrastructure and transport lifecycles for one API process.
 type App struct {
@@ -95,7 +100,19 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 				MaxUploadBytes: cfg.Storage.MaxUploadBytes,
 			}, keyAuth)
 		},
-		func(m *http.ServeMux) { search.RegisterRoutes(m, client, keyAuth) },
+		func(m *http.ServeMux) {
+			// Not pinged: the API starts and serves everything else while
+			// the embeddings service is down; search answers 503 meanwhile.
+			search.RegisterRoutes(m, search.Deps{
+				Client: client,
+				DB:     connection.DB(),
+				Embedder: embeddings.New(embeddings.Config{
+					BaseURL:    cfg.Worker.EmbeddingsURL,
+					HTTPClient: &http.Client{Timeout: searchEmbedTimeout},
+				}),
+				PublicBaseURL: cfg.Storage.PublicBaseURL,
+			}, keyAuth)
+		},
 		docs.RegisterRoutes,
 	)
 	if cfg.App.IsDev {

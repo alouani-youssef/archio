@@ -19,7 +19,9 @@ import (
 	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
+	"archio/internal/ent/search"
 	"archio/internal/ent/searchkey"
+	"archio/internal/ent/searchresult"
 	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 
@@ -51,8 +53,12 @@ type Client struct {
 	Object *ObjectClient
 	// ObjectVersion is the client for interacting with the ObjectVersion builders.
 	ObjectVersion *ObjectVersionClient
+	// Search is the client for interacting with the Search builders.
+	Search *SearchClient
 	// SearchKey is the client for interacting with the SearchKey builders.
 	SearchKey *SearchKeyClient
+	// SearchResult is the client for interacting with the SearchResult builders.
+	SearchResult *SearchResultClient
 	// VersionContent is the client for interacting with the VersionContent builders.
 	VersionContent *VersionContentClient
 	// VersionProcessing is the client for interacting with the VersionProcessing builders.
@@ -76,7 +82,9 @@ func (c *Client) init() {
 	c.MetaData = NewMetaDataClient(c.config)
 	c.Object = NewObjectClient(c.config)
 	c.ObjectVersion = NewObjectVersionClient(c.config)
+	c.Search = NewSearchClient(c.config)
 	c.SearchKey = NewSearchKeyClient(c.config)
+	c.SearchResult = NewSearchResultClient(c.config)
 	c.VersionContent = NewVersionContentClient(c.config)
 	c.VersionProcessing = NewVersionProcessingClient(c.config)
 }
@@ -179,7 +187,9 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		MetaData:          NewMetaDataClient(cfg),
 		Object:            NewObjectClient(cfg),
 		ObjectVersion:     NewObjectVersionClient(cfg),
+		Search:            NewSearchClient(cfg),
 		SearchKey:         NewSearchKeyClient(cfg),
+		SearchResult:      NewSearchResultClient(cfg),
 		VersionContent:    NewVersionContentClient(cfg),
 		VersionProcessing: NewVersionProcessingClient(cfg),
 	}, nil
@@ -209,7 +219,9 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		MetaData:          NewMetaDataClient(cfg),
 		Object:            NewObjectClient(cfg),
 		ObjectVersion:     NewObjectVersionClient(cfg),
+		Search:            NewSearchClient(cfg),
 		SearchKey:         NewSearchKeyClient(cfg),
+		SearchResult:      NewSearchResultClient(cfg),
 		VersionContent:    NewVersionContentClient(cfg),
 		VersionProcessing: NewVersionProcessingClient(cfg),
 	}, nil
@@ -242,7 +254,8 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.ApiKey, c.Bucket, c.Chunk, c.ExactSearchValue, c.Group, c.MetaData, c.Object,
-		c.ObjectVersion, c.SearchKey, c.VersionContent, c.VersionProcessing,
+		c.ObjectVersion, c.Search, c.SearchKey, c.SearchResult, c.VersionContent,
+		c.VersionProcessing,
 	} {
 		n.Use(hooks...)
 	}
@@ -253,7 +266,8 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.ApiKey, c.Bucket, c.Chunk, c.ExactSearchValue, c.Group, c.MetaData, c.Object,
-		c.ObjectVersion, c.SearchKey, c.VersionContent, c.VersionProcessing,
+		c.ObjectVersion, c.Search, c.SearchKey, c.SearchResult, c.VersionContent,
+		c.VersionProcessing,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -278,8 +292,12 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Object.mutate(ctx, m)
 	case *ObjectVersionMutation:
 		return c.ObjectVersion.mutate(ctx, m)
+	case *SearchMutation:
+		return c.Search.mutate(ctx, m)
 	case *SearchKeyMutation:
 		return c.SearchKey.mutate(ctx, m)
+	case *SearchResultMutation:
+		return c.SearchResult.mutate(ctx, m)
 	case *VersionContentMutation:
 		return c.VersionContent.mutate(ctx, m)
 	case *VersionProcessingMutation:
@@ -571,6 +589,22 @@ func (c *BucketClient) QuerySearchKeys(_m *Bucket) *SearchKeyQuery {
 			sqlgraph.From(bucket.Table, bucket.FieldID, id),
 			sqlgraph.To(searchkey.Table, searchkey.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, bucket.SearchKeysTable, bucket.SearchKeysColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QuerySearches queries the searches edge of a Bucket.
+func (c *BucketClient) QuerySearches(_m *Bucket) *SearchQuery {
+	query := (&SearchClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(bucket.Table, bucket.FieldID, id),
+			sqlgraph.To(search.Table, search.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, bucket.SearchesTable, bucket.SearchesColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -1657,6 +1691,187 @@ func (c *ObjectVersionClient) mutate(ctx context.Context, m *ObjectVersionMutati
 	}
 }
 
+// SearchClient is a client for the Search schema.
+type SearchClient struct {
+	config
+}
+
+// NewSearchClient returns a client for the Search from the given config.
+func NewSearchClient(c config) *SearchClient {
+	return &SearchClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `search.Hooks(f(g(h())))`.
+func (c *SearchClient) Use(hooks ...Hook) {
+	c.hooks.Search = append(c.hooks.Search, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `search.Intercept(f(g(h())))`.
+func (c *SearchClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Search = append(c.inters.Search, interceptors...)
+}
+
+// Create returns a builder for creating a Search entity.
+func (c *SearchClient) Create() *SearchCreate {
+	mutation := newSearchMutation(c.config, OpCreate)
+	return &SearchCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Search entities.
+func (c *SearchClient) CreateBulk(builders ...*SearchCreate) *SearchCreateBulk {
+	return &SearchCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SearchClient) MapCreateBulk(slice any, setFunc func(*SearchCreate, int)) *SearchCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SearchCreateBulk{err: fmt.Errorf("calling to SearchClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SearchCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SearchCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Search.
+func (c *SearchClient) Update() *SearchUpdate {
+	mutation := newSearchMutation(c.config, OpUpdate)
+	return &SearchUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SearchClient) UpdateOne(_m *Search) *SearchUpdateOne {
+	mutation := newSearchMutation(c.config, OpUpdateOne, withSearch(_m))
+	return &SearchUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SearchClient) UpdateOneID(id uuid.UUID) *SearchUpdateOne {
+	mutation := newSearchMutation(c.config, OpUpdateOne, withSearchID(id))
+	return &SearchUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Search.
+func (c *SearchClient) Delete() *SearchDelete {
+	mutation := newSearchMutation(c.config, OpDelete)
+	return &SearchDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SearchClient) DeleteOne(_m *Search) *SearchDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SearchClient) DeleteOneID(id uuid.UUID) *SearchDeleteOne {
+	builder := c.Delete().Where(search.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SearchDeleteOne{builder}
+}
+
+// Query returns a query builder for Search.
+func (c *SearchClient) Query() *SearchQuery {
+	return &SearchQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSearch},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Search entity by its id.
+func (c *SearchClient) Get(ctx context.Context, id uuid.UUID) (*Search, error) {
+	return c.Query().Where(search.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SearchClient) GetX(ctx context.Context, id uuid.UUID) *Search {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryBucket queries the bucket edge of a Search.
+func (c *SearchClient) QueryBucket(_m *Search) *BucketQuery {
+	query := (&BucketClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(search.Table, search.FieldID, id),
+			sqlgraph.To(bucket.Table, bucket.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, search.BucketTable, search.BucketColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QuerySearchKey queries the search_key edge of a Search.
+func (c *SearchClient) QuerySearchKey(_m *Search) *SearchKeyQuery {
+	query := (&SearchKeyClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(search.Table, search.FieldID, id),
+			sqlgraph.To(searchkey.Table, searchkey.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, search.SearchKeyTable, search.SearchKeyColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryResults queries the results edge of a Search.
+func (c *SearchClient) QueryResults(_m *Search) *SearchResultQuery {
+	query := (&SearchResultClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(search.Table, search.FieldID, id),
+			sqlgraph.To(searchresult.Table, searchresult.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, search.ResultsTable, search.ResultsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SearchClient) Hooks() []Hook {
+	return c.hooks.Search
+}
+
+// Interceptors returns the client interceptors.
+func (c *SearchClient) Interceptors() []Interceptor {
+	return c.inters.Search
+}
+
+func (c *SearchClient) mutate(ctx context.Context, m *SearchMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SearchCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SearchUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SearchUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SearchDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown Search mutation op: %q", m.Op())
+	}
+}
+
 // SearchKeyClient is a client for the SearchKey schema.
 type SearchKeyClient struct {
 	config
@@ -1781,6 +1996,22 @@ func (c *SearchKeyClient) QueryBucket(_m *SearchKey) *BucketQuery {
 	return query
 }
 
+// QuerySearches queries the searches edge of a SearchKey.
+func (c *SearchKeyClient) QuerySearches(_m *SearchKey) *SearchQuery {
+	query := (&SearchClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(searchkey.Table, searchkey.FieldID, id),
+			sqlgraph.To(search.Table, search.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, searchkey.SearchesTable, searchkey.SearchesColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *SearchKeyClient) Hooks() []Hook {
 	return c.hooks.SearchKey
@@ -1803,6 +2034,155 @@ func (c *SearchKeyClient) mutate(ctx context.Context, m *SearchKeyMutation) (Val
 		return (&SearchKeyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown SearchKey mutation op: %q", m.Op())
+	}
+}
+
+// SearchResultClient is a client for the SearchResult schema.
+type SearchResultClient struct {
+	config
+}
+
+// NewSearchResultClient returns a client for the SearchResult from the given config.
+func NewSearchResultClient(c config) *SearchResultClient {
+	return &SearchResultClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `searchresult.Hooks(f(g(h())))`.
+func (c *SearchResultClient) Use(hooks ...Hook) {
+	c.hooks.SearchResult = append(c.hooks.SearchResult, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `searchresult.Intercept(f(g(h())))`.
+func (c *SearchResultClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SearchResult = append(c.inters.SearchResult, interceptors...)
+}
+
+// Create returns a builder for creating a SearchResult entity.
+func (c *SearchResultClient) Create() *SearchResultCreate {
+	mutation := newSearchResultMutation(c.config, OpCreate)
+	return &SearchResultCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SearchResult entities.
+func (c *SearchResultClient) CreateBulk(builders ...*SearchResultCreate) *SearchResultCreateBulk {
+	return &SearchResultCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SearchResultClient) MapCreateBulk(slice any, setFunc func(*SearchResultCreate, int)) *SearchResultCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SearchResultCreateBulk{err: fmt.Errorf("calling to SearchResultClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SearchResultCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SearchResultCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SearchResult.
+func (c *SearchResultClient) Update() *SearchResultUpdate {
+	mutation := newSearchResultMutation(c.config, OpUpdate)
+	return &SearchResultUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SearchResultClient) UpdateOne(_m *SearchResult) *SearchResultUpdateOne {
+	mutation := newSearchResultMutation(c.config, OpUpdateOne, withSearchResult(_m))
+	return &SearchResultUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SearchResultClient) UpdateOneID(id int) *SearchResultUpdateOne {
+	mutation := newSearchResultMutation(c.config, OpUpdateOne, withSearchResultID(id))
+	return &SearchResultUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SearchResult.
+func (c *SearchResultClient) Delete() *SearchResultDelete {
+	mutation := newSearchResultMutation(c.config, OpDelete)
+	return &SearchResultDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SearchResultClient) DeleteOne(_m *SearchResult) *SearchResultDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SearchResultClient) DeleteOneID(id int) *SearchResultDeleteOne {
+	builder := c.Delete().Where(searchresult.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SearchResultDeleteOne{builder}
+}
+
+// Query returns a query builder for SearchResult.
+func (c *SearchResultClient) Query() *SearchResultQuery {
+	return &SearchResultQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSearchResult},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SearchResult entity by its id.
+func (c *SearchResultClient) Get(ctx context.Context, id int) (*SearchResult, error) {
+	return c.Query().Where(searchresult.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SearchResultClient) GetX(ctx context.Context, id int) *SearchResult {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QuerySearch queries the search edge of a SearchResult.
+func (c *SearchResultClient) QuerySearch(_m *SearchResult) *SearchQuery {
+	query := (&SearchClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(searchresult.Table, searchresult.FieldID, id),
+			sqlgraph.To(search.Table, search.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, searchresult.SearchTable, searchresult.SearchColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SearchResultClient) Hooks() []Hook {
+	return c.hooks.SearchResult
+}
+
+// Interceptors returns the client interceptors.
+func (c *SearchResultClient) Interceptors() []Interceptor {
+	return c.inters.SearchResult
+}
+
+func (c *SearchResultClient) mutate(ctx context.Context, m *SearchResultMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SearchResultCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SearchResultUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SearchResultUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SearchResultDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SearchResult mutation op: %q", m.Op())
 	}
 }
 
@@ -2124,10 +2504,11 @@ func (c *VersionProcessingClient) mutate(ctx context.Context, m *VersionProcessi
 type (
 	hooks struct {
 		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object, ObjectVersion,
-		SearchKey, VersionContent, VersionProcessing []ent.Hook
+		Search, SearchKey, SearchResult, VersionContent, VersionProcessing []ent.Hook
 	}
 	inters struct {
 		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object, ObjectVersion,
-		SearchKey, VersionContent, VersionProcessing []ent.Interceptor
+		Search, SearchKey, SearchResult, VersionContent,
+		VersionProcessing []ent.Interceptor
 	}
 )

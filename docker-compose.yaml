@@ -78,6 +78,8 @@ services:
       ROOT_USERNAME: ${ROOT_USERNAME:-}
       ROOT_PASSWORD: ${ROOT_PASSWORD:-}
       WORKER_RETRY_DELAYS: ${WORKER_RETRY_DELAYS:-5s,30s,2m}
+      # No depends_on: the API starts without embeddings; /v1/search answers 503 until it is up.
+      EMBEDDINGS_URL: http://embeddings:80
     volumes:
       - object_data:/data/objects
     depends_on:

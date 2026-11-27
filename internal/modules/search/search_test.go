@@ -37,9 +37,10 @@ type env struct {
 
 func setup(t *testing.T) *env {
 	t.Helper()
-	client := testutil.OpenDB(t)
+	conn := testutil.OpenConn(t)
+	client := conn.Client()
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, client, fakeAuth)
+	RegisterRoutes(mux, Deps{Client: client, DB: conn.DB(), Embedder: &fakeEmbedder{}, PublicBaseURL: testBaseURL}, fakeAuth)
 	ctx := context.Background()
 	e := &env{client: client, h: mux}
 	var err error
@@ -199,8 +200,7 @@ func TestSearchKeys_DeletedWithBucket(t *testing.T) {
 func TestSearchKeyAuth_Rejections(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
-	mux := http.NewServeMux()
-	RegisterRoutes(mux, e.client, fakeAuth)
+	mux := e.h.(*http.ServeMux)
 	// A group-key protected route for the sk_ -> ak_ check.
 	mux.Handle("GET /v1/buckets", middlewares.APIKeyAuth(denyAll{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("handler must not run")
@@ -244,7 +244,7 @@ func TestSearchKeyAuth_Rejections(t *testing.T) {
 		{"no header", "/v1/search", "", 401},
 		{"empty token", "/v1/search", "Bearer ", 401},
 		{"uppercase prefix", "/v1/search", "Bearer SK_" + sk[3:], 401},
-		{"valid sk reaches placeholder", "/v1/search", "Bearer " + sk, 501},
+		{"valid sk reaches search", "/v1/search", "Bearer " + sk, 400}, // no q
 	}
 	for _, c := range cases {
 		if got := call(c.path, c.authz); got != c.want {

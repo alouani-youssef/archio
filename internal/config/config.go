@@ -118,7 +118,8 @@ type WorkerConfig struct {
 	// DoclingConcurrency is the number of conversions handled at once.
 	DoclingConcurrency int
 
-	// EmbeddingsURL is the base URL of the text embeddings server. Required by the worker only.
+	// EmbeddingsURL is the base URL of the text embeddings server. Required
+	// by the worker (chunk embeddings) and the API (search queries).
 	EmbeddingsURL string
 	// EmbeddingsBatch is the number of chunks embedded and written together.
 	EmbeddingsBatch int
@@ -221,6 +222,8 @@ func Validate(cfg Config) error {
 		errs = append(errs, fmt.Errorf("MAX_UPLOAD_BYTES must be > 0, got: %d", cfg.Storage.MaxUploadBytes))
 	}
 	errs = append(errs, validateRetryDelays(cfg.Worker.RetryDelays)...)
+	// The API embeds search queries; it starts even while the service is down.
+	errs = append(errs, validateServiceURL("EMBEDDINGS_URL", cfg.Worker.EmbeddingsURL)...)
 
 	return joinErrors(errs)
 }

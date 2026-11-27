@@ -6,6 +6,7 @@ import (
 	"archio/internal/ent/bucket"
 	"archio/internal/ent/group"
 	"archio/internal/ent/object"
+	"archio/internal/ent/search"
 	"archio/internal/ent/searchkey"
 	"context"
 	"errors"
@@ -116,6 +117,21 @@ func (_c *BucketCreate) AddSearchKeys(v ...*SearchKey) *BucketCreate {
 		ids[i] = v[i].ID
 	}
 	return _c.AddSearchKeyIDs(ids...)
+}
+
+// AddSearchIDs adds the "searches" edge to the Search entity by IDs.
+func (_c *BucketCreate) AddSearchIDs(ids ...uuid.UUID) *BucketCreate {
+	_c.mutation.AddSearchIDs(ids...)
+	return _c
+}
+
+// AddSearches adds the "searches" edges to the Search entity.
+func (_c *BucketCreate) AddSearches(v ...*Search) *BucketCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddSearchIDs(ids...)
 }
 
 // SetGroupID sets the "group" edge to the Group entity by ID.
@@ -272,6 +288,22 @@ func (_c *BucketCreate) createSpec() (*Bucket, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.SearchesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   bucket.SearchesTable,
+			Columns: []string{bucket.SearchesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

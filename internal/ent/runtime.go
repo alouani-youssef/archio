@@ -12,7 +12,9 @@ import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/schema"
+	"archio/internal/ent/search"
 	"archio/internal/ent/searchkey"
+	"archio/internal/ent/searchresult"
 	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 	"time"
@@ -170,6 +172,28 @@ func init() {
 	objectversionDescID := objectversionFields[0].Descriptor()
 	// objectversion.DefaultID holds the default value on creation for the id field.
 	objectversion.DefaultID = objectversionDescID.Default.(func() uuid.UUID)
+	searchFields := schema.Search{}.Fields()
+	_ = searchFields
+	// searchDescQuery is the schema descriptor for query field.
+	searchDescQuery := searchFields[1].Descriptor()
+	// search.QueryValidator is a validator for the "query" field. It is called by the builders before save.
+	search.QueryValidator = searchDescQuery.Validators[0].(func(string) error)
+	// searchDescResultCount is the schema descriptor for result_count field.
+	searchDescResultCount := searchFields[3].Descriptor()
+	// search.ResultCountValidator is a validator for the "result_count" field. It is called by the builders before save.
+	search.ResultCountValidator = searchDescResultCount.Validators[0].(func(int) error)
+	// searchDescLatencyMs is the schema descriptor for latency_ms field.
+	searchDescLatencyMs := searchFields[4].Descriptor()
+	// search.LatencyMsValidator is a validator for the "latency_ms" field. It is called by the builders before save.
+	search.LatencyMsValidator = searchDescLatencyMs.Validators[0].(func(int) error)
+	// searchDescCreatedAt is the schema descriptor for created_at field.
+	searchDescCreatedAt := searchFields[5].Descriptor()
+	// search.DefaultCreatedAt holds the default value on creation for the created_at field.
+	search.DefaultCreatedAt = searchDescCreatedAt.Default.(func() time.Time)
+	// searchDescID is the schema descriptor for id field.
+	searchDescID := searchFields[0].Descriptor()
+	// search.DefaultID holds the default value on creation for the id field.
+	search.DefaultID = searchDescID.Default.(func() uuid.UUID)
 	searchkeyFields := schema.SearchKey{}.Fields()
 	_ = searchkeyFields
 	// searchkeyDescName is the schema descriptor for name field.
@@ -192,6 +216,16 @@ func init() {
 	searchkeyDescID := searchkeyFields[0].Descriptor()
 	// searchkey.DefaultID holds the default value on creation for the id field.
 	searchkey.DefaultID = searchkeyDescID.Default.(func() uuid.UUID)
+	searchresultFields := schema.SearchResult{}.Fields()
+	_ = searchresultFields
+	// searchresultDescRank is the schema descriptor for rank field.
+	searchresultDescRank := searchresultFields[0].Descriptor()
+	// searchresult.RankValidator is a validator for the "rank" field. It is called by the builders before save.
+	searchresult.RankValidator = searchresultDescRank.Validators[0].(func(int) error)
+	// searchresultDescChunkPosition is the schema descriptor for chunk_position field.
+	searchresultDescChunkPosition := searchresultFields[3].Descriptor()
+	// searchresult.ChunkPositionValidator is a validator for the "chunk_position" field. It is called by the builders before save.
+	searchresult.ChunkPositionValidator = searchresultDescChunkPosition.Validators[0].(func(int) error)
 	versioncontentFields := schema.VersionContent{}.Fields()
 	_ = versioncontentFields
 	// versioncontentDescCreatedAt is the schema descriptor for created_at field.

@@ -29,6 +29,8 @@ const (
 	FieldRevokedAt = "revoked_at"
 	// EdgeBucket holds the string denoting the bucket edge name in mutations.
 	EdgeBucket = "bucket"
+	// EdgeSearches holds the string denoting the searches edge name in mutations.
+	EdgeSearches = "searches"
 	// Table holds the table name of the searchkey in the database.
 	Table = "search_keys"
 	// BucketTable is the table that holds the bucket relation/edge.
@@ -38,6 +40,13 @@ const (
 	BucketInverseTable = "buckets"
 	// BucketColumn is the table column denoting the bucket relation/edge.
 	BucketColumn = "bucket_search_keys"
+	// SearchesTable is the table that holds the searches relation/edge.
+	SearchesTable = "searches"
+	// SearchesInverseTable is the table name for the Search entity.
+	// It exists in this package in order to avoid circular dependency with the "search" package.
+	SearchesInverseTable = "searches"
+	// SearchesColumn is the table column denoting the searches relation/edge.
+	SearchesColumn = "search_key_searches"
 )
 
 // Columns holds all SQL columns for searchkey fields.
@@ -129,10 +138,31 @@ func ByBucketField(field string, opts ...sql.OrderTermOption) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newBucketStep(), sql.OrderByField(field, opts...))
 	}
 }
+
+// BySearchesCount orders the results by searches count.
+func BySearchesCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newSearchesStep(), opts...)
+	}
+}
+
+// BySearches orders the results by searches terms.
+func BySearches(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newSearchesStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newBucketStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(BucketInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.M2O, true, BucketTable, BucketColumn),
+	)
+}
+func newSearchesStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(SearchesInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, SearchesTable, SearchesColumn),
 	)
 }

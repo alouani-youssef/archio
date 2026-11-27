@@ -5,8 +5,10 @@ package ent
 import (
 	"archio/internal/ent/bucket"
 	"archio/internal/ent/predicate"
+	"archio/internal/ent/search"
 	"archio/internal/ent/searchkey"
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"math"
 
@@ -21,13 +23,14 @@ import (
 // SearchKeyQuery is the builder for querying SearchKey entities.
 type SearchKeyQuery struct {
 	config
-	ctx        *QueryContext
-	order      []searchkey.OrderOption
-	inters     []Interceptor
-	predicates []predicate.SearchKey
-	withBucket *BucketQuery
-	withFKs    bool
-	modifiers  []func(*sql.Selector)
+	ctx          *QueryContext
+	order        []searchkey.OrderOption
+	inters       []Interceptor
+	predicates   []predicate.SearchKey
+	withBucket   *BucketQuery
+	withSearches *SearchQuery
+	withFKs      bool
+	modifiers    []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -79,6 +82,28 @@ func (_q *SearchKeyQuery) QueryBucket() *BucketQuery {
 			sqlgraph.From(searchkey.Table, searchkey.FieldID, selector),
 			sqlgraph.To(bucket.Table, bucket.FieldID),
 			sqlgraph.Edge(sqlgraph.M2O, true, searchkey.BucketTable, searchkey.BucketColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QuerySearches chains the current query on the "searches" edge.
+func (_q *SearchKeyQuery) QuerySearches() *SearchQuery {
+	query := (&SearchClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(searchkey.Table, searchkey.FieldID, selector),
+			sqlgraph.To(search.Table, search.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, searchkey.SearchesTable, searchkey.SearchesColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -273,12 +298,13 @@ func (_q *SearchKeyQuery) Clone() *SearchKeyQuery {
 		return nil
 	}
 	return &SearchKeyQuery{
-		config:     _q.config,
-		ctx:        _q.ctx.Clone(),
-		order:      append([]searchkey.OrderOption{}, _q.order...),
-		inters:     append([]Interceptor{}, _q.inters...),
-		predicates: append([]predicate.SearchKey{}, _q.predicates...),
-		withBucket: _q.withBucket.Clone(),
+		config:       _q.config,
+		ctx:          _q.ctx.Clone(),
+		order:        append([]searchkey.OrderOption{}, _q.order...),
+		inters:       append([]Interceptor{}, _q.inters...),
+		predicates:   append([]predicate.SearchKey{}, _q.predicates...),
+		withBucket:   _q.withBucket.Clone(),
+		withSearches: _q.withSearches.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -293,6 +319,17 @@ func (_q *SearchKeyQuery) WithBucket(opts ...func(*BucketQuery)) *SearchKeyQuery
 		opt(query)
 	}
 	_q.withBucket = query
+	return _q
+}
+
+// WithSearches tells the query-builder to eager-load the nodes that are connected to
+// the "searches" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *SearchKeyQuery) WithSearches(opts ...func(*SearchQuery)) *SearchKeyQuery {
+	query := (&SearchClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withSearches = query
 	return _q
 }
 
@@ -375,8 +412,9 @@ func (_q *SearchKeyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Se
 		nodes       = []*SearchKey{}
 		withFKs     = _q.withFKs
 		_spec       = _q.querySpec()
-		loadedTypes = [1]bool{
+		loadedTypes = [2]bool{
 			_q.withBucket != nil,
+			_q.withSearches != nil,
 		}
 	)
 	if _q.withBucket != nil {
@@ -412,6 +450,13 @@ func (_q *SearchKeyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Se
 			return nil, err
 		}
 	}
+	if query := _q.withSearches; query != nil {
+		if err := _q.loadSearches(ctx, query, nodes,
+			func(n *SearchKey) { n.Edges.Searches = []*Search{} },
+			func(n *SearchKey, e *Search) { n.Edges.Searches = append(n.Edges.Searches, e) }); err != nil {
+			return nil, err
+		}
+	}
 	return nodes, nil
 }
 
@@ -444,6 +489,37 @@ func (_q *SearchKeyQuery) loadBucket(ctx context.Context, query *BucketQuery, no
 		for i := range nodes {
 			assign(nodes[i], n)
 		}
+	}
+	return nil
+}
+func (_q *SearchKeyQuery) loadSearches(ctx context.Context, query *SearchQuery, nodes []*SearchKey, init func(*SearchKey), assign func(*SearchKey, *Search)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*SearchKey)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	query.withFKs = true
+	query.Where(predicate.Search(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(searchkey.SearchesColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.search_key_searches
+		if fk == nil {
+			return fmt.Errorf(`foreign-key "search_key_searches" is nil for node %v`, n.ID)
+		}
+		node, ok := nodeids[*fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "search_key_searches" returned %v for node %v`, *fk, n.ID)
+		}
+		assign(node, n)
 	}
 	return nil
 }

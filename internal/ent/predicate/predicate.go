@@ -30,8 +30,14 @@ type Object func(*sql.Selector)
 // ObjectVersion is the predicate function for objectversion builders.
 type ObjectVersion func(*sql.Selector)
 
+// Search is the predicate function for search builders.
+type Search func(*sql.Selector)
+
 // SearchKey is the predicate function for searchkey builders.
 type SearchKey func(*sql.Selector)
+
+// SearchResult is the predicate function for searchresult builders.
+type SearchResult func(*sql.Selector)
 
 // VersionContent is the predicate function for versioncontent builders.
 type VersionContent func(*sql.Selector)

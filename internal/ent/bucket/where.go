@@ -411,6 +411,29 @@ func HasSearchKeysWith(preds ...predicate.SearchKey) predicate.Bucket {
 	})
 }
 
+// HasSearches applies the HasEdge predicate on the "searches" edge.
+func HasSearches() predicate.Bucket {
+	return predicate.Bucket(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, SearchesTable, SearchesColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasSearchesWith applies the HasEdge predicate on the "searches" edge with a given conditions (other predicates).
+func HasSearchesWith(preds ...predicate.Search) predicate.Bucket {
+	return predicate.Bucket(func(s *sql.Selector) {
+		step := newSearchesStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasGroup applies the HasEdge predicate on the "group" edge.
 func HasGroup() predicate.Bucket {
 	return predicate.Bucket(func(s *sql.Selector) {
