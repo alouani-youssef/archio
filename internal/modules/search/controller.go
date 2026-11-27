@@ -5,12 +5,15 @@ import (
 	"time"
 
 	"archio/internal/auth"
+	"archio/internal/chunkquality"
 	apperr "archio/pkg/errors"
 )
 
 type searchController struct {
 	svc           *service
 	publicBaseURL string
+	// minScore is the default minScore (SEARCH_MIN_SCORE).
+	minScore float64
 }
 
 type searchResponse struct {
@@ -29,10 +32,18 @@ type hitResult struct {
 }
 
 type hitChunk struct {
-	Position int      `json:"position"`
-	Content  string   `json:"content"`
-	Headings []string `json:"headings"`
-	Pages    []int    `json:"pages"`
+	Position int          `json:"position"`
+	Content  string       `json:"content"`
+	Headings []string     `json:"headings"`
+	Pages    []int        `json:"pages"`
+	Quality  chunkQuality `json:"quality"`
+}
+
+// chunkQuality is the chunk's quality verdict (accepted or flagged; rejected
+// chunks are never returned) and the rules it failed.
+type chunkQuality struct {
+	Verdict chunkquality.Verdict  `json:"verdict"`
+	Reasons []chunkquality.Reason `json:"reasons"`
 }
 
 type hitVersion struct {
@@ -54,12 +65,12 @@ func (c *searchController) search(w http.ResponseWriter, r *http.Request) {
 		apperr.Write(w, apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid search key"))
 		return
 	}
-	p, err := ParseParams(r.URL.Query())
+	p, err := ParseParams(r.URL.Query(), c.minScore)
 	if err != nil {
 		apperr.Write(w, err)
 		return
 	}
-	id, hits, err := c.svc.run(ctx, pr, p)
+	id, res, err := c.svc.run(ctx, pr, p)
 	if err != nil {
 		if ctx.Err() != nil {
 			return // the caller is gone; nothing to answer
@@ -67,6 +78,7 @@ func (c *searchController) search(w http.ResponseWriter, r *http.Request) {
 		apperr.Write(w, err)
 		return
 	}
+	hits := res.Hits
 	out := searchResponse{Results: make([]hitResult, 0, len(hits))}
 	if id != nil {
 		out.SearchID = id.String()
@@ -81,9 +93,10 @@ func (c *searchController) search(w http.ResponseWriter, r *http.Request) {
 			pages = []int{}
 		}
 		out.Results = append(out.Results, hitResult{
-			Rank:     h.Rank,
-			Score:    h.Score,
-			Chunk:    hitChunk{Position: h.ChunkPosition, Content: h.Content, Headings: headings, Pages: pages},
+			Rank:  h.Rank,
+			Score: h.Score,
+			Chunk: hitChunk{Position: h.ChunkPosition, Content: h.Content, Headings: headings, Pages: pages,
+				Quality: chunkQuality{Verdict: h.Quality, Reasons: h.QualityReasons}},
 			Version:  hitVersion{ID: vid, ContentType: h.ContentType, CreatedAt: h.VersionCreatedAt.UTC(), ReadURL: c.publicBaseURL + "/v1/objects/" + vid},
 			Object:   hitObject{Key: h.ObjectKey},
 			Metadata: h.Metadata,

@@ -114,6 +114,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 				DB:            connection.DB(),
 				Embedder:      embedder,
 				PublicBaseURL: cfg.Storage.PublicBaseURL,
+				MinScore:      cfg.Search.MinScore,
 			}, keyAuth)
 		},
 		docs.RegisterRoutes,

@@ -44,6 +44,20 @@ type Config struct {
 	Auth    AuthConfig
 	Storage StorageConfig
 	Worker  WorkerConfig
+	Search  SearchConfig
+}
+
+// defaultSearchMinScore is the default SEARCH_MIN_SCORE. It was tuned on the
+// granite-embedding-278m-multilingual model; re-tune it with another model.
+const defaultSearchMinScore = 0.6
+
+// SearchConfig tunes GET /v1/search.
+type SearchConfig struct {
+	// MinScore is the default cosine similarity below which hits are dropped
+	// (SEARCH_MIN_SCORE, 0 to 1; 0 turns the cutoff off).
+	MinScore float64
+	// minScoreErr is set when SEARCH_MIN_SCORE does not parse.
+	minScoreErr error
 }
 type RunMode string
 
@@ -183,6 +197,7 @@ func LoadFrom(env EnvProvider, opts LoadOptions) (Config, error) {
 		TLS:    loadTLS(env, opts),
 		Auth:   loadAuth(env),
 		Worker: loadWorker(env),
+		Search: loadSearch(env),
 	}
 	cfg.Storage = loadStorage(env, cfg.App, cfg.TLS)
 
@@ -230,8 +245,26 @@ func Validate(cfg Config) error {
 	errs = append(errs, validateRetryDelays(cfg.Worker.RetryDelays)...)
 	// The API embeds search queries; it starts even while the service is down.
 	errs = append(errs, validateServiceURL("EMBEDDINGS_URL", cfg.Worker.EmbeddingsURL)...)
+	if cfg.Search.minScoreErr != nil {
+		errs = append(errs, cfg.Search.minScoreErr)
+	} else if cfg.Search.MinScore < 0 || cfg.Search.MinScore > 1 {
+		errs = append(errs, fmt.Errorf("SEARCH_MIN_SCORE must be between 0 and 1, got: %g", cfg.Search.MinScore))
+	}
 
 	return joinErrors(errs)
+}
+
+func loadSearch(env EnvProvider) SearchConfig {
+	cfg := SearchConfig{MinScore: defaultSearchMinScore}
+	if v, ok := env.LookupEnv("SEARCH_MIN_SCORE"); ok && strings.TrimSpace(v) != "" {
+		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil {
+			cfg.minScoreErr = fmt.Errorf("SEARCH_MIN_SCORE must be a number, got: %q", v)
+		} else {
+			cfg.MinScore = f
+		}
+	}
+	return cfg
 }
 
 // LoadWorker loads the configuration subset the background worker needs.

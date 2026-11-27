@@ -711,3 +711,22 @@ func TestLoadWorker_ChunkQualityInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadFrom_SearchMinScore(t *testing.T) {
+	cfg, err := LoadFrom(baseValidEnv(), loadOpts())
+	if err != nil || cfg.Search.MinScore != 0.6 {
+		t.Fatalf("default: %v %v", cfg.Search.MinScore, err)
+	}
+	env := baseValidEnv()
+	env["SEARCH_MIN_SCORE"] = "0"
+	if cfg, err := LoadFrom(env, loadOpts()); err != nil || cfg.Search.MinScore != 0 {
+		t.Fatalf("override: %v %v", cfg.Search.MinScore, err)
+	}
+	for _, bad := range []string{"2", "-0.5", "high"} {
+		env := baseValidEnv()
+		env["SEARCH_MIN_SCORE"] = bad
+		if _, err := LoadFrom(env, loadOpts()); err == nil || !strings.Contains(err.Error(), "SEARCH_MIN_SCORE") {
+			t.Fatalf("SEARCH_MIN_SCORE=%s: %v", bad, err)
+		}
+	}
+}

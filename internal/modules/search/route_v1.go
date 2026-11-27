@@ -17,6 +17,8 @@ type Deps struct {
 	Embedder Embedder
 	// PublicBaseURL prefixes each hit's readUrl, as in the objects module.
 	PublicBaseURL string
+	// MinScore is the default minScore (SEARCH_MIN_SCORE); 0 keeps every hit.
+	MinScore float64
 }
 
 // RegisterRoutes mounts search-key management behind the group keyAuth and
@@ -30,6 +32,7 @@ func RegisterRoutes(mux *http.ServeMux, d Deps, keyAuth func(http.Handler) http.
 	s := &searchController{
 		svc:           &service{client: d.Client, repo: &repository{db: d.DB}, emb: d.Embedder},
 		publicBaseURL: d.PublicBaseURL,
+		minScore:      d.MinScore,
 	}
 	searchKeyAuth := middlewares.SearchKeyAuth(d.Client)
 	mux.Handle("GET /v1/search", searchKeyAuth(http.HandlerFunc(s.search)))

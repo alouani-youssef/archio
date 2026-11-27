@@ -49,28 +49,50 @@ func (s *service) embed(ctx context.Context, q string) ([]float32, error) {
 	return nil, errEmbeddingsUnavailable
 }
 
-// run embeds the query, searches the principal's bucket and stores the
-// search. A nil searchID means storing failed; the hits are still valid.
-func (s *service) run(ctx context.Context, pr auth.SearchPrincipal, p Params) (*uuid.UUID, []Hit, error) {
+// Result is what one search returns: the hits after the minScore cutoff and
+// how many the cutoff removed.
+type Result struct {
+	Hits          []Hit
+	BelowMinScore int
+}
+
+// run embeds the query, searches the principal's bucket, applies the minScore
+// cutoff and stores the search. A nil searchID means storing failed; the
+// result is still valid.
+func (s *service) run(ctx context.Context, pr auth.SearchPrincipal, p Params) (*uuid.UUID, Result, error) {
 	vec, err := s.embed(ctx, p.Query)
 	if err != nil {
-		return nil, nil, err
+		return nil, Result{}, err
 	}
 	start := time.Now()
 	hits, err := s.repo.search(ctx, pr.BucketID, p, vec)
 	if err != nil {
-		return nil, nil, err
+		return nil, Result{}, err
 	}
 	latency := time.Since(start)
+	res := cutoff(hits, p.MinScore)
 
-	id, err := s.store(ctx, pr, p, hits, latency)
+	id, err := s.store(ctx, pr, p, res.Hits, latency)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("search: store search for key %s: %v", pr.KeyID, err)
 		}
-		return nil, hits, nil
+		return nil, res, nil
 	}
-	return &id, hits, nil
+	return &id, res, nil
+}
+
+// cutoff drops hits scoring below minScore and renumbers the ranks from 1.
+// It runs after the SQL so the cutoff never triggers the exact re-run.
+func cutoff(hits []Hit, minScore float64) Result {
+	kept := make([]Hit, 0, len(hits))
+	for _, h := range hits {
+		if h.Score >= minScore {
+			h.Rank = len(kept) + 1
+			kept = append(kept, h)
+		}
+	}
+	return Result{Hits: kept, BelowMinScore: len(hits) - len(kept)}
 }
 
 // store writes the Search and its SearchResult rows in one transaction.
@@ -124,5 +146,6 @@ func storedParams(p Params) map[string]any {
 		"limit":        p.Limit,
 		"allVersions":  p.AllVersions,
 		"groupBy":      p.GroupBy,
+		"minScore":     p.MinScore,
 	}
 }

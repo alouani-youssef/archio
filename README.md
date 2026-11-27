@@ -84,6 +84,7 @@ Copy `.env.example` to `.env`. The API requires its HTTP, PostgreSQL, Redis, Rab
 | `REDIS_DATABASE` | no | Redis database number. Defaults to `0` in the application; `.env.example` selects `1`. |
 | `BROKER_HOST`, `BROKER_PORT`, `BROKER_USERNAME`, `BROKER_PASSWORD` | yes | RabbitMQ connection. The API and worker must use matching broker credentials. |
 | `ROOT_USERNAME`, `ROOT_PASSWORD` | yes | Root credentials for admin endpoints using HTTP Basic auth. |
+| `SEARCH_MIN_SCORE` | no | Default `minScore` for `GET /v1/search`: hits whose cosine similarity is below it are dropped. `0` to `1`; defaults to `0.6`, which was tuned on `granite-embedding-278m-multilingual`. Scores depend on the embedding model, so re-tune it when `EMBEDDINGS_URL` serves another model. `0` turns the cutoff off. |
 | `TLS_ENABLED` | no | Enables HTTPS on the API server. Defaults to `false`. |
 | `TLS_CERT_FILE`, `TLS_KEY_FILE` | required when TLS is enabled | Paths to the TLS certificate and private key. |
 
@@ -306,6 +307,7 @@ export SK=sk_...
 | `limit` | 1 to 50. Defaults to 10. |
 | `allVersions` | `true` searches every finished version of each object instead of only its current one. Defaults to `false`. |
 | `groupBy` | `chunk` (default) returns the best chunks; `version` returns the best chunk of each version. |
+| `minScore` | `0` to `1`. Hits with a lower cosine similarity are dropped, and the remaining ranks start at 1. Defaults to `SEARCH_MIN_SCORE` (`0.6`); `0` keeps every hit. |
 
 ```bash
 # Documents of at least 2 pages, PDF or DOCX
@@ -316,11 +318,13 @@ curl -sG -H "Authorization: Bearer $SK" http://127.0.0.1:3000/v1/search \
   --data-urlencode 'contentType=application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 ```
 
-The response is `{"searchId": "...", "results": [...]}`. Each result has `rank`, `score` (cosine similarity), `chunk` (`position`, `content`, `headings`, `pages`), `version` (`id`, `contentType`, `createdAt`, `readUrl`), `object.key`, `metadata` and, for duplicates, `alsoAt`. If the embeddings server is down, or answers with an error or an unusable vector, the answer is `503 embeddings_unavailable` (the cause is logged).
+The response is `{"searchId": "...", "results": [...]}`. Each result has `rank`, `score` (cosine similarity), `chunk` (`position`, `content`, `headings`, `pages`, `quality`: `{verdict, reasons}`, where `verdict` is `accepted` or `flagged` and `reasons` lists the quality rules a flagged chunk failed), `version` (`id`, `contentType`, `createdAt`, `readUrl`), `object.key`, `metadata` and, for duplicates, `alsoAt`. If the embeddings server is down, or answers with an error or an unusable vector, the answer is `503 embeddings_unavailable` (the cause is logged).
 
 Numeric metadata values are plain decimals of at most 32 characters: zero, or a magnitude between `1e-300` and `1e300`. Every parameter value must be valid UTF-8 without NUL bytes. Anything else is `400 invalid_search`.
 
 **Approximate search.** Chunk results come from an HNSW index, which is approximate. On a very large table with a selective filter (bucket, content type, metadata), the index scan can stop before it finds `limit` matches although more exist. When a chunk-mode search returns fewer than `limit` hits, it is re-run once without the index, which is exact, so a short result is always complete. Results that fill `limit` are the index's (near-)best matches.
+
+**Which chunks are searchable.** Only chunks the quality phase accepted or flagged; rejected chunks (page numbers, isolated timestamps, repeated headers and footers, OCR fragments) are never returned. See [Quality](#quality).
 
 **Which versions are searchable.** Only finished content: a version is searchable once it has completed processing, including embedding. While a new version of an object is still processing, the previous finished version keeps being served. A version skipped as a duplicate is not searched itself; its hits resolve to the original, and the duplicate's key is listed in `alsoAt`. `contentType` and `meta.*` filters on such a hit are evaluated against the original version's content type and metadata, not the duplicate's.
 

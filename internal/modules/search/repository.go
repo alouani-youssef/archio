@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"archio/internal/chunkquality"
 	"github.com/google/uuid"
 	"github.com/pgvector/pgvector-go"
 )
@@ -29,6 +30,8 @@ type Hit struct {
 	ObjectKey        string
 	AlsoAt           []string
 	Metadata         map[string]any
+	Quality          chunkquality.Verdict
+	QualityReasons   []chunkquality.Reason
 }
 
 // repository runs the search SQL on the raw pool: pgvector ordering,
@@ -94,17 +97,21 @@ sources AS (
 )`
 
 	hitColumns = `c.position, c.content, c.headings, c.pages, ov.id AS version_id, ov.content_type,
-	       ov.created_at, s.primary_key, s.also_at, c.embedding <=> $2 AS distance`
+	       ov.created_at, s.primary_key, s.also_at, c.embedding <=> $2 AS distance,
+	       c.quality, c.quality_reasons`
 
-	// Only chunks of completed versions are ever returned.
+	// Only searchable (accepted or flagged) chunks of completed versions are
+	// ever returned. Rejected chunks have no embedding anyway; the quality
+	// check is a safety net.
 	hitFrom = `FROM chunks c
 	JOIN sources s ON s.source_version = c.object_version_chunks
 	JOIN object_versions ov ON ov.id = c.object_version_chunks
 	JOIN version_processing cvp ON cvp.object_version_processing = ov.id
-	WHERE c.embedding IS NOT NULL AND cvp.status = 'completed'`
+	WHERE c.embedding IS NOT NULL AND cvp.status = 'completed'
+	  AND c.quality IN ('accepted', 'flagged')`
 
 	outerSelect = `SELECT position, content, headings, pages, version_id, content_type, created_at,
-       primary_key, also_at, distance
+       primary_key, also_at, distance, quality, quality_reasons
 FROM hits`
 )
 
@@ -234,9 +241,11 @@ func queryHits(ctx context.Context, tx *sql.Tx, q string, qargs []any) ([]Hit, e
 			h                       Hit
 			headings, pages, alsoAt []byte
 			distance                float64
+			quality                 sql.NullString
+			reasons                 []byte
 		)
 		if err := rows.Scan(&h.ChunkPosition, &h.Content, &headings, &pages, &h.VersionID, &h.ContentType,
-			&h.VersionCreatedAt, &h.ObjectKey, &alsoAt, &distance); err != nil {
+			&h.VersionCreatedAt, &h.ObjectKey, &alsoAt, &distance, &quality, &reasons); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("search: scan: %w", err)
 		}
@@ -251,6 +260,14 @@ func queryHits(ctx context.Context, tx *sql.Tx, q string, qargs []any) ([]Hit, e
 		if err := unmarshalNullable(alsoAt, &h.AlsoAt); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("search: also_at: %w", err)
+		}
+		h.Quality = chunkquality.Verdict(quality.String)
+		if err := unmarshalNullable(reasons, &h.QualityReasons); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("search: quality_reasons: %w", err)
+		}
+		if h.QualityReasons == nil {
+			h.QualityReasons = []chunkquality.Reason{}
 		}
 		if len(h.AlsoAt) == 0 {
 			h.AlsoAt = nil

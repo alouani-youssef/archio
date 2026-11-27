@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -16,9 +17,11 @@ import (
 	"time"
 
 	"archio/internal/auth"
+	"archio/internal/chunkquality"
 	"archio/internal/embeddings"
 	"archio/internal/ent"
 	"archio/internal/ent/bucket"
+	entchunk "archio/internal/ent/chunk"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	entsearch "archio/internal/ent/search"
@@ -176,7 +179,14 @@ func (e *searchEnv) chunk(v *ent.ObjectVersion, pos int, content string, vec []f
 	pv := pgvector.NewVector(vec)
 	e.client.Chunk.Create().SetVersion(v).SetPosition(pos).SetContent(content).
 		SetHeadings([]string{"H " + content}).SetPages([]int{pos + 1}).SetEmbedding(&pv).
-		ExecX(context.Background())
+		SetQuality(entchunk.QualityAccepted).ExecX(context.Background())
+}
+
+// chunkQ is chunk with a chosen quality (nil: not assessed) and reasons.
+func (e *searchEnv) chunkQ(v *ent.ObjectVersion, pos int, content string, vec []float32, q *entchunk.Quality, reasons []chunkquality.Reason) {
+	pv := pgvector.NewVector(vec)
+	e.client.Chunk.Create().SetVersion(v).SetPosition(pos).SetContent(content).SetEmbedding(&pv).
+		SetNillableQuality(q).SetQualityReasons(reasons).ExecX(context.Background())
 }
 
 func (e *searchEnv) meta(v *ent.ObjectVersion, iri string, value any) {
@@ -200,6 +210,10 @@ type hitJSON struct {
 		Content  string   `json:"content"`
 		Headings []string `json:"headings"`
 		Pages    []int    `json:"pages"`
+		Quality  *struct {
+			Verdict string                `json:"verdict"`
+			Reasons []chunkquality.Reason `json:"reasons"`
+		} `json:"quality"`
 	} `json:"chunk"`
 	Version struct {
 		ID          string `json:"id"`
@@ -550,7 +564,7 @@ func TestSearch_StoredWithResults(t *testing.T) {
 		t.Fatalf("search = %+v", s)
 	}
 	params, _ := json.Marshal(s.Params)
-	want := `{"allVersions":false,"contentTypes":["application/pdf"],"groupBy":"chunk","limit":7,"metadata":[{"op":"gte","prop":"numberOfPages","values":["0"]}]}`
+	want := `{"allVersions":false,"contentTypes":["application/pdf"],"groupBy":"chunk","limit":7,"metadata":[{"op":"gte","prop":"numberOfPages","values":["0"]}],"minScore":0}`
 	if string(params) != want {
 		t.Fatalf("params = %s\nwant     %s", params, want)
 	}
@@ -687,6 +701,117 @@ func TestSearch_StoreFailureStillAnswers(t *testing.T) {
 	var r searchJSON
 	decode(t, rec, &r)
 	if got := contents(r); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("hits = %v", got)
+	}
+}
+
+func qual(q entchunk.Quality) *entchunk.Quality { return &q }
+
+func TestSearch_RejectedNeverReturned(t *testing.T) {
+	e := setupSearch(t)
+	v := e.version(e.object(e.bkt, "a"), "text/plain")
+	e.proc(v, versionprocessing.StatusCompleted)
+	e.chunkQ(v, 0, "rejected", unit(0), qual(entchunk.QualityRejected), nil)
+	e.chunkQ(v, 1, "unassessed", unit(0), nil, nil)
+	e.chunk(v, 2, "kept", mix(0, 1))
+	if got := contents(e.search("q=e0")); !slices.Equal(got, []string{"kept"}) {
+		t.Fatalf("hits = %v", got)
+	}
+}
+
+func TestSearch_ChunkQualityInResponse(t *testing.T) {
+	e := setupSearch(t)
+	v := e.version(e.object(e.bkt, "a"), "text/plain")
+	e.proc(v, versionprocessing.StatusCompleted)
+	reasons := []chunkquality.Reason{{Rule: "stopword_ratio", Verdict: chunkquality.Flagged, Value: 0.7, Threshold: 0.6}}
+	e.chunkQ(v, 0, "flagged", unit(0), qual(entchunk.QualityFlagged), reasons)
+	e.chunk(v, 1, "accepted", mix(0, 1))
+	r := e.search("q=e0")
+	if len(r.Results) != 2 {
+		t.Fatalf("hits = %v", contents(r))
+	}
+	f, a := r.Results[0].Chunk.Quality, r.Results[1].Chunk.Quality
+	if f == nil || f.Verdict != "flagged" || !reflect.DeepEqual(f.Reasons, reasons) {
+		t.Fatalf("flagged quality = %+v", f)
+	}
+	if a == nil || a.Verdict != "accepted" || a.Reasons == nil || len(a.Reasons) != 0 {
+		t.Fatalf("accepted quality = %+v", a)
+	}
+}
+
+// threeHits stores chunks scoring 1, ~0.707 and 0 against q=e0.
+func threeHits(e *searchEnv) {
+	v := e.version(e.object(e.bkt, "a"), "text/plain")
+	e.proc(v, versionprocessing.StatusCompleted)
+	e.chunk(v, 0, "exact", unit(0))
+	e.chunk(v, 1, "between", mix(0, 1))
+	e.chunk(v, 2, "far", unit(1))
+}
+
+func TestSearch_MinScoreCuts(t *testing.T) {
+	e := setupSearch(t)
+	threeHits(e)
+	r := e.search("q=e0&minScore=0.6")
+	if got := contents(r); !slices.Equal(got, []string{"exact", "between"}) {
+		t.Fatalf("hits = %v", got)
+	}
+	for i, h := range r.Results {
+		if h.Rank != i+1 {
+			t.Fatalf("hit %d rank %d", i, h.Rank)
+		}
+	}
+	id := uuid.MustParse(*r.SearchID)
+	s := e.client.Search.GetX(context.Background(), id)
+	if s.ResultCount != 2 || s.Params["minScore"] != 0.6 {
+		t.Fatalf("stored search: count %d params %v", s.ResultCount, s.Params)
+	}
+}
+
+func TestSearch_MinScoreDefaultFromDeps(t *testing.T) {
+	e := setupSearch(t)
+	threeHits(e)
+	conn := testutil.OpenConn(t)
+	mux := http.NewServeMux()
+	RegisterRoutes(mux, Deps{Client: e.client, DB: conn.DB(), Embedder: e.emb, PublicBaseURL: testBaseURL, MinScore: 0.9}, fakeAuth)
+	e.h = mux
+	if got := contents(e.search("q=e0")); !slices.Equal(got, []string{"exact"}) {
+		t.Fatalf("default 0.9: %v", got)
+	}
+	if got := contents(e.search("q=e0&minScore=0")); len(got) != 3 {
+		t.Fatalf("minScore=0: %v", got)
+	}
+}
+
+func TestSearch_MinScoreDoesNotForceExactRerun(t *testing.T) {
+	e := setupSearch(t)
+	threeHits(e)
+	conn := testutil.OpenConn(t)
+	var calls []bool
+	c := &searchController{
+		svc: &service{client: e.client, repo: &repository{db: conn.DB(), tune: func(exact bool) []string {
+			calls = append(calls, exact)
+			return nil
+		}}, emb: e.emb},
+		publicBaseURL: testBaseURL,
+	}
+	ctx := auth.WithSearchKey(context.Background(), auth.SearchPrincipal{KeyID: e.keyID, BucketID: e.bkt.ID})
+	rec := httptest.NewRecorder()
+	c.search(rec, httptest.NewRequest("GET", "/v1/search?q=e0&limit=3&minScore=0.9", nil).WithContext(ctx))
+	var r searchJSON
+	decode(t, rec, &r)
+	if got := contents(r); !slices.Equal(got, []string{"exact"}) {
+		t.Fatalf("hits = %v", got)
+	}
+	if !slices.Equal(calls, []bool{false}) {
+		t.Fatalf("tune calls = %v, want one approximate pass only", calls)
+	}
+}
+
+func TestSearch_MinScoreGroupByVersion(t *testing.T) {
+	e := setupSearch(t)
+	e.doc(e.bkt, "a", "text/plain", "best", unit(0))
+	e.doc(e.bkt, "b", "text/plain", "weak", unit(1))
+	if got := contents(e.search("q=e0&groupBy=version&minScore=0.5")); !slices.Equal(got, []string{"best"}) {
 		t.Fatalf("hits = %v", got)
 	}
 }

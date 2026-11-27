@@ -51,6 +51,8 @@ type Params struct {
 	Limit        int
 	AllVersions  bool
 	GroupBy      string
+	// MinScore drops hits scoring below it (0 to 1; 0 keeps every hit).
+	MinScore float64
 }
 
 func invalid(msg string) error {
@@ -58,9 +60,10 @@ func invalid(msg string) error {
 }
 
 // ParseParams validates the search query string. Unknown parameters,
-// properties or ops are rejected with 400 invalid_search.
-func ParseParams(v url.Values) (Params, error) {
-	p := Params{Limit: defaultLimit, GroupBy: groupByChunk}
+// properties or ops are rejected with 400 invalid_search. defaultMinScore
+// applies when minScore is not given.
+func ParseParams(v url.Values, defaultMinScore float64) (Params, error) {
+	p := Params{Limit: defaultLimit, GroupBy: groupByChunk, MinScore: defaultMinScore}
 	keys := make([]string, 0, len(v))
 	for k := range v {
 		keys = append(keys, k)
@@ -109,6 +112,12 @@ func ParseParams(v url.Values) (Params, error) {
 			default:
 				return Params{}, invalid("allVersions must be true or false")
 			}
+		case k == "minScore":
+			f, err := strconv.ParseFloat(strings.TrimSpace(val), 64)
+			if err != nil || math.IsNaN(f) || f < 0 || f > 1 {
+				return Params{}, invalid("minScore must be a number between 0 and 1")
+			}
+			p.MinScore = f
 		case k == "groupBy":
 			switch g := strings.TrimSpace(val); g {
 			case groupByChunk, groupByVersion:

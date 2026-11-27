@@ -17,7 +17,7 @@ func TestSearchParams_Valid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := ParseParams(v)
+	got, err := ParseParams(v, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestSearchParams_Valid(t *testing.T) {
 }
 
 func TestSearchParams_Defaults(t *testing.T) {
-	got, err := ParseParams(url.Values{"q": {"x"}})
+	got, err := ParseParams(url.Values{"q": {"x"}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,16 +49,16 @@ func TestSearchParams_Defaults(t *testing.T) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
 	for _, b := range []string{"true", "1"} {
-		if p, err := ParseParams(url.Values{"q": {"x"}, "allVersions": {b}}); err != nil || !p.AllVersions {
+		if p, err := ParseParams(url.Values{"q": {"x"}, "allVersions": {b}}, 0); err != nil || !p.AllVersions {
 			t.Fatalf("allVersions=%s: %+v %v", b, p, err)
 		}
 	}
 	for _, b := range []string{"false", "0"} {
-		if p, err := ParseParams(url.Values{"q": {"x"}, "allVersions": {b}}); err != nil || p.AllVersions {
+		if p, err := ParseParams(url.Values{"q": {"x"}, "allVersions": {b}}, 0); err != nil || p.AllVersions {
 			t.Fatalf("allVersions=%s: %+v %v", b, p, err)
 		}
 	}
-	if p, err := ParseParams(url.Values{"q": {"x"}, "meta.numberOfPages.in": {"1, 2.5"}}); err != nil ||
+	if p, err := ParseParams(url.Values{"q": {"x"}, "meta.numberOfPages.in": {"1, 2.5"}}, 0); err != nil ||
 		!reflect.DeepEqual(p.Meta, []MetaFilter{{Prop: "numberOfPages", Op: "in", Values: []string{"1", "2.5"}}}) {
 		t.Fatalf("numeric in: %+v %v", p, err)
 	}
@@ -101,7 +101,7 @@ func TestSearchParams_Invalid(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = ParseParams(v)
+		_, err = ParseParams(v, 0)
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Status != 400 || ae.Code != "invalid_search" {
 			t.Errorf("%s (%s): got %v, want 400 invalid_search", name, raw, err)
@@ -128,27 +128,45 @@ func TestSearchParams_RejectsValuesPostgresCannotTake(t *testing.T) {
 		"NUL in key":            {"q": {"x"}, "meta.name\x00.eq": {"a"}},
 	}
 	for name, v := range cases {
-		_, err := ParseParams(v)
+		_, err := ParseParams(v, 0)
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Status != 400 || ae.Code != "invalid_search" {
 			t.Errorf("%s: got %v, want 400 invalid_search", name, err)
 		}
 	}
 	for _, ok := range []string{"0", "0.000", "-0", "1e-299", "1e299", "12345678901234567890123456789012"} {
-		if _, err := ParseParams(url.Values{"q": {"x"}, "meta.wordCount.gte": {ok}}); err != nil {
+		if _, err := ParseParams(url.Values{"q": {"x"}, "meta.wordCount.gte": {ok}}, 0); err != nil {
 			t.Errorf("%s rejected: %v", ok, err)
 		}
 	}
 }
 
 func TestSearchParams_QueryLength(t *testing.T) {
-	if _, err := ParseParams(url.Values{"q": {strings.Repeat("é", 1000)}}); err != nil {
+	if _, err := ParseParams(url.Values{"q": {strings.Repeat("é", 1000)}}, 0); err != nil {
 		t.Fatalf("1000 runes rejected: %v", err)
 	}
-	if _, err := ParseParams(url.Values{"q": {strings.Repeat("é", 1001)}}); err == nil {
+	if _, err := ParseParams(url.Values{"q": {strings.Repeat("é", 1001)}}, 0); err == nil {
 		t.Fatal("1001 runes accepted")
 	}
-	if _, err := ParseParams(url.Values{"q": {"  " + strings.Repeat("a", 1000) + "  "}}); err != nil {
+	if _, err := ParseParams(url.Values{"q": {"  " + strings.Repeat("a", 1000) + "  "}}, 0); err != nil {
 		t.Fatalf("length must be counted after trimming: %v", err)
+	}
+}
+
+func TestSearchParams_MinScore(t *testing.T) {
+	p, err := ParseParams(url.Values{"q": {"x"}}, 0.6)
+	if err != nil || p.MinScore != 0.6 {
+		t.Fatalf("default: %+v %v", p, err)
+	}
+	p, err = ParseParams(url.Values{"q": {"x"}, "minScore": {" 0.25 "}}, 0.6)
+	if err != nil || p.MinScore != 0.25 {
+		t.Fatalf("override: %+v %v", p, err)
+	}
+	for _, bad := range []string{"1.5", "-0.1", "abc", "NaN", ""} {
+		_, err := ParseParams(url.Values{"q": {"x"}, "minScore": {bad}}, 0.6)
+		var ae *apperr.Error
+		if !errors.As(err, &ae) || ae.Code != "invalid_search" {
+			t.Fatalf("minScore=%q: %v", bad, err)
+		}
 	}
 }
