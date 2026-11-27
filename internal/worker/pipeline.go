@@ -33,6 +33,8 @@ type PipelineOptions struct {
 	MaxAttempts int
 	// LeaseTTL is how long a running phase owns the row; pass the handler timeout.
 	LeaseTTL time.Duration
+	// PhaseLeases overrides LeaseTTL per phase.
+	PhaseLeases map[events.Phase]time.Duration
 	// Now defaults to time.Now.
 	Now func() time.Time
 	// Logger defaults to slog.Default().
@@ -64,6 +66,9 @@ type claim struct {
 	result  events.Result
 	rowID   int
 	lease   time.Time // the lease written by this claim; record only writes while it still holds
+	// prevAttempts is the row's attempts before this claim, restored when
+	// shutdown interrupts the phase.
+	prevAttempts int
 }
 
 // Handle implements events.Handler.
@@ -79,12 +84,12 @@ func (p *Pipeline) Handle(ctx context.Context, m events.Message) (events.Result,
 		return events.Result{}, nil
 	}
 	if err != nil {
-		return events.Result{}, fmt.Errorf("load version: %w", err)
+		return events.Result{}, interrupted(ctx, fmt.Errorf("load version: %w", err))
 	}
 
 	c, err := p.claim(ctx, version.ID, m)
 	if err != nil {
-		return events.Result{}, fmt.Errorf("claim processing row: %w", err)
+		return events.Result{}, interrupted(ctx, fmt.Errorf("claim processing row: %w", err))
 	}
 	if !c.run {
 		log.Debug("nothing to run", "result", c.result)
@@ -92,12 +97,25 @@ func (p *Pipeline) Handle(ctx context.Context, m events.Message) (events.Result,
 	}
 
 	outcome, runErr := phase.Run(ctx, version, m.Event)
-	if runErr == nil {
-		runErr = validateOutcome(outcome)
-	}
 	// Record even when the handler deadline has passed, so timeouts are stored.
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
+	if runErr != nil && errors.Is(context.Cause(ctx), events.ErrShutdown) {
+		// Interrupted, not failed: hand the row back without spending the attempt.
+		owned, err := p.release(recordCtx, c)
+		if err != nil {
+			return events.Result{}, fmt.Errorf("release processing row: %w (phase interrupted: %w)", err, events.ErrShutdown)
+		}
+		if !owned {
+			log.Warn("row was taken over by another delivery, discarding this interrupted run", "error", runErr)
+			return events.Result{}, nil
+		}
+		log.Info("phase interrupted by shutdown, row released", "error", runErr)
+		return events.Result{}, fmt.Errorf("phase interrupted: %w", events.ErrShutdown)
+	}
+	if runErr == nil {
+		runErr = validateOutcome(outcome)
+	}
 	res, owned, err := p.record(recordCtx, c, m.Phase, outcome, runErr)
 	if err != nil {
 		return events.Result{Attempt: c.attempt}, fmt.Errorf("record phase result: %w", err)
@@ -143,7 +161,7 @@ func (p *Pipeline) claim(ctx context.Context, versionID uuid.UUID, m events.Mess
 
 	now := p.opts.Now()
 	samePhase := events.Phase(row.Phase) == m.Phase
-	c.rowID = row.ID
+	c.rowID, c.prevAttempts = row.ID, row.Attempts
 	switch {
 	case row.Status == versionprocessing.StatusCompleted || row.Status == versionprocessing.StatusSkipped:
 		// Done already.
@@ -175,7 +193,7 @@ func (p *Pipeline) claim(ctx context.Context, versionID uuid.UUID, m events.Mess
 		return c, tx.Commit()
 	}
 	// Postgres stores microseconds; truncate so record's ownership check matches.
-	c.lease = now.Add(p.opts.LeaseTTL).Truncate(time.Microsecond)
+	c.lease = now.Add(p.leaseTTL(m.Phase)).Truncate(time.Microsecond)
 	upd := tx.VersionProcessing.UpdateOneID(row.ID).
 		SetStatus(versionprocessing.StatusRunning).
 		SetAttempts(c.attempt).
@@ -190,6 +208,23 @@ func (p *Pipeline) claim(ctx context.Context, versionID uuid.UUID, m events.Mess
 	return c, tx.Commit()
 }
 
+// interrupted adds ErrShutdown to err when shutdown cancelled ctx, so a step
+// cut short before the phase ran is requeued instead of retried.
+func interrupted(ctx context.Context, err error) error {
+	if errors.Is(context.Cause(ctx), events.ErrShutdown) && !errors.Is(err, events.ErrShutdown) {
+		return fmt.Errorf("%w (%w)", err, events.ErrShutdown)
+	}
+	return err
+}
+
+// leaseTTL is PhaseLeases[phase] when positive, else LeaseTTL.
+func (p *Pipeline) leaseTTL(phase events.Phase) time.Duration {
+	if d := p.opts.PhaseLeases[phase]; d > 0 {
+		return d
+	}
+	return p.opts.LeaseTTL
+}
+
 func lockRow(ctx context.Context, tx *ent.Tx, versionID uuid.UUID) (*ent.VersionProcessing, error) {
 	return tx.VersionProcessing.Query().
 		Where(versionprocessing.HasVersionWith(objectversion.ID(versionID))).
@@ -202,14 +237,7 @@ func lockRow(ctx context.Context, tx *ent.Tx, versionID uuid.UUID) (*ent.Version
 // lease); owned is false when another delivery has taken it over.
 func (p *Pipeline) record(ctx context.Context, c claim, phase events.Phase, outcome processing.PhaseOutcome, runErr error) (res events.Result, owned bool, err error) {
 	now := p.opts.Now()
-	upd := p.client.VersionProcessing.Update().
-		Where(
-			versionprocessing.ID(c.rowID),
-			versionprocessing.StatusEQ(versionprocessing.StatusRunning),
-			versionprocessing.Attempts(c.attempt),
-			versionprocessing.LeaseUntil(c.lease),
-		).
-		ClearLeaseUntil()
+	upd := p.ownedBy(c)
 	switch {
 	case runErr != nil:
 		upd.SetLastError(truncateError(runErr.Error()))
@@ -236,6 +264,31 @@ func (p *Pipeline) record(ctx context.Context, c claim, phase events.Phase, outc
 		return events.Result{}, false, err
 	}
 	return res, n == 1, nil
+}
+
+// release hands an interrupted claim back: the row goes to retrying with the
+// attempts it had before the claim and no lease, so the requeued delivery
+// runs it again at once. Like record, it writes only while the claim still
+// owns the row.
+func (p *Pipeline) release(ctx context.Context, c claim) (owned bool, err error) {
+	n, err := p.ownedBy(c).
+		SetStatus(versionprocessing.StatusRetrying).
+		SetAttempts(c.prevAttempts).
+		Save(ctx)
+	return n == 1, err
+}
+
+// ownedBy is an update of the claimed row that applies only while the claim
+// still owns it (same status, attempt and lease), and clears the lease.
+func (p *Pipeline) ownedBy(c claim) *ent.VersionProcessingUpdate {
+	return p.client.VersionProcessing.Update().
+		Where(
+			versionprocessing.ID(c.rowID),
+			versionprocessing.StatusEQ(versionprocessing.StatusRunning),
+			versionprocessing.Attempts(c.attempt),
+			versionprocessing.LeaseUntil(c.lease),
+		).
+		ClearLeaseUntil()
 }
 
 // validateOutcome enforces: duplicate_of only with skip reason duplicate.

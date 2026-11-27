@@ -54,6 +54,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Worker, 
 	consumer, err := events.NewConsumer(broker, pipeline, events.ConsumerOptions{
 		Concurrency:    cfg.Worker.Concurrency,
 		HandlerTimeout: cfg.Worker.HandlerTimeout,
+		ShutdownGrace:  cfg.Worker.ShutdownGrace,
 		Logger:         logger,
 		Topology:       topology,
 	})

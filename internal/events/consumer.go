@@ -17,6 +17,10 @@ import (
 // delivering (connection or channel lost) before the context is cancelled.
 var ErrDeliveriesClosed = errors.New("events: delivery channel closed")
 
+// ErrShutdown is the cancel cause of handler contexts interrupted because the
+// worker is shutting down. A handler error wrapping it is requeued as is.
+var ErrShutdown = errors.New("events: worker shutting down")
+
 // Message is one delivery of a processing message for a phase.
 type Message struct {
 	Phase Phase
@@ -62,6 +66,14 @@ type ConsumerOptions struct {
 	Logger *slog.Logger
 	// Topology is required; it names the phase queues and retry routing.
 	Topology Topology
+	// PhaseTimeouts overrides HandlerTimeout per phase.
+	PhaseTimeouts map[Phase]time.Duration
+	// PhaseConcurrency overrides Concurrency per phase.
+	PhaseConcurrency map[Phase]int
+	// ShutdownGrace is how long in-flight handlers may keep running once the
+	// run context is done before their context is cancelled with ErrShutdown.
+	// Zero waits forever.
+	ShutdownGrace time.Duration
 }
 
 // publisher publishes a raw message and returns once the broker has it.
@@ -78,6 +90,7 @@ type publisher interface {
 //   - an error before the last attempt republishes to the retry level for
 //     that attempt with the attempt incremented, then acks;
 //   - an error on the last attempt dead-letters;
+//   - an error wrapping ErrShutdown requeues without publishing;
 //   - if any publish fails the delivery is requeued, so nothing is lost.
 type Consumer struct {
 	channels  map[Phase]*amqp.Channel
@@ -85,6 +98,71 @@ type Consumer struct {
 	publisher publisher
 	handler   Handler
 	opts      ConsumerOptions
+	shutdown  shutdown
+}
+
+// shutdown tracks in-flight handler contexts so they can be cancelled with
+// ErrShutdown once ShutdownGrace has passed after the run context ended.
+// The zero value is ready to use.
+type shutdown struct {
+	mu       sync.Mutex
+	nextID   int
+	inflight map[int]context.CancelCauseFunc
+	timer    *time.Timer
+	fired    bool
+}
+
+// track registers cancel; if the grace period has already run out it is
+// cancelled at once. The returned func unregisters it.
+func (s *shutdown) track(cancel context.CancelCauseFunc) (untrack func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fired {
+		cancel(ErrShutdown)
+		return func() {}
+	}
+	if s.inflight == nil {
+		s.inflight = map[int]context.CancelCauseFunc{}
+	}
+	id := s.nextID
+	s.nextID++
+	s.inflight[id] = cancel
+	return func() {
+		s.mu.Lock()
+		delete(s.inflight, id)
+		s.mu.Unlock()
+	}
+}
+
+// start arms the grace timer once; later calls are no-ops.
+func (s *shutdown) start(grace time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.timer != nil || s.fired {
+		return
+	}
+	s.timer = time.AfterFunc(grace, s.fire)
+}
+
+// fire cancels every in-flight handler, and any that start later, with ErrShutdown.
+func (s *shutdown) fire() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fired = true
+	for id, cancel := range s.inflight {
+		cancel(ErrShutdown)
+		delete(s.inflight, id)
+	}
+}
+
+// reset stops a pending timer and forgets a fired one, after Run returns.
+func (s *shutdown) reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.timer != nil {
+		s.timer.Stop()
+	}
+	s.timer, s.fired = nil, false
 }
 
 // NewConsumer opens one channel per phase plus a confirm channel, declares
@@ -117,7 +195,7 @@ func NewConsumer(b *Broker, h Handler, opts ConsumerOptions) (*Consumer, error) 
 			return nil, fmt.Errorf("open consumer channel for %s: %w", p, err)
 		}
 		c.channels[p] = ch
-		if err := ch.Qos(opts.Concurrency, 0, false); err != nil {
+		if err := ch.Qos(opts.concurrency(p), 0, false); err != nil {
 			_ = c.Close()
 			return nil, fmt.Errorf("set prefetch for %s: %w", p, err)
 		}
@@ -135,11 +213,28 @@ func (o ConsumerOptions) withDefaults() ConsumerOptions {
 	return o
 }
 
+// concurrency is PhaseConcurrency[p] when positive, else Concurrency.
+func (o ConsumerOptions) concurrency(p Phase) int {
+	if n := o.PhaseConcurrency[p]; n > 0 {
+		return n
+	}
+	return o.Concurrency
+}
+
+// timeout is PhaseTimeouts[p] when positive, else HandlerTimeout.
+func (o ConsumerOptions) timeout(p Phase) time.Duration {
+	if d := o.PhaseTimeouts[p]; d > 0 {
+		return d
+	}
+	return o.HandlerTimeout
+}
+
 func consumerTag(p Phase) string { return "archio-worker." + string(p) }
 
 // Run consumes every phase queue until ctx is cancelled or the broker stops
 // delivering. On cancellation it stops receiving, lets in-flight and
-// prefetched handlers finish, and returns nil. If any phase's deliveries stop
+// prefetched handlers finish (interrupting them with ErrShutdown after
+// ShutdownGrace, when set), and returns nil. If any phase's deliveries stop
 // on their own, or the confirm channel closes, it stops the other phases and
 // returns ErrDeliveriesClosed so the process can exit and be restarted.
 func (c *Consumer) Run(ctx context.Context) error {
@@ -169,6 +264,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 		stopAll()
 	}()
 
+	defer c.shutdown.reset()
 	var wg sync.WaitGroup
 	errs := make(chan error, len(deliveries))
 	for p, d := range deliveries {
@@ -205,10 +301,10 @@ func (c *Consumer) cancelAll() {
 	}
 }
 
-// serve runs Concurrency goroutines over deliveries until the channel closes.
+// serve runs the phase's concurrency of goroutines over deliveries until the channel closes.
 func (c *Consumer) serve(ctx context.Context, p Phase, deliveries <-chan amqp.Delivery) error {
 	var wg sync.WaitGroup
-	for i := 0; i < c.opts.Concurrency; i++ {
+	for i := 0; i < c.opts.concurrency(p); i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -258,11 +354,18 @@ func (c *Consumer) process(ctx context.Context, p Phase, d amqp.Delivery) {
 	}
 	log = log.With("versionId", event.VersionID, "attempt", m.Attempt)
 
-	// Handlers finish even when shutdown starts; only the timeout bounds them.
-	handlerCtx := context.WithoutCancel(ctx)
-	if c.opts.HandlerTimeout > 0 {
+	// Handlers keep running when shutdown starts; the phase timeout bounds
+	// them, and so does ShutdownGrace once ctx is done.
+	handlerCtx, cancelCause := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer cancelCause(nil)
+	if grace := c.opts.ShutdownGrace; grace > 0 {
+		defer c.shutdown.track(cancelCause)()
+		stop := context.AfterFunc(ctx, func() { c.shutdown.start(grace) })
+		defer stop()
+	}
+	if timeout := c.opts.timeout(p); timeout > 0 {
 		var cancel context.CancelFunc
-		handlerCtx, cancel = context.WithTimeout(handlerCtx, c.opts.HandlerTimeout)
+		handlerCtx, cancel = context.WithTimeout(handlerCtx, timeout)
 		defer cancel()
 	}
 	res, herr := c.handle(handlerCtx, m)
@@ -272,6 +375,11 @@ func (c *Consumer) process(ctx context.Context, p Phase, d amqp.Delivery) {
 	defer cancel()
 	topo := c.opts.Topology
 
+	if errors.Is(herr, ErrShutdown) {
+		log.Info("handler interrupted by shutdown, requeueing", "error", herr)
+		c.settle(log, d.Nack(false, true))
+		return
+	}
 	if herr != nil {
 		attempt := m.Attempt
 		if res.Attempt > 0 {

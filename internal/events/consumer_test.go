@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -341,6 +342,119 @@ func TestConsumerServe_RunsConcurrently(t *testing.T) {
 	}
 	close(release)
 	<-done
+}
+
+func TestConsumer_PhaseTimeoutOverride(t *testing.T) {
+	var deadline time.Time
+	var hasDeadline bool
+	c := testConsumer(HandlerFunc(func(ctx context.Context, _ Message) (Result, error) {
+		deadline, hasDeadline = ctx.Deadline()
+		return Result{}, nil
+	}), &fakePublisher{})
+	c.opts.HandlerTimeout = time.Second
+	c.opts.PhaseTimeouts = map[Phase]time.Duration{PhaseDeduplication: time.Minute}
+	c.process(context.Background(), PhaseDeduplication, delivery(t, &fakeAcknowledger{}, nil))
+	if !hasDeadline || time.Until(deadline) > time.Minute || time.Until(deadline) < 50*time.Second {
+		t.Fatalf("handler deadline = %v (set=%v), want about 1m from now", deadline, hasDeadline)
+	}
+}
+
+func TestConsumer_PhaseConcurrencyOverride(t *testing.T) {
+	const n = 3
+	started := make(chan struct{}, n)
+	release := make(chan struct{})
+	c := testConsumer(HandlerFunc(func(context.Context, Message) (Result, error) {
+		started <- struct{}{}
+		<-release
+		return Result{}, nil
+	}), &fakePublisher{})
+	c.opts.Concurrency = 1
+	c.opts.PhaseConcurrency = map[Phase]int{PhaseDeduplication: n}
+
+	deliveries := make(chan amqp.Delivery, n)
+	for i := 0; i < n; i++ {
+		deliveries <- delivery(t, &fakeAcknowledger{}, nil)
+	}
+	close(deliveries)
+
+	done := make(chan error, 1)
+	go func() { done <- c.serve(context.Background(), PhaseDeduplication, deliveries) }()
+	for i := 0; i < n; i++ {
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			close(release)
+			t.Fatalf("only %d of %d handlers started concurrently", i, n)
+		}
+	}
+	close(release)
+	<-done
+}
+
+func TestSettle_ShutdownRequeues(t *testing.T) {
+	// Even on the last attempt: an interrupted handler did not fail.
+	for _, attempt := range []int32{1, 3} {
+		ack, pub := &fakeAcknowledger{}, &fakePublisher{}
+		herr := fmt.Errorf("phase interrupted: %w", ErrShutdown)
+		testConsumer(result(Result{Attempt: int(attempt)}, herr), pub).process(context.Background(), PhaseDeduplication, delivery(t, ack, attempt))
+		if got := ack.only(t); got != (ackCall{kind: "nack", requeue: true}) || len(pub.all()) != 0 {
+			t.Fatalf("attempt %d: ack %+v, published %v", attempt, got, pub.all())
+		}
+	}
+}
+
+func TestConsumer_ShutdownGraceCancelsHandlers(t *testing.T) {
+	causes := make(chan error, 1)
+	started := make(chan struct{})
+	c := testConsumer(HandlerFunc(func(ctx context.Context, _ Message) (Result, error) {
+		close(started)
+		<-ctx.Done()
+		causes <- context.Cause(ctx)
+		return Result{}, fmt.Errorf("interrupted: %w", context.Cause(ctx))
+	}), &fakePublisher{})
+	c.opts.HandlerTimeout = time.Minute
+	c.opts.ShutdownGrace = 50 * time.Millisecond
+
+	runCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ack := &fakeAcknowledger{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.process(runCtx, PhaseDeduplication, delivery(t, ack, nil))
+	}()
+	<-started
+	cancel()
+	select {
+	case cause := <-causes:
+		if cause != ErrShutdown {
+			t.Fatalf("handler cause = %v, want ErrShutdown", cause)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("handler not cancelled within 1s of shutdown")
+	}
+	<-done
+	if got := ack.only(t); got != (ackCall{kind: "nack", requeue: true}) {
+		t.Fatalf("ack %+v, want requeue", got)
+	}
+}
+
+func TestConsumer_NoShutdownGraceKeepsHandlersRunning(t *testing.T) {
+	c := testConsumer(HandlerFunc(func(ctx context.Context, _ Message) (Result, error) {
+		select {
+		case <-ctx.Done():
+			return Result{}, context.Cause(ctx)
+		case <-time.After(150 * time.Millisecond):
+			return Result{}, nil
+		}
+	}), &fakePublisher{})
+	runCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	ack := &fakeAcknowledger{}
+	c.process(runCtx, PhaseDeduplication, delivery(t, ack, nil))
+	if got := ack.only(t); got.kind != "ack" {
+		t.Fatalf("ack %+v, want ack (handler must finish)", got)
+	}
 }
 
 // --- integration tests (skip when RabbitMQ is unavailable) ---

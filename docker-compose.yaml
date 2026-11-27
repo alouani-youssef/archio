@@ -109,6 +109,9 @@ services:
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
       WORKER_HANDLER_TIMEOUT: ${WORKER_HANDLER_TIMEOUT:-5m}
       WORKER_RETRY_DELAYS: ${WORKER_RETRY_DELAYS:-5s,30s,2m}
+      WORKER_SHUTDOWN_GRACE: ${WORKER_SHUTDOWN_GRACE:-20s}
+    # Longer than WORKER_SHUTDOWN_GRACE so interrupted rows are released before SIGKILL.
+    stop_grace_period: 30s
     volumes:
       - object_data:/data/objects:ro
     depends_on:

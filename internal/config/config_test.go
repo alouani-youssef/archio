@@ -448,3 +448,25 @@ func TestLoad_APIReadsRetryDelays(t *testing.T) {
 		t.Fatalf("API should reject invalid delays, got %v", err)
 	}
 }
+
+func TestLoadWorker_ShutdownGrace(t *testing.T) {
+	cfg, err := LoadWorkerFrom(workerEnv(), loadOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Worker.ShutdownGrace != 20*time.Second {
+		t.Fatalf("ShutdownGrace = %v, want 20s", cfg.Worker.ShutdownGrace)
+	}
+	env := workerEnv()
+	env["WORKER_SHUTDOWN_GRACE"] = "45s"
+	if cfg, err := LoadWorkerFrom(env, loadOpts()); err != nil || cfg.Worker.ShutdownGrace != 45*time.Second {
+		t.Fatalf("override: ShutdownGrace = %v, err %v", cfg.Worker.ShutdownGrace, err)
+	}
+	for _, v := range []string{"0s", "x", "-1s"} {
+		env := workerEnv()
+		env["WORKER_SHUTDOWN_GRACE"] = v
+		if _, err := LoadWorkerFrom(env, loadOpts()); err == nil || !strings.Contains(err.Error(), "WORKER_SHUTDOWN_GRACE") {
+			t.Fatalf("%q: got %v, want WORKER_SHUTDOWN_GRACE error", v, err)
+		}
+	}
+}

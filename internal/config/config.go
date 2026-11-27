@@ -102,11 +102,15 @@ type WorkerConfig struct {
 	// number of attempts is len(RetryDelays)+1. The API reads them too,
 	// because both processes declare the retry queues.
 	RetryDelays []time.Duration
+	// ShutdownGrace is how long in-flight handlers may run after shutdown
+	// starts before they are interrupted and their rows released.
+	ShutdownGrace time.Duration
 }
 
 const (
 	defaultWorkerConcurrency    = 4
 	defaultWorkerHandlerTimeout = 5 * time.Minute
+	defaultWorkerShutdownGrace  = 20 * time.Second
 )
 
 var defaultWorkerRetryDelays = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.Minute}
@@ -224,6 +228,9 @@ func ValidateWorker(cfg Config) error {
 	if cfg.Worker.HandlerTimeout <= 0 {
 		errs = append(errs, fmt.Errorf("WORKER_HANDLER_TIMEOUT must be a positive duration, got: %s", cfg.Worker.HandlerTimeout))
 	}
+	if cfg.Worker.ShutdownGrace <= 0 {
+		errs = append(errs, fmt.Errorf("WORKER_SHUTDOWN_GRACE must be a positive duration, got: %s", cfg.Worker.ShutdownGrace))
+	}
 	errs = append(errs, validateRetryDelays(cfg.Worker.RetryDelays)...)
 	return joinErrors(errs)
 }
@@ -295,7 +302,11 @@ func validateBroker(b BrokerConfig) []error {
 // loadWorker applies defaults for unset values. Invalid values become zero so
 // ValidateWorker rejects them instead of silently falling back.
 func loadWorker(env EnvProvider) WorkerConfig {
-	cfg := WorkerConfig{Concurrency: defaultWorkerConcurrency, HandlerTimeout: defaultWorkerHandlerTimeout}
+	cfg := WorkerConfig{
+		Concurrency:    defaultWorkerConcurrency,
+		HandlerTimeout: defaultWorkerHandlerTimeout,
+		ShutdownGrace:  defaultWorkerShutdownGrace,
+	}
 	if v := mustString(env, "WORKER_CONCURRENCY"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
@@ -309,6 +320,13 @@ func loadWorker(env EnvProvider) WorkerConfig {
 			d = 0
 		}
 		cfg.HandlerTimeout = d
+	}
+	if v := mustString(env, "WORKER_SHUTDOWN_GRACE"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			d = 0
+		}
+		cfg.ShutdownGrace = d
 	}
 	cfg.RetryDelays = append([]time.Duration(nil), defaultWorkerRetryDelays...)
 	if v := mustString(env, "WORKER_RETRY_DELAYS"); v != "" {

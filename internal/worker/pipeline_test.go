@@ -297,6 +297,82 @@ func TestPipeline_RecordSkippedWhenRowTakenOver(t *testing.T) {
 	}
 }
 
+func TestPipeline_ShutdownReleasesRow(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusRetrying, 1, nil)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	time.AfterFunc(100*time.Millisecond, func() { cancel(events.ErrShutdown) })
+	_, err := f.pipeline(blockingPhase{}).Handle(ctx, f.msg(v, 2, false))
+	if !errors.Is(err, events.ErrShutdown) {
+		t.Fatalf("err = %v, want ErrShutdown", err)
+	}
+	row := f.Row(t, v)
+	if row.Status != versionprocessing.StatusRetrying || row.Attempts != 1 || row.LeaseUntil != nil {
+		t.Fatalf("row = %+v, want retrying, attempts 1, no lease", row)
+	}
+}
+
+func TestPipeline_ShutdownAfterTakeoverIsDone(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "c", 1)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	phase := phaseFunc(func(ctx context.Context) (processing.PhaseOutcome, error) {
+		row := f.Row(t, v)
+		f.Client.VersionProcessing.UpdateOneID(row.ID).SetAttempts(row.Attempts + 1).SetLeaseUntil(testNow.Add(time.Hour)).ExecX(context.Background())
+		cancel(events.ErrShutdown)
+		return processing.PhaseOutcome{}, context.Cause(ctx)
+	})
+	res, err := f.pipeline(phase).Handle(ctx, f.msg(v, 1, false))
+	if err != nil || res != (events.Result{}) {
+		t.Fatalf("res %+v err %v, want done", res, err)
+	}
+	if row := f.Row(t, v); row.Status != versionprocessing.StatusRunning || row.Attempts != 2 {
+		t.Fatalf("row = %+v, want the other delivery's claim untouched", row)
+	}
+}
+
+func TestPipeline_ShutdownBeforeClaimRequeues(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusPending, 0, nil)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(events.ErrShutdown)
+	phase := &fakePhase{}
+	_, err := f.pipeline(phase).Handle(ctx, f.msg(v, 1, false))
+	if !errors.Is(err, events.ErrShutdown) || phase.calls.Load() != 0 {
+		t.Fatalf("err = %v calls %d, want ErrShutdown and no run", err, phase.calls.Load())
+	}
+	if row := f.Row(t, v); row.Status != versionprocessing.StatusPending || row.Attempts != 0 {
+		t.Fatalf("row = %+v, want untouched", row)
+	}
+}
+
+func TestPipeline_PhaseLeaseOverride(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "c", 1)
+	var lease *time.Time
+	phase := phaseFunc(func(context.Context) (processing.PhaseOutcome, error) {
+		lease = f.Row(t, v).LeaseUntil
+		return processing.PhaseOutcome{}, nil
+	})
+	p := f.pipeline(phase)
+	p.opts.PhaseLeases = map[events.Phase]time.Duration{events.PhaseDeduplication: 2 * time.Hour}
+	if _, err := p.Handle(context.Background(), f.msg(v, 1, false)); err != nil {
+		t.Fatal(err)
+	}
+	if lease == nil || !lease.Equal(testNow.Add(2*time.Hour)) {
+		t.Fatalf("lease = %v, want %v", lease, testNow.Add(2*time.Hour))
+	}
+}
+
+// phaseFunc adapts a function to processing.Phase.
+type phaseFunc func(ctx context.Context) (processing.PhaseOutcome, error)
+
+func (f phaseFunc) Run(ctx context.Context, _ *ent.ObjectVersion, _ events.ObjectVersionCreatedEvent) (processing.PhaseOutcome, error) {
+	return f(ctx)
+}
+
 var testNow = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 
 func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
