@@ -1,5 +1,7 @@
 # Semantic Search Implementation Plan (Part B)
 
+> **Note (2026-11-27):** the key model this plan implements was later replaced by a single bucket-scoped API key; see [the single bucket API key design](../specs/2026-11-27-single-bucket-api-key-design.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Embed every chunk with a local embedding server and serve `GET /v1/search` over finished content in one bucket, authenticated by per-bucket search keys. Store each search and its results, accept feedback on results, and report quality metrics.

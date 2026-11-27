@@ -41,7 +41,7 @@ The Compose stack provides PostgreSQL with the `vector` extension enabled, Redis
 
 Compose also defines `api` and `worker` services built from the `Dockerfile`. `docker compose up -d --build` starts the whole stack with the API on `http://127.0.0.1:3000`, and object bytes persist in the `object_data` volume (mounted read-only in the worker). To run only the dependencies and the API on your host, use `docker compose up -d postgres redis rabbitmq docling embeddings` (the worker needs docling and embeddings).
 
-Note: the single bucket-scoped API key change (which replaced group keys and `sk_` search keys) requires a fresh database volume, as did the earlier group, API key and object version schema change. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes). An existing database from before the conversion phase also needs a fresh volume: its versions were marked `completed` after deduplication alone, so they would never be converted, and later uploads with the same bytes would be skipped as their duplicates while the originals have no Markdown, chunks or metadata.
+Note: API keys are now scoped to one bucket and cover both uploads and search; they replace the former group keys and `sk_` search keys. A database created before this change needs a fresh volume (its `api_keys` rows have no bucket and its `searches` point at the removed `search_keys` table), as does one from before the group, API key and object version schema change. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes). An existing database from before the conversion phase also needs a fresh volume: its versions were marked `completed` after deduplication alone, so they would never be converted, and later uploads with the same bytes would be skipped as their duplicates while the originals have no Markdown, chunks or metadata.
 
 A database from before the `quality` phase keeps working, but its chunks have no quality verdict (`chunks.quality` is NULL) and are no longer searched. Either reset with `docker compose down -v`, or keep the data and run the existing versions through the quality phase as described in [Re-running the quality phase](#re-running-the-quality-phase).
 
@@ -159,10 +159,10 @@ Admin endpoints use HTTP Basic auth with the root credentials; they manage group
 | `GET /v1/admin/groups` | Basic | List groups: `{"groups":[...]}`. |
 | `DELETE /v1/admin/groups/{groupId}` | Basic | Delete a group (`409` while it has buckets). |
 | `POST /v1/admin/groups/{groupId}/buckets` | Basic | Create a bucket `{name, description?}`. Names are unique across the instance. |
-| `GET /v1/admin/groups/{groupId}/buckets` | Basic | List the group's buckets. |
+| `GET /v1/admin/groups/{groupId}/buckets` | Basic | List the group's buckets, sorted by name: `{"buckets":[...]}`. |
 | `DELETE /v1/admin/groups/{groupId}/buckets/{bucket}` | Basic | Delete an empty bucket, with its keys and search history. |
 | `POST /v1/admin/groups/{groupId}/buckets/{bucket}/keys` | Basic | Issue an API key `{name}` for the bucket. The plaintext key is returned only once. |
-| `GET /v1/admin/groups/{groupId}/buckets/{bucket}/keys` | Basic | List the bucket's keys: `{"keys":[...]}`. |
+| `GET /v1/admin/groups/{groupId}/buckets/{bucket}/keys` | Basic | List the bucket's keys, oldest first and revoked ones included: `{"keys":[...]}`. Never returns plaintext keys or hashes. |
 | `DELETE /v1/admin/groups/{groupId}/buckets/{bucket}/keys/{keyId}` | Basic | Revoke a key (idempotent). |
 | `GET /v1/buckets/{bucket}` | Key | The key's bucket details. |
 | `PUT /v1/buckets/{bucket}/objects/{key...}` | Key | Upload the raw body as a new version. Returns `201` with the version and its `readUrl`. |
@@ -172,7 +172,9 @@ Admin endpoints use HTTP Basic auth with the root credentials; they manage group
 | `GET`/`HEAD /v1/objects/{versionId}` | Public | Download one version. No key needed. Supports `Range` and `If-None-Match`. |
 | `GET /v1/search?q=...` | Key | Semantic search over the key's bucket. |
 | `POST /v1/search/{searchId}/feedback` | Key | Rate one result of a search. |
-| `GET /v1/buckets/{bucket}/search-metrics?from=&to=` | Key | Search quality metrics. |
+| `GET /v1/buckets/{bucket}/search-metrics?from=&to=` | Key | Search quality metrics of the key's bucket. |
+
+On admin routes, an unknown or malformed `groupId` answers `404 group_not_found`, and a bucket that is not one of that group's answers `404 bucket_not_found`.
 
 After each upload, Archio publishes `object.version.created` on the durable topic exchange `archio.events`.
 
@@ -293,7 +295,7 @@ curl -s -u root:secret -X POST http://127.0.0.1:3000/v1/admin/groups/<groupId>/b
 curl -s -u root:secret -X POST http://127.0.0.1:3000/v1/admin/groups/<groupId>/buckets/my-bucket/keys -d '{"name":"laptop"}'
 # {"id":"...","name":"laptop","prefix":"ak_AbCdEfGh","key":"ak_...","createdAt":"...",...}
 
-export KEY=ak_...
+export KEY=ak_...   # works for my-bucket only: uploads, listing, search, feedback, metrics
 
 # Upload two versions of an object
 curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: text/plain' -X PUT --data-binary 'v1' http://127.0.0.1:3000/v1/buckets/my-bucket/objects/doc.txt
@@ -303,6 +305,19 @@ curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: text/plain' -X PUT --d
 curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:3000/v1/buckets/my-bucket/versions/doc.txt
 curl -s <readUrl>
 ```
+
+### Managing API keys
+
+A bucket can have several keys, for example one per client, so each can be revoked on its own. Keys are only revoked, never deleted; they are deleted with their bucket.
+
+```bash
+# Issue another key for the bucket, list its keys, and revoke one (idempotent, 204)
+curl -s -u root:secret -X POST http://127.0.0.1:3000/v1/admin/groups/<groupId>/buckets/my-bucket/keys -d '{"name":"docs-site"}'
+curl -s -u root:secret http://127.0.0.1:3000/v1/admin/groups/<groupId>/buckets/my-bucket/keys
+curl -s -u root:secret -X DELETE http://127.0.0.1:3000/v1/admin/groups/<groupId>/buckets/my-bucket/keys/<keyId>
+```
+
+A revoked key answers `401` at once. A key used on any bucket other than its own answers `404 bucket_not_found`.
 
 ## Semantic search
 
@@ -372,7 +387,7 @@ Numeric metadata values are plain decimals of at most 32 characters: zero, or a 
 
 ### Feedback
 
-Rate a result of a search made with the same key's bucket. Rating a rank again replaces the earlier rating. A search of another bucket answers `404 search_not_found`; a rank that is not a result, or a bad rating, answers `400 invalid_feedback`.
+Rate a result of a search made in the key's bucket; any key of that bucket may rate it, not only the key that searched. Rating a rank again replaces the earlier rating. A search of another bucket answers `404 search_not_found`; a rank that is not a result, or a bad rating, answers `400 invalid_feedback`.
 
 ```bash
 curl -s -H "Authorization: Bearer $KEY" -X POST http://127.0.0.1:3000/v1/search/<searchId>/feedback \
@@ -387,7 +402,7 @@ curl -s -H "Authorization: Bearer $KEY" -X POST http://127.0.0.1:3000/v1/search/
 curl -s -H "Authorization: Bearer $KEY" 'http://127.0.0.1:3000/v1/buckets/my-bucket/search-metrics?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z'
 ```
 
-The range is half-open on search time: searches with `from <= time < to`. `from` and `to` are RFC 3339; they default to 7 days before `to` and to now. The response has:
+`{bucket}` must be the key's own bucket; any other answers `404 bucket_not_found`. The range is half-open on search time: searches with `from <= time < to`. `from` and `to` are RFC 3339; they default to 7 days before `to` and to now. The response has:
 
 - `searches`, `searchesWithFeedback`, `feedbackRate` (their ratio), `zeroResultSearches` (searches that returned nothing, including those whose every match fell below `minScore`).
 - `precisionAtK` for `1`, `3`, `5`, `10` and `overall`: for each search, the share of its ratings at rank <= k that are `relevant`; then the mean (macro-average) over the searches that have at least one rating at rank <= k. `overall` has no rank cut-off.

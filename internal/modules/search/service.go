@@ -10,6 +10,7 @@ import (
 	"archio/internal/auth"
 	"archio/internal/embeddings"
 	"archio/internal/ent"
+	"archio/internal/textindex"
 	apperr "archio/pkg/errors"
 	"github.com/google/uuid"
 )
@@ -95,7 +96,7 @@ func (s *service) run(ctx context.Context, pr auth.Principal, p Params) (*uuid.U
 		return nil, Result{}, err
 	}
 	start := time.Now()
-	hits, scope, err := s.repo.search(ctx, pr.BucketID, p, vec)
+	hits, scope, err := s.repo.search(ctx, pr.BucketID, p, vec, p.Limit, nil, func(c []candidate, _ textindex.Stats) []Hit { return hitsOf(c) })
 	if err != nil {
 		return nil, Result{}, err
 	}

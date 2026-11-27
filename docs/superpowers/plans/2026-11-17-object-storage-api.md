@@ -1,5 +1,7 @@
 # Object Storage API Implementation Plan
 
+> **Note (2026-11-27):** the key model this plan implements was later replaced by a single bucket-scoped API key; see [the single bucket API key design](../specs/2026-11-27-single-bucket-api-key-design.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A MinIO-inspired, API-only object store. It has groups of buckets, API keys per group, versioned object uploads stored on disk, and one authenticated read URL per version.

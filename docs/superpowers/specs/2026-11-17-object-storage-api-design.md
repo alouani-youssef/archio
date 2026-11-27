@@ -1,5 +1,7 @@
 # Object Storage API Design
 
+> **Superseded (2026-11-27):** API keys are no longer group-scoped. Each key belongs to one bucket and covers every request on it (uploads, reads, deletes, search, feedback, metrics); buckets are created and deleted by the admin under `/v1/admin/groups/{groupId}/buckets`, and keys are issued under `/v1/admin/groups/{groupId}/buckets/{bucket}/keys`. See [the single bucket API key design](2026-11-27-single-bucket-api-key-design.md). The auth and bucket-endpoint sections below record the original design.
+
 ## Intent
 
 Archio takes inspiration from MinIO for its core storage features: creating buckets and uploading objects into them. Unlike MinIO, Archio has **no visual interface**; everything happens through an HTTP API. Every **version** of an object has exactly **one stable read URL**.

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"archio/internal/chunkquality"
+	"archio/internal/textindex"
 	"github.com/google/uuid"
 	"github.com/pgvector/pgvector-go"
 )
@@ -46,6 +47,8 @@ type repository struct {
 	// tune, when set (tests only), returns extra SET LOCAL statements run
 	// before the approximate query (exact=false) or its exact re-run.
 	tune func(exact bool) []string
+	// afterPool, when set (tests only), runs after the pool query.
+	afterPool func()
 }
 
 // args collects positional parameters. Only placeholders ($n) are ever
@@ -57,7 +60,7 @@ func (a *args) add(v any) string {
 	return "$" + strconv.Itoa(len(*a))
 }
 
-// Fixed SQL fragments. $1 is always the search key's bucket and $2 the query vector.
+// Fixed SQL fragments. $1 is always the API key's bucket and $2 the query vector.
 const (
 	// candidates: one row per (object, source version). An object's version
 	// qualifies when it is completed, or skipped as a duplicate of a
@@ -101,9 +104,10 @@ sources AS (
 	) k
 )`
 
-	hitColumns = `c.position, c.content, c.headings, c.pages, ov.id AS version_id, ov.content_type,
-	       ov.created_at, s.primary_key, s.also_at, c.embedding <=> $2 AS distance,
-	       c.quality, c.quality_reasons`
+	// hitColumns is the lean pool row: content and the other display fields
+	// are loaded (detailsSQL) for the final hits only.
+	hitColumns = `c.id, c.position, ov.id AS version_id, s.primary_key, s.also_at, c.term_count,
+	       c.embedding <=> $2 AS distance`
 
 	// Only searchable (accepted or flagged) chunks of completed versions are
 	// ever returned. Rejected chunks have no embedding anyway; the quality
@@ -115,8 +119,7 @@ sources AS (
 	WHERE c.embedding IS NOT NULL AND cvp.status = 'completed'
 	  AND c.quality IN ('accepted', 'flagged')`
 
-	outerSelect = `SELECT position, content, headings, pages, version_id, content_type, created_at,
-       primary_key, also_at, distance, quality, quality_reasons
+	outerSelect = `SELECT id, position, version_id, primary_key, also_at, term_count, distance
 FROM hits`
 )
 
@@ -159,8 +162,9 @@ func withSQL(allVersions bool) string {
 	return "WITH " + fmt.Sprintf(candidatesSQL, sel, order) + ",\n" + sourcesSQL + ",\n"
 }
 
-// buildQuery returns the search SQL and its parameters.
-func buildQuery(bucketID int, p Params, vec []float32) (string, []any) {
+// buildQuery returns the search SQL for a pool of up to pool candidates
+// (chunks, or versions in version mode) and its parameters.
+func buildQuery(bucketID int, p Params, vec []float32, pool int) (string, []any) {
 	a := args{}
 	a.add(bucketID)
 	a.add(pgvector.NewVector(vec))
@@ -177,7 +181,7 @@ func buildQuery(bucketID int, p Params, vec []float32) (string, []any) {
 )
 ` + outerSelect + `
 ORDER BY distance, version_id, position
-LIMIT ` + a.add(p.Limit)
+LIMIT ` + a.add(pool)
 	} else {
 		// MATERIALIZED keeps the index-ordered LIMIT inside; relaxed_order
 		// iterative scans may return near-sorted rows, so re-sort outside.
@@ -187,7 +191,7 @@ LIMIT ` + a.add(p.Limit)
 	SELECT ` + hitColumns + `
 	` + hitFrom + filters + `
 	ORDER BY c.embedding <=> $2
-	LIMIT ` + a.add(p.Limit) + `
+	LIMIT ` + a.add(pool) + `
 )
 ` + outerSelect + `
 ORDER BY distance, version_id, position`
@@ -241,11 +245,28 @@ func scopeOf(ctx context.Context, tx *sql.Tx, bucketID int, p Params) (int, bool
 	return n, text, nil
 }
 
-// search runs the query for the bucket of the caller's search key, and
-// describes its scope in the same read-only transaction.
-func (r *repository) search(ctx context.Context, bucketID int, p Params, vec []float32) ([]Hit, Scope, error) {
+// pickFunc chooses the final hits from the candidate pool, given the
+// bucket's lexical stats (empty when no terms were requested).
+type pickFunc func(cands []candidate, stats textindex.Stats) []Hit
+
+// hitsOf returns the candidates' hits in pool order.
+func hitsOf(cands []candidate) []Hit {
+	hits := make([]Hit, len(cands))
+	for i, c := range cands {
+		hits[i] = c.hit
+	}
+	return hits
+}
+
+// search runs the query for the bucket of the caller's key in one
+// read-only REPEATABLE READ transaction, so the scope, the candidate pool,
+// the lexical counts and the details all come from one snapshot. It fetches
+// a pool of up to pool candidates, loads their frequencies for terms and the
+// bucket's stats (when terms is not empty), lets pick choose the final hits
+// and fills in their content and metadata.
+func (r *repository) search(ctx context.Context, bucketID int, p Params, vec []float32, pool int, terms []string, pick pickFunc) ([]Hit, Scope, error) {
 	var scope Scope
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, scope, fmt.Errorf("search: begin: %w", err)
 	}
@@ -269,28 +290,53 @@ func (r *repository) search(ctx context.Context, bucketID int, p Params, vec []f
 		return nil, scope, err
 	}
 
-	q, qargs := buildQuery(bucketID, p, vec)
-	hits, err := queryHits(ctx, tx, q, qargs)
+	q, qargs := buildQuery(bucketID, p, vec, pool)
+	cands, err := queryPool(ctx, tx, q, qargs)
 	if err != nil {
 		return nil, scope, err
 	}
 	// The HNSW scan is approximate: with a selective filter on a large table
-	// it can stop before finding limit matches although more exist. A short
-	// chunk-mode result is therefore re-run once without index scans, which
-	// is exact (and cheap when few chunks match). Version mode never takes
-	// the HNSW path (it orders by version first).
-	if p.GroupBy == groupByChunk && len(hits) < p.Limit {
+	// it can stop before finding pool matches although more exist. A short
+	// chunk-mode pool is therefore re-run once without index scans, which is
+	// exact (and cheap when few chunks match). Version mode never takes the
+	// HNSW path (it orders by version first).
+	if p.GroupBy == groupByChunk && len(cands) < pool {
 		if _, err := tx.ExecContext(ctx, "SET LOCAL enable_indexscan = off"); err != nil {
 			return nil, scope, fmt.Errorf("search: disable index scan: %w", err)
 		}
 		if err := r.applyTune(ctx, tx, true); err != nil {
 			return nil, scope, err
 		}
-		if hits, err = queryHits(ctx, tx, q, qargs); err != nil {
+		if cands, err = queryPool(ctx, tx, q, qargs); err != nil {
+			return nil, scope, err
+		}
+	}
+	if r.afterPool != nil {
+		r.afterPool()
+	}
+
+	stats := textindex.Stats{DF: map[string]int{}}
+	if len(terms) > 0 && len(cands) > 0 {
+		ids := make([]int, len(cands))
+		for i, c := range cands {
+			ids[i] = c.hit.ChunkID
+		}
+		docs, err := textindex.LoadDocs(ctx, tx, ids, terms)
+		if err != nil {
+			return nil, scope, err
+		}
+		for i := range cands {
+			cands[i].doc.TF = docs[cands[i].hit.ChunkID]
+		}
+		if stats, err = textindex.LoadStats(ctx, tx, bucketID, terms); err != nil {
 			return nil, scope, err
 		}
 	}
 
+	hits := pick(cands, stats)
+	if err := loadDetails(ctx, tx, hits); err != nil {
+		return nil, scope, err
+	}
 	if err := loadMetadata(ctx, tx, hits); err != nil {
 		return nil, scope, err
 	}
@@ -300,53 +346,37 @@ func (r *repository) search(ctx context.Context, bucketID int, p Params, vec []f
 	return hits, scope, nil
 }
 
-// queryHits runs the search SQL and scans its rows, ranked in order.
-func queryHits(ctx context.Context, tx *sql.Tx, q string, qargs []any) ([]Hit, error) {
+// queryPool runs the pool SQL and scans its lean rows, ranked by distance.
+func queryPool(ctx context.Context, tx *sql.Tx, q string, qargs []any) ([]candidate, error) {
 	rows, err := tx.QueryContext(ctx, q, qargs...)
 	if err != nil {
 		return nil, fmt.Errorf("search: query: %w", err)
 	}
-	hits := []Hit{}
+	cands := []candidate{}
 	for rows.Next() {
 		var (
-			h                       Hit
-			headings, pages, alsoAt []byte
-			distance                float64
-			quality                 sql.NullString
-			reasons                 []byte
+			h         Hit
+			alsoAt    []byte
+			termCount sql.NullInt64
+			distance  float64
 		)
-		if err := rows.Scan(&h.ChunkPosition, &h.Content, &headings, &pages, &h.VersionID, &h.ContentType,
-			&h.VersionCreatedAt, &h.ObjectKey, &alsoAt, &distance, &quality, &reasons); err != nil {
+		if err := rows.Scan(&h.ChunkID, &h.ChunkPosition, &h.VersionID, &h.ObjectKey, &alsoAt, &termCount, &distance); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("search: scan: %w", err)
-		}
-		if err := unmarshalNullable(headings, &h.Headings); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("search: headings: %w", err)
-		}
-		if err := unmarshalNullable(pages, &h.Pages); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("search: pages: %w", err)
 		}
 		if err := unmarshalNullable(alsoAt, &h.AlsoAt); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("search: also_at: %w", err)
 		}
-		h.Quality = chunkquality.Verdict(quality.String)
-		if err := unmarshalNullable(reasons, &h.QualityReasons); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("search: quality_reasons: %w", err)
-		}
-		if h.QualityReasons == nil {
-			h.QualityReasons = []chunkquality.Reason{}
-		}
 		if len(h.AlsoAt) == 0 {
 			h.AlsoAt = nil
 		}
-		h.Rank = len(hits) + 1
+		h.Rank = len(cands) + 1
 		h.Score = math.Round((1-distance)*1e6) / 1e6
+		h.RerankScore = h.Score
 		h.Metadata = map[string]any{}
-		hits = append(hits, h)
+		// A chunk not yet indexed (NULL term_count) has length 0 and no terms.
+		cands = append(cands, candidate{hit: h, doc: textindex.Doc{Len: int(termCount.Int64)}})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("search: rows: %w", err)
@@ -354,7 +384,61 @@ func queryHits(ctx context.Context, tx *sql.Tx, q string, qargs []any) ([]Hit, e
 	if err := rows.Close(); err != nil {
 		return nil, fmt.Errorf("search: close rows: %w", err)
 	}
-	return hits, nil
+	return cands, nil
+}
+
+const detailsSQL = `SELECT c.id, c.content, c.headings, c.pages, ov.content_type, ov.created_at, c.quality, c.quality_reasons
+FROM chunks c JOIN object_versions ov ON ov.id = c.object_version_chunks
+WHERE c.id = ANY($1::bigint[])`
+
+// loadDetails fills each hit's content, headings, pages, version fields and
+// quality from its chunk, in one query.
+func loadDetails(ctx context.Context, tx *sql.Tx, hits []Hit) error {
+	if len(hits) == 0 {
+		return nil
+	}
+	byID := make(map[int]int, len(hits))
+	ids := make([]int64, len(hits))
+	for i, h := range hits {
+		byID[h.ChunkID] = i
+		ids[i] = int64(h.ChunkID)
+	}
+	rows, err := tx.QueryContext(ctx, detailsSQL, ids)
+	if err != nil {
+		return fmt.Errorf("search: details: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			id              int
+			headings, pages []byte
+			quality         sql.NullString
+			reasons         []byte
+			d               Hit
+		)
+		if err := rows.Scan(&id, &d.Content, &headings, &pages, &d.ContentType, &d.VersionCreatedAt, &quality, &reasons); err != nil {
+			return fmt.Errorf("search: scan details: %w", err)
+		}
+		h := &hits[byID[id]]
+		h.Content, h.ContentType, h.VersionCreatedAt = d.Content, d.ContentType, d.VersionCreatedAt
+		if err := unmarshalNullable(headings, &h.Headings); err != nil {
+			return fmt.Errorf("search: headings: %w", err)
+		}
+		if err := unmarshalNullable(pages, &h.Pages); err != nil {
+			return fmt.Errorf("search: pages: %w", err)
+		}
+		h.Quality = chunkquality.Verdict(quality.String)
+		if err := unmarshalNullable(reasons, &h.QualityReasons); err != nil {
+			return fmt.Errorf("search: quality_reasons: %w", err)
+		}
+		if h.QualityReasons == nil {
+			h.QualityReasons = []chunkquality.Reason{}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("search: details rows: %w", err)
+	}
+	return nil
 }
 
 // loadMetadata fills each hit's metadata from its (chunks') version in one query.

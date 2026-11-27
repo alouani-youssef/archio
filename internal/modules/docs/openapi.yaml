@@ -12,7 +12,9 @@ info:
     - All other `/v1` endpoints use `Authorization: Bearer ak_...`. There is one kind of
       API key: it is scoped to a single bucket and covers everything in it — uploads,
       listing, versions, deletes, search, feedback and search metrics.
-    - A bucket other than the key's own answers `404`, never `403`.
+    - A bucket other than the key's own (even one of the same group) answers `404`, never `403`.
+    - On admin routes, an unknown group answers `404 group_not_found` and a bucket outside
+      that group `404 bucket_not_found`.
     - Read URLs (`/v1/objects/{versionId}`) are public: no credentials needed.
 servers:
   - url: /
@@ -450,7 +452,9 @@ paths:
     post:
       tags: [search]
       summary: Rate one result of a search
-      description: Rating the same rank again replaces the earlier rating.
+      description: |
+        The search must have been made in the key's bucket; any key of that bucket
+        may rate it. Rating the same rank again replaces the earlier rating.
       requestBody:
         required: true
         content:
@@ -482,7 +486,7 @@ paths:
       - $ref: "#/components/parameters/Bucket"
     get:
       tags: [search]
-      summary: Search quality metrics for the bucket
+      summary: Search quality metrics for the key's bucket
       description: |
         Searches with `from <= time < to`. Precision@k is the mean, over searches
         with at least one rating at rank <= k, of the share of those ratings that

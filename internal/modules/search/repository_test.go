@@ -7,7 +7,12 @@ import (
 	"strings"
 	"testing"
 
+	"archio/internal/ent"
+	"archio/internal/events"
+	"archio/internal/processing/indexing"
+	"archio/internal/schemaorg"
 	"archio/internal/testutil"
+	"archio/internal/textindex"
 )
 
 // approxSettings push the chunk-mode query onto the HNSW index and make that
@@ -55,7 +60,7 @@ func TestSearchRepo_ShortApproximateResultFallsBackToExact(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	q, args := buildQuery(e.bkt.ID, p, unit(0))
+	q, args := buildQuery(e.bkt.ID, p, unit(0), p.Limit)
 	var n int
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM ("+q+") x", args...).Scan(&n); err != nil {
 		t.Fatal(err)
@@ -71,7 +76,7 @@ func TestSearchRepo_ShortApproximateResultFallsBackToExact(t *testing.T) {
 		}
 		return approxSettings
 	}}
-	hits, _, err := repo.search(ctx, e.bkt.ID, p, unit(0))
+	hits, _, err := repo.search(ctx, e.bkt.ID, p, unit(0), p.Limit, nil, keepAll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +106,7 @@ func TestSearchRepo_ChunkModeUsesHNSW(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	q, args := buildQuery(1, Params{Query: "x", Limit: 5, GroupBy: groupByChunk}, unit(0))
+	q, args := buildQuery(1, Params{Query: "x", Limit: 5, GroupBy: groupByChunk}, unit(0), 15)
 	rows, err := tx.QueryContext(ctx, "EXPLAIN (COSTS OFF) "+q, args...)
 	if err != nil {
 		t.Fatal(err)
@@ -119,5 +124,128 @@ func TestSearchRepo_ChunkModeUsesHNSW(t *testing.T) {
 	}
 	if !strings.Contains(plan.String(), "Index Scan using chunks_embedding_hnsw") {
 		t.Fatalf("chunk-mode query cannot use the HNSW index:\n%s", plan.String())
+	}
+}
+
+// keepAll returns every candidate as a hit, in pool order.
+func keepAll(c []candidate, _ textindex.Stats) []Hit { return hitsOf(c) }
+
+func TestBuildQuery_PoolLimit(t *testing.T) {
+	q, args := buildQuery(1, Params{Query: "x", Limit: 5, GroupBy: groupByChunk}, unit(0), 30)
+	if last := args[len(args)-1]; last != 30 {
+		t.Fatalf("LIMIT arg = %v, want 30 (the pool)", last)
+	}
+	for _, want := range []string{"c.id", "c.term_count"} {
+		if !strings.Contains(q, want) {
+			t.Fatalf("pool query does not select %s", want)
+		}
+	}
+	if strings.Contains(q, "c.content") {
+		t.Fatal("pool query selects c.content; content is loaded for the final hits only")
+	}
+}
+
+func TestSearchRepo_PoolAndDetails(t *testing.T) {
+	e := setupSearch(t)
+	for i := 1; i <= 5; i++ {
+		v := e.doc(e.bkt, fmt.Sprintf("doc%d", i), "text/plain", fmt.Sprintf("content %d", i), mix(0, i))
+		e.meta(v, schemaorg.Name, fmt.Sprintf("name %d", i))
+	}
+	conn := testutil.OpenConn(t)
+	repo := &repository{db: conn.DB()}
+	p := Params{Query: "e0", Limit: 2, GroupBy: groupByChunk}
+	var pool int
+	hits, _, err := repo.search(context.Background(), e.bkt.ID, p, unit(0), 5, nil, func(c []candidate, s textindex.Stats) []Hit {
+		pool = len(c)
+		for _, x := range c {
+			if x.hit.Content != "" {
+				t.Errorf("candidate %d carries content before picking", x.hit.ChunkID)
+			}
+		}
+		return hitsOf(c)[:2]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pool != 5 || len(hits) != 2 {
+		t.Fatalf("pool %d, hits %d, want 5 and 2", pool, len(hits))
+	}
+	for _, h := range hits {
+		if !strings.HasPrefix(h.Content, "content ") || h.Metadata["name"] == nil || h.ContentType != "text/plain" || len(h.Headings) == 0 {
+			t.Fatalf("hit not filled: %+v", h)
+		}
+	}
+}
+
+func TestSearchRepo_ExactRerunUsesPool(t *testing.T) {
+	e := setupSearch(t)
+	for i := 1; i <= 5; i++ {
+		e.doc(e.bkt, fmt.Sprintf("doc%d", i), "text/plain", fmt.Sprintf("doc%d", i), mix(0, i))
+	}
+	conn := testutil.OpenConn(t)
+	exactRuns := 0
+	repo := &repository{db: conn.DB(), tune: func(exact bool) []string {
+		if exact {
+			exactRuns++
+		}
+		return nil
+	}}
+	p := Params{Query: "e0", Limit: 2, GroupBy: groupByChunk}
+	if _, _, err := repo.search(context.Background(), e.bkt.ID, p, unit(0), 10, nil, keepAll); err != nil {
+		t.Fatal(err)
+	}
+	if exactRuns != 1 {
+		t.Fatalf("exact reruns = %d, want 1 (5 matches < pool 10)", exactRuns)
+	}
+}
+
+func TestSearchRepo_SnapshotIsolation(t *testing.T) {
+	e := setupSearch(t)
+	ctx := context.Background()
+	v1 := e.doc(e.bkt, "one", "text/plain", "meeting agenda", unit(0))
+	v2 := e.doc(e.bkt, "two", "text/plain", "meeting notes", unit(1))
+	index := func(v *ent.ObjectVersion) {
+		if _, err := indexing.New(e.client).Run(ctx, v, events.ObjectVersionCreatedEvent{VersionID: v.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	index(v1)
+	conn := testutil.OpenConn(t)
+	repo := &repository{db: conn.DB(), afterPool: func() { index(v2) }}
+	var seen textindex.Stats
+	p := Params{Query: "meeting", Limit: 5, GroupBy: groupByChunk}
+	if _, _, err := repo.search(ctx, e.bkt.ID, p, unit(0), 5, []string{"meeting"}, func(c []candidate, s textindex.Stats) []Hit {
+		seen = s
+		return hitsOf(c)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if seen.Chunks != 1 || seen.DF["meeting"] != 1 {
+		t.Fatalf("stats seen = %+v, want the pre-commit snapshot (1 chunk, df 1)", seen)
+	}
+	if s, _ := textindex.LoadStats(ctx, e.client, e.bkt.ID, nil); s.Chunks != 2 {
+		t.Fatalf("concurrent indexing did not commit: %+v", s)
+	}
+}
+
+func TestSearchRepo_LoadsTermFrequencies(t *testing.T) {
+	e := setupSearch(t)
+	ctx := context.Background()
+	v := e.doc(e.bkt, "one", "text/plain", "meeting meeting agenda", unit(0))
+	if _, err := indexing.New(e.client).Run(ctx, v, events.ObjectVersionCreatedEvent{VersionID: v.ID}); err != nil {
+		t.Fatal(err)
+	}
+	conn := testutil.OpenConn(t)
+	repo := &repository{db: conn.DB()}
+	p := Params{Query: "meeting", Limit: 5, GroupBy: groupByChunk}
+	var got []candidate
+	if _, _, err := repo.search(ctx, e.bkt.ID, p, unit(0), 5, []string{"meeting"}, func(c []candidate, s textindex.Stats) []Hit {
+		got = c
+		return hitsOf(c)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].doc.Len != 3 || got[0].doc.TF["meeting"] != 2 {
+		t.Fatalf("candidate doc = %+v, want len 3, tf(meeting) 2", got)
 	}
 }

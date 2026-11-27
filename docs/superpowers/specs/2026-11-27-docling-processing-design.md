@@ -1,5 +1,7 @@
 # Processing Modules, Docling Conversion and Semantic Search Design
 
+> **Superseded (2026-11-27):** the separate `sk_` search keys described below were removed. Search, feedback and metrics now use the bucket's single API key (`ak_...`), the same one used for uploads. See [the single bucket API key design](2026-11-27-single-bucket-api-key-design.md).
+
 ## Intent
 
 The worker pipeline exists (`version_processing` table, per-phase queues) with one phase, deduplication, whose code lives inside `internal/worker` next to the pipeline. This work:
