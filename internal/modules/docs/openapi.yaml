@@ -424,7 +424,9 @@ paths:
         Metadata filters are `meta.<prop>.<op>` with `<prop>` one of `name`,
         `numberOfPages`, `wordCount`, `encodingFormat`, and `<op>` one of `eq`,
         `in` (comma-separated), and, on the numeric properties only, `gte` and `lte`.
-        Example: `meta.numberOfPages.gte=2`.
+        Example: `meta.numberOfPages.gte=2`. Numeric values are plain decimals of
+        at most 32 characters: zero, or a magnitude between 1e-300 and 1e300. Every
+        value must be valid UTF-8 without NUL bytes.
       security: [{ searchKey: [] }]
       parameters:
         - name: q

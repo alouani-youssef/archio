@@ -640,7 +640,10 @@ func TestSearch_EmbeddingsBadCount(t *testing.T) {
 
 func TestSearch_InvalidParamsSkipEmbedding(t *testing.T) {
 	e := setupSearch(t)
-	for _, q := range []string{"", "q=e0&limit=0", "q=e0&meta.color.eq=red", "q=e0&foo=1"} {
+	for _, q := range []string{"", "q=e0&limit=0", "q=e0&meta.color.eq=red", "q=e0&foo=1",
+		"q=e0&meta.wordCount.gte=1e-20000", "q=e0&meta.wordCount.gte=1e400",
+		"q=e0&meta.wordCount.gte=" + strings.Repeat("1234567890", 4),
+		"q=e0%00", "q=e0&contentType=text%2F%FF", "q=e0&meta.name.eq=a%00"} {
 		if rec := e.raw(e.key, q); rec.Code != 400 || errCode(t, rec) != "invalid_search" {
 			t.Fatalf("%q = %d %s", q, rec.Code, rec.Body)
 		}

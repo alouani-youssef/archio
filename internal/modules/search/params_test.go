@@ -109,6 +109,38 @@ func TestSearchParams_Invalid(t *testing.T) {
 	}
 }
 
+// Values PostgreSQL would reject (numeric range, NUL bytes, invalid UTF-8)
+// must fail validation instead of failing the query.
+func TestSearchParams_RejectsValuesPostgresCannotTake(t *testing.T) {
+	cases := map[string]url.Values{
+		"underflowing exponent": {"q": {"x"}, "meta.wordCount.gte": {"1e-20000"}},
+		"overflowing exponent":  {"q": {"x"}, "meta.wordCount.lte": {"1e400"}},
+		"tiny number":           {"q": {"x"}, "meta.wordCount.gte": {"1e-301"}},
+		"40-digit number":       {"q": {"x"}, "meta.numberOfPages.eq": {strings.Repeat("1234567890", 4)}},
+		"zero huge exponent":    {"q": {"x"}, "meta.numberOfPages.in": {"1,0e99999"}},
+		"NUL in q":              {"q": {"a\x00b"}},
+		"invalid UTF-8 q":       {"q": {"a\xffb"}},
+		"invalid UTF-8 type":    {"q": {"x"}, "contentType": {"text/\xff"}},
+		"NUL in type":           {"q": {"x"}, "contentType": {"text/\x00"}},
+		"NUL in meta":           {"q": {"x"}, "meta.name.eq": {"a\x00"}},
+		"invalid UTF-8 meta":    {"q": {"x"}, "meta.encodingFormat.in": {"a,\xfe"}},
+		"NUL in limit":          {"q": {"x"}, "limit": {"5\x00"}},
+		"NUL in key":            {"q": {"x"}, "meta.name\x00.eq": {"a"}},
+	}
+	for name, v := range cases {
+		_, err := ParseParams(v)
+		var ae *apperr.Error
+		if !errors.As(err, &ae) || ae.Status != 400 || ae.Code != "invalid_search" {
+			t.Errorf("%s: got %v, want 400 invalid_search", name, err)
+		}
+	}
+	for _, ok := range []string{"0", "0.000", "-0", "1e-299", "1e299", "12345678901234567890123456789012"} {
+		if _, err := ParseParams(url.Values{"q": {"x"}, "meta.wordCount.gte": {ok}}); err != nil {
+			t.Errorf("%s rejected: %v", ok, err)
+		}
+	}
+}
+
 func TestSearchParams_QueryLength(t *testing.T) {
 	if _, err := ParseParams(url.Values{"q": {strings.Repeat("é", 1000)}}); err != nil {
 		t.Fatalf("1000 runes rejected: %v", err)

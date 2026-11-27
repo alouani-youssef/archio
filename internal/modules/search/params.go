@@ -68,6 +68,15 @@ func ParseParams(v url.Values) (Params, error) {
 	sort.Strings(keys) // deterministic filter order and error messages
 	for _, k := range keys {
 		vals := v[k]
+		// PostgreSQL text takes neither NUL bytes nor invalid UTF-8.
+		if !validText(k) {
+			return Params{}, invalid("parameter names must be valid UTF-8 without NUL bytes")
+		}
+		for _, val := range vals {
+			if !validText(val) {
+				return Params{}, invalid(strconv.Quote(k) + " must be valid UTF-8 without NUL bytes")
+			}
+		}
 		if k == "contentType" {
 			for _, ct := range vals {
 				ct = strings.ToLower(strings.TrimSpace(ct))
@@ -160,14 +169,40 @@ func parseMeta(key, raw string) (MetaFilter, error) {
 	return MetaFilter{Prop: prop, Op: op, Values: values}, nil
 }
 
-// decimalNumber is the plain decimal syntax both Go and PostgreSQL's numeric
-// input accept (no hex, underscores, Inf or NaN).
-var decimalNumber = regexp.MustCompile(`^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
+// validText reports whether s is valid UTF-8 without NUL bytes.
+func validText(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+}
 
+const (
+	maxNumberLen = 32
+	minMagnitude = 1e-300
+	maxMagnitude = 1e300
+)
+
+// decimalNumber is the plain decimal syntax both Go and PostgreSQL's numeric
+// input accept (no hex, underscores, Inf or NaN). Group 1 is the mantissa.
+var decimalNumber = regexp.MustCompile(`^[+-]?([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
+
+// isFiniteNumber accepts short decimals well inside PostgreSQL's numeric
+// range: zero, or a magnitude strictly between 1e-300 and 1e300.
 func isFiniteNumber(s string) bool {
-	if !decimalNumber.MatchString(s) {
+	if len(s) > maxNumberLen {
 		return false
 	}
+	m := decimalNumber.FindStringSubmatch(s)
+	if m == nil {
+		return false
+	}
+	if strings.Trim(m[1], "0.") == "" {
+		// A zero mantissa is zero, accepted only without an exponent:
+		// "0e99999" overflows PostgreSQL's numeric input.
+		return !strings.ContainsAny(s, "eE")
+	}
 	f, err := strconv.ParseFloat(s, 64)
-	return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return false
+	}
+	a := math.Abs(f)
+	return a > minMagnitude && a < maxMagnitude
 }
