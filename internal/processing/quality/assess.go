@@ -4,12 +4,12 @@
 package quality
 
 import (
-	_ "embed"
 	"math"
 	"strings"
 	"unicode"
 
 	"archio/internal/chunkquality"
+	"archio/internal/textindex"
 )
 
 // Rule ids, in the order they run and are recorded.
@@ -33,13 +33,7 @@ const cjkCharWeight = 3
 // ratios are not checked (too few tokens to be meaningful).
 const minTokensForRatios = 5
 
-//go:embed stopwords_en.txt
-var stopwordsEN string
-
-//go:embed stopwords_fr.txt
-var stopwordsFR string
-
-var stopwords = wordSet(stopwordsEN + "\n" + stopwordsFR)
+var stopwords = textindex.Stopwords
 
 // dateTimeWords may appear in a numeric-only chunk (dates, times, zones).
 var dateTimeWords = wordSet(`am pm h min sec utc gmt
