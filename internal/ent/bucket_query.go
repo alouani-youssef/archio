@@ -621,6 +621,9 @@ func (_q *BucketQuery) loadSearches(ctx context.Context, query *SearchQuery, nod
 		}
 	}
 	query.withFKs = true
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(search.FieldBucketID)
+	}
 	query.Where(predicate.Search(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(bucket.SearchesColumn), fks...))
 	}))
@@ -629,13 +632,10 @@ func (_q *BucketQuery) loadSearches(ctx context.Context, query *SearchQuery, nod
 		return err
 	}
 	for _, n := range neighbors {
-		fk := n.bucket_searches
-		if fk == nil {
-			return fmt.Errorf(`foreign-key "bucket_searches" is nil for node %v`, n.ID)
-		}
-		node, ok := nodeids[*fk]
+		fk := n.BucketID
+		node, ok := nodeids[fk]
 		if !ok {
-			return fmt.Errorf(`unexpected referenced foreign-key "bucket_searches" returned %v for node %v`, *fk, n.ID)
+			return fmt.Errorf(`unexpected referenced foreign-key "bucket_id" returned %v for node %v`, fk, n.ID)
 		}
 		assign(node, n)
 	}

@@ -25,6 +25,8 @@ const (
 	FieldLatencyMs = "latency_ms"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
+	// FieldBucketID holds the string denoting the bucket_id field in the database.
+	FieldBucketID = "bucket_searches"
 	// EdgeBucket holds the string denoting the bucket edge name in mutations.
 	EdgeBucket = "bucket"
 	// EdgeSearchKey holds the string denoting the search_key edge name in mutations.
@@ -73,12 +75,12 @@ var Columns = []string{
 	FieldResultCount,
 	FieldLatencyMs,
 	FieldCreatedAt,
+	FieldBucketID,
 }
 
 // ForeignKeys holds the SQL foreign-keys that are owned by the "searches"
 // table and are not defined as standalone fields in the schema.
 var ForeignKeys = []string{
-	"bucket_searches",
 	"search_key_searches",
 }
 
@@ -136,6 +138,11 @@ func ByLatencyMs(opts ...sql.OrderTermOption) OrderOption {
 // ByCreatedAt orders the results by the created_at field.
 func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreatedAt, opts...).ToFunc()
+}
+
+// ByBucketID orders the results by the bucket_id field.
+func ByBucketID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBucketID, opts...).ToFunc()
 }
 
 // ByBucketField orders the results by bucket field.

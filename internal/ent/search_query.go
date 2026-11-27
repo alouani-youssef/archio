@@ -491,7 +491,7 @@ func (_q *SearchQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Searc
 			_q.withFeedback != nil,
 		}
 	)
-	if _q.withBucket != nil || _q.withSearchKey != nil {
+	if _q.withSearchKey != nil {
 		withFKs = true
 	}
 	if withFKs {
@@ -551,10 +551,7 @@ func (_q *SearchQuery) loadBucket(ctx context.Context, query *BucketQuery, nodes
 	ids := make([]int, 0, len(nodes))
 	nodeids := make(map[int][]*Search)
 	for i := range nodes {
-		if nodes[i].bucket_searches == nil {
-			continue
-		}
-		fk := *nodes[i].bucket_searches
+		fk := nodes[i].BucketID
 		if _, ok := nodeids[fk]; !ok {
 			ids = append(ids, fk)
 		}
@@ -571,7 +568,7 @@ func (_q *SearchQuery) loadBucket(ctx context.Context, query *BucketQuery, nodes
 	for _, n := range neighbors {
 		nodes, ok := nodeids[n.ID]
 		if !ok {
-			return fmt.Errorf(`unexpected foreign-key "bucket_searches" returned %v`, n.ID)
+			return fmt.Errorf(`unexpected foreign-key "bucket_id" returned %v`, n.ID)
 		}
 		for i := range nodes {
 			assign(nodes[i], n)
@@ -701,6 +698,9 @@ func (_q *SearchQuery) querySpec() *sqlgraph.QuerySpec {
 			if fields[i] != search.FieldID {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
+		}
+		if _q.withBucket != nil {
+			_spec.Node.AddColumnOnce(search.FieldBucketID)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {

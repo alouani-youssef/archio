@@ -25,12 +25,15 @@ func (Search) Fields() []ent.Field {
 		field.Int("result_count").NonNegative().Immutable(),
 		field.Int("latency_ms").NonNegative().Immutable(),
 		field.Time("created_at").Default(time.Now).Immutable(),
+		// The bucket edge's column, declared as a field so the index below can
+		// lead with it (Ent orders index fields before edges).
+		field.Int("bucket_id").StorageKey("bucket_searches").Immutable(),
 	}
 }
 
 func (Search) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.From("bucket", Bucket.Type).Ref("searches").Unique().Required().Immutable(),
+		edge.From("bucket", Bucket.Type).Ref("searches").Field("bucket_id").Unique().Required().Immutable(),
 		// Search keys are revoked, never deleted, so the key stays referenced.
 		edge.From("search_key", SearchKey.Type).Ref("searches").Unique().Required().Immutable(),
 		edge.To("results", SearchResult.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
@@ -40,6 +43,7 @@ func (Search) Edges() []ent.Edge {
 
 func (Search) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("created_at").Edges("bucket"),
+		// Led by the bucket: metrics scan one bucket's time range, and bucket deletes cascade.
+		index.Fields("bucket_id", "created_at"),
 	}
 }

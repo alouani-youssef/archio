@@ -66,6 +66,12 @@ func (_c *SearchCreate) SetNillableCreatedAt(v *time.Time) *SearchCreate {
 	return _c
 }
 
+// SetBucketID sets the "bucket_id" field.
+func (_c *SearchCreate) SetBucketID(v int) *SearchCreate {
+	_c.mutation.SetBucketID(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *SearchCreate) SetID(v uuid.UUID) *SearchCreate {
 	_c.mutation.SetID(v)
@@ -77,12 +83,6 @@ func (_c *SearchCreate) SetNillableID(v *uuid.UUID) *SearchCreate {
 	if v != nil {
 		_c.SetID(*v)
 	}
-	return _c
-}
-
-// SetBucketID sets the "bucket" edge to the Bucket entity by ID.
-func (_c *SearchCreate) SetBucketID(id int) *SearchCreate {
-	_c.mutation.SetBucketID(id)
 	return _c
 }
 
@@ -209,6 +209,9 @@ func (_c *SearchCreate) check() error {
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Search.created_at"`)}
 	}
+	if _, ok := _c.mutation.BucketID(); !ok {
+		return &ValidationError{Name: "bucket_id", err: errors.New(`ent: missing required field "Search.bucket_id"`)}
+	}
 	if len(_c.mutation.BucketIDs()) == 0 {
 		return &ValidationError{Name: "bucket", err: errors.New(`ent: missing required edge "Search.bucket"`)}
 	}
@@ -285,7 +288,7 @@ func (_c *SearchCreate) createSpec() (*Search, *sqlgraph.CreateSpec) {
 		for _, k := range nodes {
 			edge.Target.Nodes = append(edge.Target.Nodes, k)
 		}
-		_node.bucket_searches = &nodes[0]
+		_node.BucketID = nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.SearchKeyIDs(); len(nodes) > 0 {
@@ -420,6 +423,9 @@ func (u *SearchUpsertOne) UpdateNewValues() *SearchUpsertOne {
 		}
 		if _, exists := u.create.mutation.CreatedAt(); exists {
 			s.SetIgnore(search.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.BucketID(); exists {
+			s.SetIgnore(search.FieldBucketID)
 		}
 	}))
 	return u
@@ -649,6 +655,9 @@ func (u *SearchUpsertBulk) UpdateNewValues() *SearchUpsertBulk {
 			}
 			if _, exists := b.mutation.CreatedAt(); exists {
 				s.SetIgnore(search.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.BucketID(); exists {
+				s.SetIgnore(search.FieldBucketID)
 			}
 		}
 	}))

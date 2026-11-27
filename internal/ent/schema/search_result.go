@@ -33,5 +33,7 @@ func (SearchResult) Edges() []ent.Edge {
 func (SearchResult) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("rank").Edges("search").Unique(),
+		// Led by the search: cascades from searches.
+		index.Edges("search"),
 	}
 }

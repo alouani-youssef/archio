@@ -6384,27 +6384,51 @@ func (m *SearchMutation) ResetCreatedAt() {
 	m.created_at = nil
 }
 
-// SetBucketID sets the "bucket" edge to the Bucket entity by id.
-func (m *SearchMutation) SetBucketID(id int) {
-	m.bucket = &id
+// SetBucketID sets the "bucket_id" field.
+func (m *SearchMutation) SetBucketID(i int) {
+	m.bucket = &i
+}
+
+// BucketID returns the value of the "bucket_id" field in the mutation.
+func (m *SearchMutation) BucketID() (r int, exists bool) {
+	v := m.bucket
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBucketID returns the old "bucket_id" field's value of the Search entity.
+// If the Search object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SearchMutation) OldBucketID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBucketID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBucketID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBucketID: %w", err)
+	}
+	return oldValue.BucketID, nil
+}
+
+// ResetBucketID resets all changes to the "bucket_id" field.
+func (m *SearchMutation) ResetBucketID() {
+	m.bucket = nil
 }
 
 // ClearBucket clears the "bucket" edge to the Bucket entity.
 func (m *SearchMutation) ClearBucket() {
 	m.clearedbucket = true
+	m.clearedFields[search.FieldBucketID] = struct{}{}
 }
 
 // BucketCleared reports if the "bucket" edge to the Bucket entity was cleared.
 func (m *SearchMutation) BucketCleared() bool {
 	return m.clearedbucket
-}
-
-// BucketID returns the "bucket" edge ID in the mutation.
-func (m *SearchMutation) BucketID() (id int, exists bool) {
-	if m.bucket != nil {
-		return *m.bucket, true
-	}
-	return
 }
 
 // BucketIDs returns the "bucket" edge IDs in the mutation.
@@ -6604,7 +6628,7 @@ func (m *SearchMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SearchMutation) Fields() []string {
-	fields := make([]string, 0, 5)
+	fields := make([]string, 0, 6)
 	if m.query != nil {
 		fields = append(fields, search.FieldQuery)
 	}
@@ -6619,6 +6643,9 @@ func (m *SearchMutation) Fields() []string {
 	}
 	if m.created_at != nil {
 		fields = append(fields, search.FieldCreatedAt)
+	}
+	if m.bucket != nil {
+		fields = append(fields, search.FieldBucketID)
 	}
 	return fields
 }
@@ -6638,6 +6665,8 @@ func (m *SearchMutation) Field(name string) (ent.Value, bool) {
 		return m.LatencyMs()
 	case search.FieldCreatedAt:
 		return m.CreatedAt()
+	case search.FieldBucketID:
+		return m.BucketID()
 	}
 	return nil, false
 }
@@ -6657,6 +6686,8 @@ func (m *SearchMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldLatencyMs(ctx)
 	case search.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
+	case search.FieldBucketID:
+		return m.OldBucketID(ctx)
 	}
 	return nil, fmt.Errorf("unknown Search field %s", name)
 }
@@ -6700,6 +6731,13 @@ func (m *SearchMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCreatedAt(v)
+		return nil
+	case search.FieldBucketID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBucketID(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Search field %s", name)
@@ -6791,6 +6829,9 @@ func (m *SearchMutation) ResetField(name string) error {
 		return nil
 	case search.FieldCreatedAt:
 		m.ResetCreatedAt()
+		return nil
+	case search.FieldBucketID:
+		m.ResetBucketID()
 		return nil
 	}
 	return fmt.Errorf("unknown Search field %s", name)

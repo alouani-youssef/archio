@@ -41,6 +41,8 @@ func (Chunk) Edges() []ent.Edge {
 func (Chunk) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("position").Edges("version").Unique(),
+		// Led by the version: per-version loads and cascades from object_versions.
+		index.Edges("version"),
 		index.Fields("embedding").StorageKey("chunks_embedding_hnsw").Annotations(
 			entsql.IndexTypes(map[string]string{dialect.Postgres: "hnsw"}),
 			entsql.OpClass("vector_cosine_ops"),

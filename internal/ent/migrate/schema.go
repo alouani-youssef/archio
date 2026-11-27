@@ -88,6 +88,11 @@ var (
 				Columns: []*schema.Column{ChunksColumns[1], ChunksColumns[6]},
 			},
 			{
+				Name:    "chunk_object_version_chunks",
+				Unique:  false,
+				Columns: []*schema.Column{ChunksColumns[6]},
+			},
+			{
 				Name:    "chunks_embedding_hnsw",
 				Unique:  false,
 				Columns: []*schema.Column{ChunksColumns[5]},
@@ -279,9 +284,9 @@ var (
 		},
 		Indexes: []*schema.Index{
 			{
-				Name:    "search_created_at_bucket_searches",
+				Name:    "search_bucket_searches_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SearchesColumns[5], SearchesColumns[6]},
+				Columns: []*schema.Column{SearchesColumns[6], SearchesColumns[5]},
 			},
 		},
 	}
@@ -313,6 +318,11 @@ var (
 				Name:    "searchfeedback_rank_search_feedback",
 				Unique:  true,
 				Columns: []*schema.Column{SearchFeedbacksColumns[1], SearchFeedbacksColumns[6]},
+			},
+			{
+				Name:    "searchfeedback_search_feedback",
+				Unique:  false,
+				Columns: []*schema.Column{SearchFeedbacksColumns[6]},
 			},
 		},
 	}
@@ -368,6 +378,11 @@ var (
 				Name:    "searchresult_rank_search_results",
 				Unique:  true,
 				Columns: []*schema.Column{SearchResultsColumns[1], SearchResultsColumns[5]},
+			},
+			{
+				Name:    "searchresult_search_results",
+				Unique:  false,
+				Columns: []*schema.Column{SearchResultsColumns[5]},
 			},
 		},
 	}

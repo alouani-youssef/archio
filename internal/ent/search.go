@@ -31,10 +31,11 @@ type Search struct {
 	LatencyMs int `json:"latency_ms,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
+	// BucketID holds the value of the "bucket_id" field.
+	BucketID int `json:"bucket_id,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the SearchQuery when eager-loading is set.
 	Edges               SearchEdges `json:"edges"`
-	bucket_searches     *int
 	search_key_searches *uuid.UUID
 	selectValues        sql.SelectValues
 }
@@ -101,7 +102,7 @@ func (*Search) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case search.FieldParams:
 			values[i] = new([]byte)
-		case search.FieldResultCount, search.FieldLatencyMs:
+		case search.FieldResultCount, search.FieldLatencyMs, search.FieldBucketID:
 			values[i] = new(sql.NullInt64)
 		case search.FieldQuery:
 			values[i] = new(sql.NullString)
@@ -109,9 +110,7 @@ func (*Search) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullTime)
 		case search.FieldID:
 			values[i] = new(uuid.UUID)
-		case search.ForeignKeys[0]: // bucket_searches
-			values[i] = new(sql.NullInt64)
-		case search.ForeignKeys[1]: // search_key_searches
+		case search.ForeignKeys[0]: // search_key_searches
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		default:
 			values[i] = new(sql.UnknownType)
@@ -166,14 +165,13 @@ func (_m *Search) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.CreatedAt = value.Time
 			}
-		case search.ForeignKeys[0]:
+		case search.FieldBucketID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for edge-field bucket_searches", value)
+				return fmt.Errorf("unexpected type %T for field bucket_id", values[i])
 			} else if value.Valid {
-				_m.bucket_searches = new(int)
-				*_m.bucket_searches = int(value.Int64)
+				_m.BucketID = int(value.Int64)
 			}
-		case search.ForeignKeys[1]:
+		case search.ForeignKeys[0]:
 			if value, ok := values[i].(*sql.NullScanner); !ok {
 				return fmt.Errorf("unexpected type %T for field search_key_searches", values[i])
 			} else if value.Valid {
@@ -250,6 +248,9 @@ func (_m *Search) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))
+	builder.WriteString(", ")
+	builder.WriteString("bucket_id=")
+	builder.WriteString(fmt.Sprintf("%v", _m.BucketID))
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -76,6 +76,11 @@ func CreatedAt(v time.Time) predicate.Search {
 	return predicate.Search(sql.FieldEQ(FieldCreatedAt, v))
 }
 
+// BucketID applies equality check predicate on the "bucket_id" field. It's identical to BucketIDEQ.
+func BucketID(v int) predicate.Search {
+	return predicate.Search(sql.FieldEQ(FieldBucketID, v))
+}
+
 // QueryEQ applies the EQ predicate on the "query" field.
 func QueryEQ(v string) predicate.Search {
 	return predicate.Search(sql.FieldEQ(FieldQuery, v))
@@ -259,6 +264,26 @@ func CreatedAtLT(v time.Time) predicate.Search {
 // CreatedAtLTE applies the LTE predicate on the "created_at" field.
 func CreatedAtLTE(v time.Time) predicate.Search {
 	return predicate.Search(sql.FieldLTE(FieldCreatedAt, v))
+}
+
+// BucketIDEQ applies the EQ predicate on the "bucket_id" field.
+func BucketIDEQ(v int) predicate.Search {
+	return predicate.Search(sql.FieldEQ(FieldBucketID, v))
+}
+
+// BucketIDNEQ applies the NEQ predicate on the "bucket_id" field.
+func BucketIDNEQ(v int) predicate.Search {
+	return predicate.Search(sql.FieldNEQ(FieldBucketID, v))
+}
+
+// BucketIDIn applies the In predicate on the "bucket_id" field.
+func BucketIDIn(vs ...int) predicate.Search {
+	return predicate.Search(sql.FieldIn(FieldBucketID, vs...))
+}
+
+// BucketIDNotIn applies the NotIn predicate on the "bucket_id" field.
+func BucketIDNotIn(vs ...int) predicate.Search {
+	return predicate.Search(sql.FieldNotIn(FieldBucketID, vs...))
 }
 
 // HasBucket applies the HasEdge predicate on the "bucket" edge.
