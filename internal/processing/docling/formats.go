@@ -24,7 +24,8 @@ var supportedTypes = map[string]bool{
 }
 
 // extensionTypes maps file extensions to a content type, used when the
-// declared type is missing or the generic application/octet-stream.
+// declared type is missing or not one docling converts (generic or
+// mislabelled, e.g. text/plain for a .md file).
 var extensionTypes = map[string]string{
 	".pdf":      "application/pdf",
 	".docx":     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -47,8 +48,9 @@ var extensionTypes = map[string]string{
 }
 
 // resolveType returns the lower-cased media type without parameters. When
-// the declared type is empty or application/octet-stream it falls back to
-// the type implied by objectKey's extension (which may stay octet-stream).
+// the declared type is not a supported one it falls back to the type implied
+// by objectKey's extension; without a known extension the declared type (or
+// application/octet-stream when empty) is kept.
 func resolveType(contentType, objectKey string) string {
 	mt := strings.ToLower(strings.TrimSpace(contentType))
 	if parsed, _, err := mime.ParseMediaType(mt); err == nil {
@@ -56,19 +58,20 @@ func resolveType(contentType, objectKey string) string {
 	} else if i := strings.IndexByte(mt, ';'); i >= 0 {
 		mt = strings.TrimSpace(mt[:i])
 	}
-	if mt == "" || mt == "application/octet-stream" {
-		if t, ok := extensionTypes[strings.ToLower(path.Ext(objectKey))]; ok {
-			return t
-		}
-		if mt == "" {
-			return "application/octet-stream"
-		}
+	if supportedTypes[mt] {
+		return mt
+	}
+	if t, ok := extensionTypes[strings.ToLower(path.Ext(objectKey))]; ok {
+		return t
+	}
+	if mt == "" {
+		return "application/octet-stream"
 	}
 	return mt
 }
 
 // Supported reports whether docling can convert a blob of the given content
-// type; objectKey's extension decides when the type is generic.
+// type; objectKey's extension decides when the declared type is unsupported.
 func Supported(contentType, objectKey string) bool {
 	return supportedTypes[resolveType(contentType, objectKey)]
 }

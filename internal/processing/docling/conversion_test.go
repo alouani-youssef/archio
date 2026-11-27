@@ -286,3 +286,15 @@ func TestConversion_DropsBlankChunkKeepingPositionsContiguous(t *testing.T) {
 		}
 	}
 }
+
+func TestConversion_MislabelledTypeUsesExtension(t *testing.T) {
+	e := newEnv(t)
+	v := e.version(t, "text/plain", "notes/todo.md")
+	conv := &fakeConverter{result: fixtureResult(t)}
+	if _, err := NewConversion(e.Client, e.blobs, conv).Run(context.Background(), v, e.Event(v)); err != nil || conv.calls.Load() != 1 {
+		t.Fatalf("err %v calls %d", err, conv.calls.Load())
+	}
+	if got := meta(t, e, v)["https://schema.org/encodingFormat"]; got != "text/markdown" {
+		t.Fatalf("encodingFormat = %v, want text/markdown", got)
+	}
+}
