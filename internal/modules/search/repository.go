@@ -18,8 +18,13 @@ import (
 
 // Hit is one search result: a chunk of a completed version.
 type Hit struct {
-	Rank             int
-	Score            float64
+	Rank  int
+	Score float64 // cosine similarity
+	// LexicalScore is the BM25 score normalised by the pool's best (0 to 1);
+	// RerankScore fuses it with Score and orders the results.
+	LexicalScore     float64
+	RerankScore      float64
+	ChunkID          int
 	VersionID        uuid.UUID
 	ChunkPosition    int
 	Content          string
