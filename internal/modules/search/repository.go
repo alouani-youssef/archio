@@ -115,12 +115,9 @@ sources AS (
 FROM hits`
 )
 
-// buildQuery returns the search SQL and its parameters.
-func buildQuery(bucketID int, p Params, vec []float32) (string, []any) {
-	a := args{}
-	a.add(bucketID)
-	a.add(pgvector.NewVector(vec))
-
+// buildFilters returns the content-type and metadata conditions on the
+// version aliased ov, adding their values to a.
+func buildFilters(a *args, p Params) string {
 	var filters strings.Builder
 	if len(p.ContentTypes) > 0 {
 		fmt.Fprintf(&filters, "\n\t  AND lower(ov.content_type) = ANY(%s::text[])", a.add(p.ContentTypes))
@@ -144,19 +141,33 @@ func buildQuery(bucketID int, p Params, vec []float32) (string, []any) {
 		}
 		filters.WriteString(")")
 	}
+	return filters.String()
+}
 
+// withSQL is the candidates and sources CTEs for the scope (every finished
+// version, or each object's current one), followed by a comma.
+func withSQL(allVersions bool) string {
 	sel, order := newestOnlySelect, newestOnlyOrder
-	if p.AllVersions {
+	if allVersions {
 		sel, order = "", ""
 	}
-	with := "WITH " + fmt.Sprintf(candidatesSQL, sel, order) + ",\n" + sourcesSQL + ",\n"
+	return "WITH " + fmt.Sprintf(candidatesSQL, sel, order) + ",\n" + sourcesSQL + ",\n"
+}
+
+// buildQuery returns the search SQL and its parameters.
+func buildQuery(bucketID int, p Params, vec []float32) (string, []any) {
+	a := args{}
+	a.add(bucketID)
+	a.add(pgvector.NewVector(vec))
+	filters := buildFilters(&a, p)
+	with := withSQL(p.AllVersions)
 
 	var q string
 	if p.GroupBy == groupByVersion {
 		// One hit per version, its best chunk; then the best versions.
 		q = with + `hits AS (
 	SELECT DISTINCT ON (c.object_version_chunks) ` + hitColumns + `
-	` + hitFrom + filters.String() + `
+	` + hitFrom + filters + `
 	ORDER BY c.object_version_chunks, c.embedding <=> $2, c.position
 )
 ` + outerSelect + `
@@ -169,7 +180,7 @@ LIMIT ` + a.add(p.Limit)
 		// (even a tie-break) stops PostgreSQL from using the HNSW index.
 		q = with + `hits AS MATERIALIZED (
 	SELECT ` + hitColumns + `
-	` + hitFrom + filters.String() + `
+	` + hitFrom + filters + `
 	ORDER BY c.embedding <=> $2
 	LIMIT ` + a.add(p.Limit) + `
 )
@@ -184,24 +195,79 @@ FROM meta_data
 WHERE object_version_metadata = ANY($1::text[]::uuid[]) AND property_iri = ANY($2::text[])
 ORDER BY id`
 
-// search runs the query for the bucket of the caller's search key.
-func (r *repository) search(ctx context.Context, bucketID int, p Params, vec []float32) ([]Hit, error) {
+// Scope describes what a search looked at, to explain short results.
+type Scope struct {
+	// VersionsSearched is the number of versions in scope that pass the
+	// request's filters.
+	VersionsSearched int
+	// HaveText reports whether any of them has a searchable chunk.
+	HaveText bool
+	// OlderHaveText reports, when only current versions were searched and
+	// none has text, whether some finished version in scope does.
+	OlderHaveText bool
+}
+
+// searchableChunk is true for a source version with a searchable chunk.
+const searchableChunk = `EXISTS (SELECT 1 FROM chunks c WHERE c.object_version_chunks = s.source_version
+	  AND c.embedding IS NOT NULL AND c.quality IN ('accepted', 'flagged'))`
+
+// buildScopeQuery counts the versions in scope that pass the filters and
+// whether any has a searchable chunk.
+func buildScopeQuery(bucketID int, p Params) (string, []any) {
+	a := args{}
+	a.add(bucketID)
+	filters := buildFilters(&a, p)
+	return withSQL(p.AllVersions) + `scoped AS (
+	SELECT s.source_version FROM sources s
+	JOIN object_versions ov ON ov.id = s.source_version
+	WHERE TRUE` + filters + `
+)
+SELECT count(*), COALESCE(bool_or(` + strings.ReplaceAll(searchableChunk, "s.source_version", "scoped.source_version") + `), false)
+FROM scoped`, a
+}
+
+func scopeOf(ctx context.Context, tx *sql.Tx, bucketID int, p Params) (int, bool, error) {
+	q, qargs := buildScopeQuery(bucketID, p)
+	var n int
+	var text bool
+	if err := tx.QueryRowContext(ctx, q, qargs...).Scan(&n, &text); err != nil {
+		return 0, false, fmt.Errorf("search: scope: %w", err)
+	}
+	return n, text, nil
+}
+
+// search runs the query for the bucket of the caller's search key, and
+// describes its scope in the same read-only transaction.
+func (r *repository) search(ctx context.Context, bucketID int, p Params, vec []float32) ([]Hit, Scope, error) {
+	var scope Scope
 	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, fmt.Errorf("search: begin: %w", err)
+		return nil, scope, fmt.Errorf("search: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if scope.VersionsSearched, scope.HaveText, err = scopeOf(ctx, tx, bucketID, p); err != nil {
+		return nil, scope, err
+	}
+	if !p.AllVersions && !scope.HaveText && scope.VersionsSearched > 0 {
+		all := p
+		all.AllVersions = true
+		if _, scope.OlderHaveText, err = scopeOf(ctx, tx, bucketID, all); err != nil {
+			return nil, scope, err
+		}
+	}
+
 	if _, err := tx.ExecContext(ctx, "SET LOCAL hnsw.iterative_scan = relaxed_order"); err != nil {
-		return nil, fmt.Errorf("search: set iterative scan: %w", err)
+		return nil, scope, fmt.Errorf("search: set iterative scan: %w", err)
 	}
 	if err := r.applyTune(ctx, tx, false); err != nil {
-		return nil, err
+		return nil, scope, err
 	}
 
 	q, qargs := buildQuery(bucketID, p, vec)
 	hits, err := queryHits(ctx, tx, q, qargs)
 	if err != nil {
-		return nil, err
+		return nil, scope, err
 	}
 	// The HNSW scan is approximate: with a selective filter on a large table
 	// it can stop before finding limit matches although more exist. A short
@@ -210,23 +276,23 @@ func (r *repository) search(ctx context.Context, bucketID int, p Params, vec []f
 	// the HNSW path (it orders by version first).
 	if p.GroupBy == groupByChunk && len(hits) < p.Limit {
 		if _, err := tx.ExecContext(ctx, "SET LOCAL enable_indexscan = off"); err != nil {
-			return nil, fmt.Errorf("search: disable index scan: %w", err)
+			return nil, scope, fmt.Errorf("search: disable index scan: %w", err)
 		}
 		if err := r.applyTune(ctx, tx, true); err != nil {
-			return nil, err
+			return nil, scope, err
 		}
 		if hits, err = queryHits(ctx, tx, q, qargs); err != nil {
-			return nil, err
+			return nil, scope, err
 		}
 	}
 
 	if err := loadMetadata(ctx, tx, hits); err != nil {
-		return nil, err
+		return nil, scope, err
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("search: commit: %w", err)
+		return nil, scope, fmt.Errorf("search: commit: %w", err)
 	}
-	return hits, nil
+	return hits, scope, nil
 }
 
 // queryHits runs the search SQL and scans its rows, ranked in order.

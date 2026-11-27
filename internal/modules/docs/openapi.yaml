@@ -418,6 +418,9 @@ paths:
         The bucket comes from the search key. Only finished content is searched: a
         version is searchable once it has completed processing; while a newer
         version is still processing, the previous finished version is served.
+        Only chunks the quality phase accepted or flagged are searched; rejected
+        chunks (page numbers, timestamps, repeated headers and footers, OCR
+        fragments) are never returned. Hits scoring below `minScore` are dropped.
         Skipped duplicates resolve to the original (listed in `alsoAt` when they
         sit under other keys); `contentType` and `meta.*` filters on such a hit
         evaluate the original version's attributes. Unknown parameters are rejected.
@@ -456,6 +459,13 @@ paths:
           in: query
           description: "`chunk` returns the best chunks; `version` the best chunk of each version."
           schema: { type: string, enum: [chunk, version], default: chunk }
+        - name: minScore
+          in: query
+          description: |
+            Drop hits whose cosine similarity is below this value; the remaining
+            ranks start at 1. Defaults to the server's `SEARCH_MIN_SCORE` (0.6);
+            `0` keeps every hit.
+          schema: { type: number, minimum: 0, maximum: 1 }
         - name: meta.numberOfPages.gte
           in: query
           description: |
@@ -718,12 +728,41 @@ components:
           description: Plaintext key. Shown only in this response — store it now.
     SearchResponse:
       type: object
-      required: [results]
+      required: [query, params, count, stats, notice, results]
       properties:
         searchId:
           type: string
           format: uuid
           description: Pass to the feedback endpoint. Omitted when the search was not recorded.
+        query: { type: string, description: The query text as searched (trimmed) }
+        params:
+          type: object
+          description: The parameters as applied, defaults included.
+          properties:
+            limit: { type: integer }
+            minScore: { type: number }
+            allVersions: { type: boolean }
+            groupBy: { type: string, enum: [chunk, version] }
+            contentTypes: { type: array, items: { type: string } }
+            metadata:
+              type: array
+              items:
+                type: object
+                properties:
+                  prop: { type: string }
+                  op: { type: string }
+                  values: { type: array, items: { type: string } }
+        count: { type: integer, description: Number of results }
+        stats:
+          type: object
+          properties:
+            versionsSearched: { type: integer, description: Versions in scope that pass the filters }
+            belowMinScore: { type: integer, description: Hits removed by the minScore cutoff }
+        notice:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SearchNotice"
+          description: Set only when there are no results, to explain why.
         results:
           type: array
           items: { $ref: "#/components/schemas/SearchHit" }
@@ -739,6 +778,7 @@ components:
             content: { type: string }
             headings: { type: array, items: { type: string } }
             pages: { type: array, items: { type: integer } }
+            quality: { $ref: "#/components/schemas/ChunkQuality" }
         version:
           type: object
           properties:
@@ -758,6 +798,30 @@ components:
           type: array
           items: { type: string }
           description: Other object keys holding the same content (duplicates)
+    ChunkQuality:
+      type: object
+      properties:
+        verdict:
+          type: string
+          enum: [accepted, flagged]
+          description: Rejected chunks are never returned. Flagged chunks looked suspicious but stay searchable; the flag does not change the score.
+        reasons:
+          type: array
+          description: The quality rules the chunk failed; empty when accepted.
+          items:
+            type: object
+            properties:
+              rule: { type: string, enum: [min_chars, min_tokens, alpha_ratio, numeric_only, repeated, stopword_ratio, ocr_short_tokens, ocr_mixed_tokens] }
+              verdict: { type: string, enum: [flagged, rejected] }
+              value: { type: number, description: The measured value }
+              threshold: { type: number, description: The setting it was compared to }
+    SearchNotice:
+      type: object
+      properties:
+        code:
+          type: string
+          enum: [no_searchable_versions, current_versions_have_no_text, all_below_min_score]
+        message: { type: string }
     SearchMetrics:
       type: object
       properties:

@@ -71,7 +71,7 @@ func TestSearchRepo_ShortApproximateResultFallsBackToExact(t *testing.T) {
 		}
 		return approxSettings
 	}}
-	hits, err := repo.search(ctx, e.bkt.ID, p, unit(0))
+	hits, _, err := repo.search(ctx, e.bkt.ID, p, unit(0))
 	if err != nil {
 		t.Fatal(err)
 	}

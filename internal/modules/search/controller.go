@@ -17,8 +17,18 @@ type searchController struct {
 }
 
 type searchResponse struct {
-	SearchID string      `json:"searchId,omitempty"`
-	Results  []hitResult `json:"results"`
+	SearchID string         `json:"searchId,omitempty"`
+	Query    string         `json:"query"`
+	Params   map[string]any `json:"params"`
+	Count    int            `json:"count"`
+	Stats    searchStats    `json:"stats"`
+	Notice   *Notice        `json:"notice"`
+	Results  []hitResult    `json:"results"`
+}
+
+type searchStats struct {
+	VersionsSearched int `json:"versionsSearched"`
+	BelowMinScore    int `json:"belowMinScore"`
 }
 
 type hitResult struct {
@@ -79,7 +89,14 @@ func (c *searchController) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hits := res.Hits
-	out := searchResponse{Results: make([]hitResult, 0, len(hits))}
+	out := searchResponse{
+		Query:   p.Query,
+		Params:  storedParams(p),
+		Count:   len(hits),
+		Stats:   searchStats{VersionsSearched: res.VersionsSearched, BelowMinScore: res.BelowMinScore},
+		Notice:  res.Notice,
+		Results: make([]hitResult, 0, len(hits)),
+	}
 	if id != nil {
 		out.SearchID = id.String()
 	}

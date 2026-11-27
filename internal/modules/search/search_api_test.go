@@ -229,8 +229,19 @@ type hitJSON struct {
 }
 
 type searchJSON struct {
-	SearchID *string   `json:"searchId"`
-	Results  []hitJSON `json:"results"`
+	SearchID *string        `json:"searchId"`
+	Query    string         `json:"query"`
+	Params   map[string]any `json:"params"`
+	Count    int            `json:"count"`
+	Stats    struct {
+		VersionsSearched int `json:"versionsSearched"`
+		BelowMinScore    int `json:"belowMinScore"`
+	} `json:"stats"`
+	Notice *struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"notice"`
+	Results []hitJSON `json:"results"`
 }
 
 func (e *searchEnv) raw(key, query string) *httptest.ResponseRecorder {
@@ -813,5 +824,79 @@ func TestSearch_MinScoreGroupByVersion(t *testing.T) {
 	e.doc(e.bkt, "b", "text/plain", "weak", unit(1))
 	if got := contents(e.search("q=e0&groupBy=version&minScore=0.5")); !slices.Equal(got, []string{"best"}) {
 		t.Fatalf("hits = %v", got)
+	}
+}
+
+func TestSearch_ResponseEnvelope(t *testing.T) {
+	e := setupSearch(t)
+	e.doc(e.bkt, "a", "text/plain", "one", unit(0))
+	e.doc(e.bkt, "b", "text/plain", "two", mix(0, 1))
+	rec := e.raw(e.key, "q=+e0+")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"notice":null`) {
+		t.Fatalf("= %d %s", rec.Code, rec.Body)
+	}
+	var r searchJSON
+	decode(t, rec, &r)
+	if r.Query != "e0" || r.Count != 2 || r.Count != len(r.Results) || r.Stats.VersionsSearched != 2 || r.Stats.BelowMinScore != 0 {
+		t.Fatalf("envelope = %+v", r)
+	}
+	want := map[string]any{"limit": float64(10), "minScore": float64(0), "allVersions": false, "groupBy": "chunk",
+		"contentTypes": []any{}, "metadata": []any{}}
+	if !reflect.DeepEqual(r.Params, want) {
+		t.Fatalf("params = %v", r.Params)
+	}
+}
+
+// meetingCase is the owner's case: one object whose newest completed
+// version has no text while an older one does.
+func meetingCase(e *searchEnv) {
+	o := e.object(e.bkt, "meeting")
+	old := e.version(o, "image/png")
+	e.proc(old, versionprocessing.StatusCompleted)
+	e.chunk(old, 0, "meeting host", unit(0))
+	newest := e.version(o, "image/png")
+	e.proc(newest, versionprocessing.StatusCompleted)
+}
+
+func TestSearch_NoticeCurrentVersionsHaveNoText(t *testing.T) {
+	e := setupSearch(t)
+	meetingCase(e)
+	r := e.search("q=e0")
+	if len(r.Results) != 0 || r.Notice == nil || r.Notice.Code != "current_versions_have_no_text" || !strings.Contains(r.Notice.Message, "allVersions=true") {
+		t.Fatalf("got %+v", r)
+	}
+	if r.Stats.VersionsSearched != 1 {
+		t.Fatalf("versionsSearched = %d", r.Stats.VersionsSearched)
+	}
+	r = e.search("q=e0&allVersions=true")
+	if got := contents(r); !slices.Equal(got, []string{"meeting host"}) || r.Notice != nil {
+		t.Fatalf("allVersions: %v %+v", got, r.Notice)
+	}
+}
+
+func TestSearch_NoticeAllBelowMinScore(t *testing.T) {
+	e := setupSearch(t)
+	e.doc(e.bkt, "a", "text/plain", "weak", mix(0, 1))
+	r := e.search("q=e0&minScore=0.99")
+	if len(r.Results) != 0 || r.Notice == nil || r.Notice.Code != "all_below_min_score" || r.Stats.BelowMinScore != 1 ||
+		!strings.Contains(r.Notice.Message, "0.99") {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestSearch_NoticeNoSearchableVersions(t *testing.T) {
+	e := setupSearch(t)
+	r := e.search("q=e0")
+	if r.Notice == nil || r.Notice.Code != "no_searchable_versions" || r.Stats.VersionsSearched != 0 {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestSearch_NoticeRespectsFilters(t *testing.T) {
+	e := setupSearch(t)
+	meetingCase(e)
+	r := e.search("q=e0&contentType=text/csv")
+	if r.Notice == nil || r.Notice.Code != "no_searchable_versions" || r.Stats.VersionsSearched != 0 {
+		t.Fatalf("got %+v", r)
 	}
 }

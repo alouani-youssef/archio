@@ -49,11 +49,41 @@ func (s *service) embed(ctx context.Context, q string) ([]float32, error) {
 	return nil, errEmbeddingsUnavailable
 }
 
-// Result is what one search returns: the hits after the minScore cutoff and
-// how many the cutoff removed.
+// Result is what one search returns: the hits after the minScore cutoff,
+// how many the cutoff removed, the versions in scope and, for an empty
+// result, a notice explaining it.
 type Result struct {
-	Hits          []Hit
-	BelowMinScore int
+	Hits             []Hit
+	BelowMinScore    int
+	VersionsSearched int
+	Notice           *Notice
+}
+
+// Notice explains an empty result. Codes and messages are fixed.
+type Notice struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+const (
+	noticeNoSearchableVersions = "no_searchable_versions"
+	noticeCurrentNoText        = "current_versions_have_no_text"
+	noticeAllBelowMinScore     = "all_below_min_score"
+)
+
+// notice picks the explanation for an empty result, most specific cause first.
+func notice(res Result, scope Scope, minScore float64) *Notice {
+	switch {
+	case len(res.Hits) > 0:
+		return nil
+	case scope.VersionsSearched == 0:
+		return &Notice{Code: noticeNoSearchableVersions, Message: "No finished versions in this bucket match the filters."}
+	case !scope.HaveText && scope.OlderHaveText:
+		return &Notice{Code: noticeCurrentNoText, Message: "The current versions of the matching objects have no searchable text; older versions do. Retry with allVersions=true."}
+	case res.BelowMinScore > 0:
+		return &Notice{Code: noticeAllBelowMinScore, Message: fmt.Sprintf("Matches were found but all scored below minScore %.2f.", minScore)}
+	}
+	return nil
 }
 
 // run embeds the query, searches the principal's bucket, applies the minScore
@@ -65,12 +95,14 @@ func (s *service) run(ctx context.Context, pr auth.SearchPrincipal, p Params) (*
 		return nil, Result{}, err
 	}
 	start := time.Now()
-	hits, err := s.repo.search(ctx, pr.BucketID, p, vec)
+	hits, scope, err := s.repo.search(ctx, pr.BucketID, p, vec)
 	if err != nil {
 		return nil, Result{}, err
 	}
 	latency := time.Since(start)
 	res := cutoff(hits, p.MinScore)
+	res.VersionsSearched = scope.VersionsSearched
+	res.Notice = notice(res, scope, p.MinScore)
 
 	id, err := s.store(ctx, pr, p, res.Hits, latency)
 	if err != nil {
