@@ -4,6 +4,8 @@ package ent
 
 import (
 	"context"
+	stdsql "database/sql"
+	"fmt"
 	"sync"
 
 	"entgo.io/ent/dialect"
@@ -16,8 +18,14 @@ type Tx struct {
 	ApiKey *ApiKeyClient
 	// Bucket is the client for interacting with the Bucket builders.
 	Bucket *BucketClient
+	// BucketIndexStats is the client for interacting with the BucketIndexStats builders.
+	BucketIndexStats *BucketIndexStatsClient
+	// BucketTerm is the client for interacting with the BucketTerm builders.
+	BucketTerm *BucketTermClient
 	// Chunk is the client for interacting with the Chunk builders.
 	Chunk *ChunkClient
+	// ChunkTerm is the client for interacting with the ChunkTerm builders.
+	ChunkTerm *ChunkTermClient
 	// ExactSearchValue is the client for interacting with the ExactSearchValue builders.
 	ExactSearchValue *ExactSearchValueClient
 	// Group is the client for interacting with the Group builders.
@@ -32,8 +40,6 @@ type Tx struct {
 	Search *SearchClient
 	// SearchFeedback is the client for interacting with the SearchFeedback builders.
 	SearchFeedback *SearchFeedbackClient
-	// SearchKey is the client for interacting with the SearchKey builders.
-	SearchKey *SearchKeyClient
 	// SearchResult is the client for interacting with the SearchResult builders.
 	SearchResult *SearchResultClient
 	// VersionContent is the client for interacting with the VersionContent builders.
@@ -173,7 +179,10 @@ func (tx *Tx) Client() *Client {
 func (tx *Tx) init() {
 	tx.ApiKey = NewApiKeyClient(tx.config)
 	tx.Bucket = NewBucketClient(tx.config)
+	tx.BucketIndexStats = NewBucketIndexStatsClient(tx.config)
+	tx.BucketTerm = NewBucketTermClient(tx.config)
 	tx.Chunk = NewChunkClient(tx.config)
+	tx.ChunkTerm = NewChunkTermClient(tx.config)
 	tx.ExactSearchValue = NewExactSearchValueClient(tx.config)
 	tx.Group = NewGroupClient(tx.config)
 	tx.MetaData = NewMetaDataClient(tx.config)
@@ -181,7 +190,6 @@ func (tx *Tx) init() {
 	tx.ObjectVersion = NewObjectVersionClient(tx.config)
 	tx.Search = NewSearchClient(tx.config)
 	tx.SearchFeedback = NewSearchFeedbackClient(tx.config)
-	tx.SearchKey = NewSearchKeyClient(tx.config)
 	tx.SearchResult = NewSearchResultClient(tx.config)
 	tx.VersionContent = NewVersionContentClient(tx.config)
 	tx.VersionProcessing = NewVersionProcessingClient(tx.config)
@@ -247,3 +255,27 @@ func (tx *txDriver) Query(ctx context.Context, query string, args, v any) error 
 }
 
 var _ dialect.Driver = (*txDriver)(nil)
+
+// ExecContext allows calling the underlying ExecContext method of the transaction if it is supported by it.
+// See, database/sql#Tx.ExecContext for more information.
+func (tx *txDriver) ExecContext(ctx context.Context, query string, args ...any) (stdsql.Result, error) {
+	ex, ok := tx.tx.(interface {
+		ExecContext(context.Context, string, ...any) (stdsql.Result, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("Tx.ExecContext is not supported")
+	}
+	return ex.ExecContext(ctx, query, args...)
+}
+
+// QueryContext allows calling the underlying QueryContext method of the transaction if it is supported by it.
+// See, database/sql#Tx.QueryContext for more information.
+func (tx *txDriver) QueryContext(ctx context.Context, query string, args ...any) (*stdsql.Rows, error) {
+	q, ok := tx.tx.(interface {
+		QueryContext(context.Context, string, ...any) (*stdsql.Rows, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("Tx.QueryContext is not supported")
+	}
+	return q.QueryContext(ctx, query, args...)
+}

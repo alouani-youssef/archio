@@ -4,11 +4,9 @@ package ent
 
 import (
 	"archio/internal/ent/bucket"
+	"archio/internal/ent/bucketindexstats"
 	"archio/internal/ent/predicate"
-	"archio/internal/ent/search"
-	"archio/internal/ent/searchkey"
 	"context"
-	"database/sql/driver"
 	"fmt"
 	"math"
 
@@ -17,58 +15,55 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/google/uuid"
 )
 
-// SearchKeyQuery is the builder for querying SearchKey entities.
-type SearchKeyQuery struct {
+// BucketIndexStatsQuery is the builder for querying BucketIndexStats entities.
+type BucketIndexStatsQuery struct {
 	config
-	ctx          *QueryContext
-	order        []searchkey.OrderOption
-	inters       []Interceptor
-	predicates   []predicate.SearchKey
-	withBucket   *BucketQuery
-	withSearches *SearchQuery
-	withFKs      bool
-	modifiers    []func(*sql.Selector)
+	ctx        *QueryContext
+	order      []bucketindexstats.OrderOption
+	inters     []Interceptor
+	predicates []predicate.BucketIndexStats
+	withBucket *BucketQuery
+	modifiers  []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
 }
 
-// Where adds a new predicate for the SearchKeyQuery builder.
-func (_q *SearchKeyQuery) Where(ps ...predicate.SearchKey) *SearchKeyQuery {
+// Where adds a new predicate for the BucketIndexStatsQuery builder.
+func (_q *BucketIndexStatsQuery) Where(ps ...predicate.BucketIndexStats) *BucketIndexStatsQuery {
 	_q.predicates = append(_q.predicates, ps...)
 	return _q
 }
 
 // Limit the number of records to be returned by this query.
-func (_q *SearchKeyQuery) Limit(limit int) *SearchKeyQuery {
+func (_q *BucketIndexStatsQuery) Limit(limit int) *BucketIndexStatsQuery {
 	_q.ctx.Limit = &limit
 	return _q
 }
 
 // Offset to start from.
-func (_q *SearchKeyQuery) Offset(offset int) *SearchKeyQuery {
+func (_q *BucketIndexStatsQuery) Offset(offset int) *BucketIndexStatsQuery {
 	_q.ctx.Offset = &offset
 	return _q
 }
 
 // Unique configures the query builder to filter duplicate records on query.
 // By default, unique is set to true, and can be disabled using this method.
-func (_q *SearchKeyQuery) Unique(unique bool) *SearchKeyQuery {
+func (_q *BucketIndexStatsQuery) Unique(unique bool) *BucketIndexStatsQuery {
 	_q.ctx.Unique = &unique
 	return _q
 }
 
 // Order specifies how the records should be ordered.
-func (_q *SearchKeyQuery) Order(o ...searchkey.OrderOption) *SearchKeyQuery {
+func (_q *BucketIndexStatsQuery) Order(o ...bucketindexstats.OrderOption) *BucketIndexStatsQuery {
 	_q.order = append(_q.order, o...)
 	return _q
 }
 
 // QueryBucket chains the current query on the "bucket" edge.
-func (_q *SearchKeyQuery) QueryBucket() *BucketQuery {
+func (_q *BucketIndexStatsQuery) QueryBucket() *BucketQuery {
 	query := (&BucketClient{config: _q.config}).Query()
 	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
 		if err := _q.prepareQuery(ctx); err != nil {
@@ -79,9 +74,9 @@ func (_q *SearchKeyQuery) QueryBucket() *BucketQuery {
 			return nil, err
 		}
 		step := sqlgraph.NewStep(
-			sqlgraph.From(searchkey.Table, searchkey.FieldID, selector),
+			sqlgraph.From(bucketindexstats.Table, bucketindexstats.FieldID, selector),
 			sqlgraph.To(bucket.Table, bucket.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, searchkey.BucketTable, searchkey.BucketColumn),
+			sqlgraph.Edge(sqlgraph.O2O, true, bucketindexstats.BucketTable, bucketindexstats.BucketColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -89,43 +84,21 @@ func (_q *SearchKeyQuery) QueryBucket() *BucketQuery {
 	return query
 }
 
-// QuerySearches chains the current query on the "searches" edge.
-func (_q *SearchKeyQuery) QuerySearches() *SearchQuery {
-	query := (&SearchClient{config: _q.config}).Query()
-	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
-		if err := _q.prepareQuery(ctx); err != nil {
-			return nil, err
-		}
-		selector := _q.sqlQuery(ctx)
-		if err := selector.Err(); err != nil {
-			return nil, err
-		}
-		step := sqlgraph.NewStep(
-			sqlgraph.From(searchkey.Table, searchkey.FieldID, selector),
-			sqlgraph.To(search.Table, search.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, searchkey.SearchesTable, searchkey.SearchesColumn),
-		)
-		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
-		return fromU, nil
-	}
-	return query
-}
-
-// First returns the first SearchKey entity from the query.
-// Returns a *NotFoundError when no SearchKey was found.
-func (_q *SearchKeyQuery) First(ctx context.Context) (*SearchKey, error) {
+// First returns the first BucketIndexStats entity from the query.
+// Returns a *NotFoundError when no BucketIndexStats was found.
+func (_q *BucketIndexStatsQuery) First(ctx context.Context) (*BucketIndexStats, error) {
 	nodes, err := _q.Limit(1).All(setContextOp(ctx, _q.ctx, ent.OpQueryFirst))
 	if err != nil {
 		return nil, err
 	}
 	if len(nodes) == 0 {
-		return nil, &NotFoundError{searchkey.Label}
+		return nil, &NotFoundError{bucketindexstats.Label}
 	}
 	return nodes[0], nil
 }
 
 // FirstX is like First, but panics if an error occurs.
-func (_q *SearchKeyQuery) FirstX(ctx context.Context) *SearchKey {
+func (_q *BucketIndexStatsQuery) FirstX(ctx context.Context) *BucketIndexStats {
 	node, err := _q.First(ctx)
 	if err != nil && !IsNotFound(err) {
 		panic(err)
@@ -133,22 +106,22 @@ func (_q *SearchKeyQuery) FirstX(ctx context.Context) *SearchKey {
 	return node
 }
 
-// FirstID returns the first SearchKey ID from the query.
-// Returns a *NotFoundError when no SearchKey ID was found.
-func (_q *SearchKeyQuery) FirstID(ctx context.Context) (id uuid.UUID, err error) {
-	var ids []uuid.UUID
+// FirstID returns the first BucketIndexStats ID from the query.
+// Returns a *NotFoundError when no BucketIndexStats ID was found.
+func (_q *BucketIndexStatsQuery) FirstID(ctx context.Context) (id int, err error) {
+	var ids []int
 	if ids, err = _q.Limit(1).IDs(setContextOp(ctx, _q.ctx, ent.OpQueryFirstID)); err != nil {
 		return
 	}
 	if len(ids) == 0 {
-		err = &NotFoundError{searchkey.Label}
+		err = &NotFoundError{bucketindexstats.Label}
 		return
 	}
 	return ids[0], nil
 }
 
 // FirstIDX is like FirstID, but panics if an error occurs.
-func (_q *SearchKeyQuery) FirstIDX(ctx context.Context) uuid.UUID {
+func (_q *BucketIndexStatsQuery) FirstIDX(ctx context.Context) int {
 	id, err := _q.FirstID(ctx)
 	if err != nil && !IsNotFound(err) {
 		panic(err)
@@ -156,10 +129,10 @@ func (_q *SearchKeyQuery) FirstIDX(ctx context.Context) uuid.UUID {
 	return id
 }
 
-// Only returns a single SearchKey entity found by the query, ensuring it only returns one.
-// Returns a *NotSingularError when more than one SearchKey entity is found.
-// Returns a *NotFoundError when no SearchKey entities are found.
-func (_q *SearchKeyQuery) Only(ctx context.Context) (*SearchKey, error) {
+// Only returns a single BucketIndexStats entity found by the query, ensuring it only returns one.
+// Returns a *NotSingularError when more than one BucketIndexStats entity is found.
+// Returns a *NotFoundError when no BucketIndexStats entities are found.
+func (_q *BucketIndexStatsQuery) Only(ctx context.Context) (*BucketIndexStats, error) {
 	nodes, err := _q.Limit(2).All(setContextOp(ctx, _q.ctx, ent.OpQueryOnly))
 	if err != nil {
 		return nil, err
@@ -168,14 +141,14 @@ func (_q *SearchKeyQuery) Only(ctx context.Context) (*SearchKey, error) {
 	case 1:
 		return nodes[0], nil
 	case 0:
-		return nil, &NotFoundError{searchkey.Label}
+		return nil, &NotFoundError{bucketindexstats.Label}
 	default:
-		return nil, &NotSingularError{searchkey.Label}
+		return nil, &NotSingularError{bucketindexstats.Label}
 	}
 }
 
 // OnlyX is like Only, but panics if an error occurs.
-func (_q *SearchKeyQuery) OnlyX(ctx context.Context) *SearchKey {
+func (_q *BucketIndexStatsQuery) OnlyX(ctx context.Context) *BucketIndexStats {
 	node, err := _q.Only(ctx)
 	if err != nil {
 		panic(err)
@@ -183,11 +156,11 @@ func (_q *SearchKeyQuery) OnlyX(ctx context.Context) *SearchKey {
 	return node
 }
 
-// OnlyID is like Only, but returns the only SearchKey ID in the query.
-// Returns a *NotSingularError when more than one SearchKey ID is found.
+// OnlyID is like Only, but returns the only BucketIndexStats ID in the query.
+// Returns a *NotSingularError when more than one BucketIndexStats ID is found.
 // Returns a *NotFoundError when no entities are found.
-func (_q *SearchKeyQuery) OnlyID(ctx context.Context) (id uuid.UUID, err error) {
-	var ids []uuid.UUID
+func (_q *BucketIndexStatsQuery) OnlyID(ctx context.Context) (id int, err error) {
+	var ids []int
 	if ids, err = _q.Limit(2).IDs(setContextOp(ctx, _q.ctx, ent.OpQueryOnlyID)); err != nil {
 		return
 	}
@@ -195,15 +168,15 @@ func (_q *SearchKeyQuery) OnlyID(ctx context.Context) (id uuid.UUID, err error) 
 	case 1:
 		id = ids[0]
 	case 0:
-		err = &NotFoundError{searchkey.Label}
+		err = &NotFoundError{bucketindexstats.Label}
 	default:
-		err = &NotSingularError{searchkey.Label}
+		err = &NotSingularError{bucketindexstats.Label}
 	}
 	return
 }
 
 // OnlyIDX is like OnlyID, but panics if an error occurs.
-func (_q *SearchKeyQuery) OnlyIDX(ctx context.Context) uuid.UUID {
+func (_q *BucketIndexStatsQuery) OnlyIDX(ctx context.Context) int {
 	id, err := _q.OnlyID(ctx)
 	if err != nil {
 		panic(err)
@@ -211,18 +184,18 @@ func (_q *SearchKeyQuery) OnlyIDX(ctx context.Context) uuid.UUID {
 	return id
 }
 
-// All executes the query and returns a list of SearchKeys.
-func (_q *SearchKeyQuery) All(ctx context.Context) ([]*SearchKey, error) {
+// All executes the query and returns a list of BucketIndexStatsSlice.
+func (_q *BucketIndexStatsQuery) All(ctx context.Context) ([]*BucketIndexStats, error) {
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryAll)
 	if err := _q.prepareQuery(ctx); err != nil {
 		return nil, err
 	}
-	qr := querierAll[[]*SearchKey, *SearchKeyQuery]()
-	return withInterceptors[[]*SearchKey](ctx, _q, qr, _q.inters)
+	qr := querierAll[[]*BucketIndexStats, *BucketIndexStatsQuery]()
+	return withInterceptors[[]*BucketIndexStats](ctx, _q, qr, _q.inters)
 }
 
 // AllX is like All, but panics if an error occurs.
-func (_q *SearchKeyQuery) AllX(ctx context.Context) []*SearchKey {
+func (_q *BucketIndexStatsQuery) AllX(ctx context.Context) []*BucketIndexStats {
 	nodes, err := _q.All(ctx)
 	if err != nil {
 		panic(err)
@@ -230,20 +203,20 @@ func (_q *SearchKeyQuery) AllX(ctx context.Context) []*SearchKey {
 	return nodes
 }
 
-// IDs executes the query and returns a list of SearchKey IDs.
-func (_q *SearchKeyQuery) IDs(ctx context.Context) (ids []uuid.UUID, err error) {
+// IDs executes the query and returns a list of BucketIndexStats IDs.
+func (_q *BucketIndexStatsQuery) IDs(ctx context.Context) (ids []int, err error) {
 	if _q.ctx.Unique == nil && _q.path != nil {
 		_q.Unique(true)
 	}
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryIDs)
-	if err = _q.Select(searchkey.FieldID).Scan(ctx, &ids); err != nil {
+	if err = _q.Select(bucketindexstats.FieldID).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
 	return ids, nil
 }
 
 // IDsX is like IDs, but panics if an error occurs.
-func (_q *SearchKeyQuery) IDsX(ctx context.Context) []uuid.UUID {
+func (_q *BucketIndexStatsQuery) IDsX(ctx context.Context) []int {
 	ids, err := _q.IDs(ctx)
 	if err != nil {
 		panic(err)
@@ -252,16 +225,16 @@ func (_q *SearchKeyQuery) IDsX(ctx context.Context) []uuid.UUID {
 }
 
 // Count returns the count of the given query.
-func (_q *SearchKeyQuery) Count(ctx context.Context) (int, error) {
+func (_q *BucketIndexStatsQuery) Count(ctx context.Context) (int, error) {
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryCount)
 	if err := _q.prepareQuery(ctx); err != nil {
 		return 0, err
 	}
-	return withInterceptors[int](ctx, _q, querierCount[*SearchKeyQuery](), _q.inters)
+	return withInterceptors[int](ctx, _q, querierCount[*BucketIndexStatsQuery](), _q.inters)
 }
 
 // CountX is like Count, but panics if an error occurs.
-func (_q *SearchKeyQuery) CountX(ctx context.Context) int {
+func (_q *BucketIndexStatsQuery) CountX(ctx context.Context) int {
 	count, err := _q.Count(ctx)
 	if err != nil {
 		panic(err)
@@ -270,7 +243,7 @@ func (_q *SearchKeyQuery) CountX(ctx context.Context) int {
 }
 
 // Exist returns true if the query has elements in the graph.
-func (_q *SearchKeyQuery) Exist(ctx context.Context) (bool, error) {
+func (_q *BucketIndexStatsQuery) Exist(ctx context.Context) (bool, error) {
 	ctx = setContextOp(ctx, _q.ctx, ent.OpQueryExist)
 	switch _, err := _q.FirstID(ctx); {
 	case IsNotFound(err):
@@ -283,7 +256,7 @@ func (_q *SearchKeyQuery) Exist(ctx context.Context) (bool, error) {
 }
 
 // ExistX is like Exist, but panics if an error occurs.
-func (_q *SearchKeyQuery) ExistX(ctx context.Context) bool {
+func (_q *BucketIndexStatsQuery) ExistX(ctx context.Context) bool {
 	exist, err := _q.Exist(ctx)
 	if err != nil {
 		panic(err)
@@ -291,20 +264,19 @@ func (_q *SearchKeyQuery) ExistX(ctx context.Context) bool {
 	return exist
 }
 
-// Clone returns a duplicate of the SearchKeyQuery builder, including all associated steps. It can be
+// Clone returns a duplicate of the BucketIndexStatsQuery builder, including all associated steps. It can be
 // used to prepare common query builders and use them differently after the clone is made.
-func (_q *SearchKeyQuery) Clone() *SearchKeyQuery {
+func (_q *BucketIndexStatsQuery) Clone() *BucketIndexStatsQuery {
 	if _q == nil {
 		return nil
 	}
-	return &SearchKeyQuery{
-		config:       _q.config,
-		ctx:          _q.ctx.Clone(),
-		order:        append([]searchkey.OrderOption{}, _q.order...),
-		inters:       append([]Interceptor{}, _q.inters...),
-		predicates:   append([]predicate.SearchKey{}, _q.predicates...),
-		withBucket:   _q.withBucket.Clone(),
-		withSearches: _q.withSearches.Clone(),
+	return &BucketIndexStatsQuery{
+		config:     _q.config,
+		ctx:        _q.ctx.Clone(),
+		order:      append([]bucketindexstats.OrderOption{}, _q.order...),
+		inters:     append([]Interceptor{}, _q.inters...),
+		predicates: append([]predicate.BucketIndexStats{}, _q.predicates...),
+		withBucket: _q.withBucket.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -313,23 +285,12 @@ func (_q *SearchKeyQuery) Clone() *SearchKeyQuery {
 
 // WithBucket tells the query-builder to eager-load the nodes that are connected to
 // the "bucket" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *SearchKeyQuery) WithBucket(opts ...func(*BucketQuery)) *SearchKeyQuery {
+func (_q *BucketIndexStatsQuery) WithBucket(opts ...func(*BucketQuery)) *BucketIndexStatsQuery {
 	query := (&BucketClient{config: _q.config}).Query()
 	for _, opt := range opts {
 		opt(query)
 	}
 	_q.withBucket = query
-	return _q
-}
-
-// WithSearches tells the query-builder to eager-load the nodes that are connected to
-// the "searches" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *SearchKeyQuery) WithSearches(opts ...func(*SearchQuery)) *SearchKeyQuery {
-	query := (&SearchClient{config: _q.config}).Query()
-	for _, opt := range opts {
-		opt(query)
-	}
-	_q.withSearches = query
 	return _q
 }
 
@@ -339,19 +300,19 @@ func (_q *SearchKeyQuery) WithSearches(opts ...func(*SearchQuery)) *SearchKeyQue
 // Example:
 //
 //	var v []struct {
-//		Name string `json:"name,omitempty"`
+//		BucketID int `json:"bucket_id,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
-//	client.SearchKey.Query().
-//		GroupBy(searchkey.FieldName).
+//	client.BucketIndexStats.Query().
+//		GroupBy(bucketindexstats.FieldBucketID).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
-func (_q *SearchKeyQuery) GroupBy(field string, fields ...string) *SearchKeyGroupBy {
+func (_q *BucketIndexStatsQuery) GroupBy(field string, fields ...string) *BucketIndexStatsGroupBy {
 	_q.ctx.Fields = append([]string{field}, fields...)
-	grbuild := &SearchKeyGroupBy{build: _q}
+	grbuild := &BucketIndexStatsGroupBy{build: _q}
 	grbuild.flds = &_q.ctx.Fields
-	grbuild.label = searchkey.Label
+	grbuild.label = bucketindexstats.Label
 	grbuild.scan = grbuild.Scan
 	return grbuild
 }
@@ -362,26 +323,26 @@ func (_q *SearchKeyQuery) GroupBy(field string, fields ...string) *SearchKeyGrou
 // Example:
 //
 //	var v []struct {
-//		Name string `json:"name,omitempty"`
+//		BucketID int `json:"bucket_id,omitempty"`
 //	}
 //
-//	client.SearchKey.Query().
-//		Select(searchkey.FieldName).
+//	client.BucketIndexStats.Query().
+//		Select(bucketindexstats.FieldBucketID).
 //		Scan(ctx, &v)
-func (_q *SearchKeyQuery) Select(fields ...string) *SearchKeySelect {
+func (_q *BucketIndexStatsQuery) Select(fields ...string) *BucketIndexStatsSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
-	sbuild := &SearchKeySelect{SearchKeyQuery: _q}
-	sbuild.label = searchkey.Label
+	sbuild := &BucketIndexStatsSelect{BucketIndexStatsQuery: _q}
+	sbuild.label = bucketindexstats.Label
 	sbuild.flds, sbuild.scan = &_q.ctx.Fields, sbuild.Scan
 	return sbuild
 }
 
-// Aggregate returns a SearchKeySelect configured with the given aggregations.
-func (_q *SearchKeyQuery) Aggregate(fns ...AggregateFunc) *SearchKeySelect {
+// Aggregate returns a BucketIndexStatsSelect configured with the given aggregations.
+func (_q *BucketIndexStatsQuery) Aggregate(fns ...AggregateFunc) *BucketIndexStatsSelect {
 	return _q.Select().Aggregate(fns...)
 }
 
-func (_q *SearchKeyQuery) prepareQuery(ctx context.Context) error {
+func (_q *BucketIndexStatsQuery) prepareQuery(ctx context.Context) error {
 	for _, inter := range _q.inters {
 		if inter == nil {
 			return fmt.Errorf("ent: uninitialized interceptor (forgotten import ent/runtime?)")
@@ -393,7 +354,7 @@ func (_q *SearchKeyQuery) prepareQuery(ctx context.Context) error {
 		}
 	}
 	for _, f := range _q.ctx.Fields {
-		if !searchkey.ValidColumn(f) {
+		if !bucketindexstats.ValidColumn(f) {
 			return &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 		}
 	}
@@ -407,27 +368,19 @@ func (_q *SearchKeyQuery) prepareQuery(ctx context.Context) error {
 	return nil
 }
 
-func (_q *SearchKeyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*SearchKey, error) {
+func (_q *BucketIndexStatsQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*BucketIndexStats, error) {
 	var (
-		nodes       = []*SearchKey{}
-		withFKs     = _q.withFKs
+		nodes       = []*BucketIndexStats{}
 		_spec       = _q.querySpec()
-		loadedTypes = [2]bool{
+		loadedTypes = [1]bool{
 			_q.withBucket != nil,
-			_q.withSearches != nil,
 		}
 	)
-	if _q.withBucket != nil {
-		withFKs = true
-	}
-	if withFKs {
-		_spec.Node.Columns = append(_spec.Node.Columns, searchkey.ForeignKeys...)
-	}
 	_spec.ScanValues = func(columns []string) ([]any, error) {
-		return (*SearchKey).scanValues(nil, columns)
+		return (*BucketIndexStats).scanValues(nil, columns)
 	}
 	_spec.Assign = func(columns []string, values []any) error {
-		node := &SearchKey{config: _q.config}
+		node := &BucketIndexStats{config: _q.config}
 		nodes = append(nodes, node)
 		node.Edges.loadedTypes = loadedTypes
 		return node.assignValues(columns, values)
@@ -446,28 +399,18 @@ func (_q *SearchKeyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Se
 	}
 	if query := _q.withBucket; query != nil {
 		if err := _q.loadBucket(ctx, query, nodes, nil,
-			func(n *SearchKey, e *Bucket) { n.Edges.Bucket = e }); err != nil {
-			return nil, err
-		}
-	}
-	if query := _q.withSearches; query != nil {
-		if err := _q.loadSearches(ctx, query, nodes,
-			func(n *SearchKey) { n.Edges.Searches = []*Search{} },
-			func(n *SearchKey, e *Search) { n.Edges.Searches = append(n.Edges.Searches, e) }); err != nil {
+			func(n *BucketIndexStats, e *Bucket) { n.Edges.Bucket = e }); err != nil {
 			return nil, err
 		}
 	}
 	return nodes, nil
 }
 
-func (_q *SearchKeyQuery) loadBucket(ctx context.Context, query *BucketQuery, nodes []*SearchKey, init func(*SearchKey), assign func(*SearchKey, *Bucket)) error {
+func (_q *BucketIndexStatsQuery) loadBucket(ctx context.Context, query *BucketQuery, nodes []*BucketIndexStats, init func(*BucketIndexStats), assign func(*BucketIndexStats, *Bucket)) error {
 	ids := make([]int, 0, len(nodes))
-	nodeids := make(map[int][]*SearchKey)
+	nodeids := make(map[int][]*BucketIndexStats)
 	for i := range nodes {
-		if nodes[i].bucket_search_keys == nil {
-			continue
-		}
-		fk := *nodes[i].bucket_search_keys
+		fk := nodes[i].BucketID
 		if _, ok := nodeids[fk]; !ok {
 			ids = append(ids, fk)
 		}
@@ -484,7 +427,7 @@ func (_q *SearchKeyQuery) loadBucket(ctx context.Context, query *BucketQuery, no
 	for _, n := range neighbors {
 		nodes, ok := nodeids[n.ID]
 		if !ok {
-			return fmt.Errorf(`unexpected foreign-key "bucket_search_keys" returned %v`, n.ID)
+			return fmt.Errorf(`unexpected foreign-key "bucket_id" returned %v`, n.ID)
 		}
 		for i := range nodes {
 			assign(nodes[i], n)
@@ -492,39 +435,8 @@ func (_q *SearchKeyQuery) loadBucket(ctx context.Context, query *BucketQuery, no
 	}
 	return nil
 }
-func (_q *SearchKeyQuery) loadSearches(ctx context.Context, query *SearchQuery, nodes []*SearchKey, init func(*SearchKey), assign func(*SearchKey, *Search)) error {
-	fks := make([]driver.Value, 0, len(nodes))
-	nodeids := make(map[uuid.UUID]*SearchKey)
-	for i := range nodes {
-		fks = append(fks, nodes[i].ID)
-		nodeids[nodes[i].ID] = nodes[i]
-		if init != nil {
-			init(nodes[i])
-		}
-	}
-	query.withFKs = true
-	query.Where(predicate.Search(func(s *sql.Selector) {
-		s.Where(sql.InValues(s.C(searchkey.SearchesColumn), fks...))
-	}))
-	neighbors, err := query.All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, n := range neighbors {
-		fk := n.search_key_searches
-		if fk == nil {
-			return fmt.Errorf(`foreign-key "search_key_searches" is nil for node %v`, n.ID)
-		}
-		node, ok := nodeids[*fk]
-		if !ok {
-			return fmt.Errorf(`unexpected referenced foreign-key "search_key_searches" returned %v for node %v`, *fk, n.ID)
-		}
-		assign(node, n)
-	}
-	return nil
-}
 
-func (_q *SearchKeyQuery) sqlCount(ctx context.Context) (int, error) {
+func (_q *BucketIndexStatsQuery) sqlCount(ctx context.Context) (int, error) {
 	_spec := _q.querySpec()
 	if len(_q.modifiers) > 0 {
 		_spec.Modifiers = _q.modifiers
@@ -536,8 +448,8 @@ func (_q *SearchKeyQuery) sqlCount(ctx context.Context) (int, error) {
 	return sqlgraph.CountNodes(ctx, _q.driver, _spec)
 }
 
-func (_q *SearchKeyQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(searchkey.Table, searchkey.Columns, sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID))
+func (_q *BucketIndexStatsQuery) querySpec() *sqlgraph.QuerySpec {
+	_spec := sqlgraph.NewQuerySpec(bucketindexstats.Table, bucketindexstats.Columns, sqlgraph.NewFieldSpec(bucketindexstats.FieldID, field.TypeInt))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique
@@ -546,11 +458,14 @@ func (_q *SearchKeyQuery) querySpec() *sqlgraph.QuerySpec {
 	}
 	if fields := _q.ctx.Fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, searchkey.FieldID)
+		_spec.Node.Columns = append(_spec.Node.Columns, bucketindexstats.FieldID)
 		for i := range fields {
-			if fields[i] != searchkey.FieldID {
+			if fields[i] != bucketindexstats.FieldID {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
+		}
+		if _q.withBucket != nil {
+			_spec.Node.AddColumnOnce(bucketindexstats.FieldBucketID)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {
@@ -576,12 +491,12 @@ func (_q *SearchKeyQuery) querySpec() *sqlgraph.QuerySpec {
 	return _spec
 }
 
-func (_q *SearchKeyQuery) sqlQuery(ctx context.Context) *sql.Selector {
+func (_q *BucketIndexStatsQuery) sqlQuery(ctx context.Context) *sql.Selector {
 	builder := sql.Dialect(_q.driver.Dialect())
-	t1 := builder.Table(searchkey.Table)
+	t1 := builder.Table(bucketindexstats.Table)
 	columns := _q.ctx.Fields
 	if len(columns) == 0 {
-		columns = searchkey.Columns
+		columns = bucketindexstats.Columns
 	}
 	selector := builder.Select(t1.Columns(columns...)...).From(t1)
 	if _q.sql != nil {
@@ -614,7 +529,7 @@ func (_q *SearchKeyQuery) sqlQuery(ctx context.Context) *sql.Selector {
 // ForUpdate locks the selected rows against concurrent updates, and prevent them from being
 // updated, deleted or "selected ... for update" by other sessions, until the transaction is
 // either committed or rolled-back.
-func (_q *SearchKeyQuery) ForUpdate(opts ...sql.LockOption) *SearchKeyQuery {
+func (_q *BucketIndexStatsQuery) ForUpdate(opts ...sql.LockOption) *BucketIndexStatsQuery {
 	if _q.driver.Dialect() == dialect.Postgres {
 		_q.Unique(false)
 	}
@@ -627,7 +542,7 @@ func (_q *SearchKeyQuery) ForUpdate(opts ...sql.LockOption) *SearchKeyQuery {
 // ForShare behaves similarly to ForUpdate, except that it acquires a shared mode lock
 // on any rows that are read. Other sessions can read the rows, but cannot modify them
 // until your transaction commits.
-func (_q *SearchKeyQuery) ForShare(opts ...sql.LockOption) *SearchKeyQuery {
+func (_q *BucketIndexStatsQuery) ForShare(opts ...sql.LockOption) *BucketIndexStatsQuery {
 	if _q.driver.Dialect() == dialect.Postgres {
 		_q.Unique(false)
 	}
@@ -637,28 +552,28 @@ func (_q *SearchKeyQuery) ForShare(opts ...sql.LockOption) *SearchKeyQuery {
 	return _q
 }
 
-// SearchKeyGroupBy is the group-by builder for SearchKey entities.
-type SearchKeyGroupBy struct {
+// BucketIndexStatsGroupBy is the group-by builder for BucketIndexStats entities.
+type BucketIndexStatsGroupBy struct {
 	selector
-	build *SearchKeyQuery
+	build *BucketIndexStatsQuery
 }
 
 // Aggregate adds the given aggregation functions to the group-by query.
-func (_g *SearchKeyGroupBy) Aggregate(fns ...AggregateFunc) *SearchKeyGroupBy {
+func (_g *BucketIndexStatsGroupBy) Aggregate(fns ...AggregateFunc) *BucketIndexStatsGroupBy {
 	_g.fns = append(_g.fns, fns...)
 	return _g
 }
 
 // Scan applies the selector query and scans the result into the given value.
-func (_g *SearchKeyGroupBy) Scan(ctx context.Context, v any) error {
+func (_g *BucketIndexStatsGroupBy) Scan(ctx context.Context, v any) error {
 	ctx = setContextOp(ctx, _g.build.ctx, ent.OpQueryGroupBy)
 	if err := _g.build.prepareQuery(ctx); err != nil {
 		return err
 	}
-	return scanWithInterceptors[*SearchKeyQuery, *SearchKeyGroupBy](ctx, _g.build, _g, _g.build.inters, v)
+	return scanWithInterceptors[*BucketIndexStatsQuery, *BucketIndexStatsGroupBy](ctx, _g.build, _g, _g.build.inters, v)
 }
 
-func (_g *SearchKeyGroupBy) sqlScan(ctx context.Context, root *SearchKeyQuery, v any) error {
+func (_g *BucketIndexStatsGroupBy) sqlScan(ctx context.Context, root *BucketIndexStatsQuery, v any) error {
 	selector := root.sqlQuery(ctx).Select()
 	aggregation := make([]string, 0, len(_g.fns))
 	for _, fn := range _g.fns {
@@ -685,28 +600,28 @@ func (_g *SearchKeyGroupBy) sqlScan(ctx context.Context, root *SearchKeyQuery, v
 	return sql.ScanSlice(rows, v)
 }
 
-// SearchKeySelect is the builder for selecting fields of SearchKey entities.
-type SearchKeySelect struct {
-	*SearchKeyQuery
+// BucketIndexStatsSelect is the builder for selecting fields of BucketIndexStats entities.
+type BucketIndexStatsSelect struct {
+	*BucketIndexStatsQuery
 	selector
 }
 
 // Aggregate adds the given aggregation functions to the selector query.
-func (_s *SearchKeySelect) Aggregate(fns ...AggregateFunc) *SearchKeySelect {
+func (_s *BucketIndexStatsSelect) Aggregate(fns ...AggregateFunc) *BucketIndexStatsSelect {
 	_s.fns = append(_s.fns, fns...)
 	return _s
 }
 
 // Scan applies the selector query and scans the result into the given value.
-func (_s *SearchKeySelect) Scan(ctx context.Context, v any) error {
+func (_s *BucketIndexStatsSelect) Scan(ctx context.Context, v any) error {
 	ctx = setContextOp(ctx, _s.ctx, ent.OpQuerySelect)
 	if err := _s.prepareQuery(ctx); err != nil {
 		return err
 	}
-	return scanWithInterceptors[*SearchKeyQuery, *SearchKeySelect](ctx, _s.SearchKeyQuery, _s, _s.inters, v)
+	return scanWithInterceptors[*BucketIndexStatsQuery, *BucketIndexStatsSelect](ctx, _s.BucketIndexStatsQuery, _s, _s.inters, v)
 }
 
-func (_s *SearchKeySelect) sqlScan(ctx context.Context, root *SearchKeyQuery, v any) error {
+func (_s *BucketIndexStatsSelect) sqlScan(ctx context.Context, root *BucketIndexStatsQuery, v any) error {
 	selector := root.sqlQuery(ctx)
 	aggregation := make([]string, 0, len(_s.fns))
 	for _, fn := range _s.fns {

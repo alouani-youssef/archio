@@ -93,7 +93,7 @@ func (c *controller) createKey(w http.ResponseWriter, r *http.Request) {
 		apperr.Write(w, err)
 		return
 	}
-	k, plaintext, err := c.svc.createKey(r.Context(), gid, name)
+	k, plaintext, err := c.svc.createKey(r.Context(), gid, r.PathValue("bucket"), name)
 	if err != nil {
 		apperr.Write(w, err)
 		return
@@ -107,7 +107,7 @@ func (c *controller) listKeys(w http.ResponseWriter, r *http.Request) {
 		apperr.Write(w, err)
 		return
 	}
-	keys, err := c.svc.listKeys(r.Context(), gid)
+	keys, err := c.svc.listKeys(r.Context(), gid, r.PathValue("bucket"))
 	if err != nil {
 		apperr.Write(w, err)
 		return
@@ -127,7 +127,7 @@ func (c *controller) revokeKey(w http.ResponseWriter, r *http.Request) {
 	}
 	kid, err := pathUUID(r, "keyId", errKeyNotFound)
 	if err == nil {
-		err = c.svc.revokeKey(r.Context(), gid, kid)
+		err = c.svc.revokeKey(r.Context(), gid, r.PathValue("bucket"), kid)
 	}
 	if err != nil {
 		apperr.Write(w, err)

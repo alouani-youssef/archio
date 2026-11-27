@@ -69,10 +69,10 @@ type hitObject struct {
 
 func (c *searchController) search(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	// The bucket comes only from the authenticated search key.
-	pr, ok := auth.SearchKeyFrom(ctx)
+	// The bucket comes only from the authenticated API key.
+	pr, ok := auth.PrincipalFrom(ctx)
 	if !ok {
-		apperr.Write(w, apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid search key"))
+		apperr.Write(w, apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid api key"))
 		return
 	}
 	p, err := ParseParams(r.URL.Query(), c.minScore)

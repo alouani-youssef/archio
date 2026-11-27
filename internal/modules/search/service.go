@@ -89,7 +89,7 @@ func notice(res Result, scope Scope, minScore float64) *Notice {
 // run embeds the query, searches the principal's bucket, applies the minScore
 // cutoff and stores the search. A nil searchID means storing failed; the
 // result is still valid.
-func (s *service) run(ctx context.Context, pr auth.SearchPrincipal, p Params) (*uuid.UUID, Result, error) {
+func (s *service) run(ctx context.Context, pr auth.Principal, p Params) (*uuid.UUID, Result, error) {
 	vec, err := s.embed(ctx, p.Query)
 	if err != nil {
 		return nil, Result{}, err
@@ -129,7 +129,7 @@ func cutoff(hits []Hit, minScore float64) Result {
 }
 
 // store writes the Search and its SearchResult rows in one transaction.
-func (s *service) store(ctx context.Context, pr auth.SearchPrincipal, p Params, hits []Hit, latency time.Duration) (uuid.UUID, error) {
+func (s *service) store(ctx context.Context, pr auth.Principal, p Params, hits []Hit, latency time.Duration) (uuid.UUID, error) {
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return uuid.Nil, err
@@ -140,7 +140,7 @@ func (s *service) store(ctx context.Context, pr auth.SearchPrincipal, p Params, 
 		SetResultCount(len(hits)).
 		SetLatencyMs(int(latency.Milliseconds())).
 		SetBucketID(pr.BucketID).
-		SetSearchKeyID(pr.KeyID).
+		SetAPIKeyID(pr.KeyID).
 		Save(ctx)
 	if err != nil {
 		_ = tx.Rollback()

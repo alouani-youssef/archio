@@ -4,6 +4,7 @@ package ent
 
 import (
 	"archio/internal/ent/bucket"
+	"archio/internal/ent/bucketindexstats"
 	"archio/internal/ent/group"
 	"fmt"
 	"strings"
@@ -40,15 +41,19 @@ type Bucket struct {
 type BucketEdges struct {
 	// Objects holds the value of the objects edge.
 	Objects []*Object `json:"objects,omitempty"`
-	// SearchKeys holds the value of the search_keys edge.
-	SearchKeys []*SearchKey `json:"search_keys,omitempty"`
+	// APIKeys holds the value of the api_keys edge.
+	APIKeys []*ApiKey `json:"api_keys,omitempty"`
 	// Searches holds the value of the searches edge.
 	Searches []*Search `json:"searches,omitempty"`
+	// Terms holds the value of the terms edge.
+	Terms []*BucketTerm `json:"terms,omitempty"`
+	// IndexStats holds the value of the index_stats edge.
+	IndexStats *BucketIndexStats `json:"index_stats,omitempty"`
 	// Group holds the value of the group edge.
 	Group *Group `json:"group,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [4]bool
+	loadedTypes [6]bool
 }
 
 // ObjectsOrErr returns the Objects value or an error if the edge
@@ -60,13 +65,13 @@ func (e BucketEdges) ObjectsOrErr() ([]*Object, error) {
 	return nil, &NotLoadedError{edge: "objects"}
 }
 
-// SearchKeysOrErr returns the SearchKeys value or an error if the edge
+// APIKeysOrErr returns the APIKeys value or an error if the edge
 // was not loaded in eager-loading.
-func (e BucketEdges) SearchKeysOrErr() ([]*SearchKey, error) {
+func (e BucketEdges) APIKeysOrErr() ([]*ApiKey, error) {
 	if e.loadedTypes[1] {
-		return e.SearchKeys, nil
+		return e.APIKeys, nil
 	}
-	return nil, &NotLoadedError{edge: "search_keys"}
+	return nil, &NotLoadedError{edge: "api_keys"}
 }
 
 // SearchesOrErr returns the Searches value or an error if the edge
@@ -78,12 +83,32 @@ func (e BucketEdges) SearchesOrErr() ([]*Search, error) {
 	return nil, &NotLoadedError{edge: "searches"}
 }
 
+// TermsOrErr returns the Terms value or an error if the edge
+// was not loaded in eager-loading.
+func (e BucketEdges) TermsOrErr() ([]*BucketTerm, error) {
+	if e.loadedTypes[3] {
+		return e.Terms, nil
+	}
+	return nil, &NotLoadedError{edge: "terms"}
+}
+
+// IndexStatsOrErr returns the IndexStats value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e BucketEdges) IndexStatsOrErr() (*BucketIndexStats, error) {
+	if e.IndexStats != nil {
+		return e.IndexStats, nil
+	} else if e.loadedTypes[4] {
+		return nil, &NotFoundError{label: bucketindexstats.Label}
+	}
+	return nil, &NotLoadedError{edge: "index_stats"}
+}
+
 // GroupOrErr returns the Group value or an error if the edge
 // was not loaded in eager-loading, or loaded but was not found.
 func (e BucketEdges) GroupOrErr() (*Group, error) {
 	if e.Group != nil {
 		return e.Group, nil
-	} else if e.loadedTypes[3] {
+	} else if e.loadedTypes[5] {
 		return nil, &NotFoundError{label: group.Label}
 	}
 	return nil, &NotLoadedError{edge: "group"}
@@ -178,14 +203,24 @@ func (_m *Bucket) QueryObjects() *ObjectQuery {
 	return NewBucketClient(_m.config).QueryObjects(_m)
 }
 
-// QuerySearchKeys queries the "search_keys" edge of the Bucket entity.
-func (_m *Bucket) QuerySearchKeys() *SearchKeyQuery {
-	return NewBucketClient(_m.config).QuerySearchKeys(_m)
+// QueryAPIKeys queries the "api_keys" edge of the Bucket entity.
+func (_m *Bucket) QueryAPIKeys() *ApiKeyQuery {
+	return NewBucketClient(_m.config).QueryAPIKeys(_m)
 }
 
 // QuerySearches queries the "searches" edge of the Bucket entity.
 func (_m *Bucket) QuerySearches() *SearchQuery {
 	return NewBucketClient(_m.config).QuerySearches(_m)
+}
+
+// QueryTerms queries the "terms" edge of the Bucket entity.
+func (_m *Bucket) QueryTerms() *BucketTermQuery {
+	return NewBucketClient(_m.config).QueryTerms(_m)
+}
+
+// QueryIndexStats queries the "index_stats" edge of the Bucket entity.
+func (_m *Bucket) QueryIndexStats() *BucketIndexStatsQuery {
+	return NewBucketClient(_m.config).QueryIndexStats(_m)
 }
 
 // QueryGroup queries the "group" edge of the Bucket entity.

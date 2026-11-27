@@ -32,7 +32,7 @@ func (e *searchEnv) feedback(key, id, body string) *httptest.ResponseRecorder {
 func (e *searchEnv) seedSearch(b *ent.Bucket, keyID uuid.UUID, n int, latency int, at time.Time) *ent.Search {
 	ctx := context.Background()
 	s := e.client.Search.Create().SetQuery("q").SetParams(map[string]any{}).SetResultCount(n).
-		SetLatencyMs(latency).SetCreatedAt(at).SetBucketID(b.ID).SetSearchKeyID(keyID).SaveX(ctx)
+		SetLatencyMs(latency).SetCreatedAt(at).SetBucketID(b.ID).SetAPIKeyID(keyID).SaveX(ctx)
 	for r := 1; r <= n; r++ {
 		e.client.SearchResult.Create().SetSearch(s).SetRank(r).SetScore(1).SetVersionID(uuid.New()).SetChunkPosition(0).ExecX(ctx)
 	}
@@ -146,11 +146,11 @@ func TestFeedback_OtherBucketsSearch404(t *testing.T) {
 		t.Fatalf("rows = %d", n)
 	}
 	// A second key of the same bucket may rate the search.
-	k2, prefix, hash, err := auth.GenerateSearchKey()
+	k2, prefix, hash, err := auth.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.client.SearchKey.Create().SetName("k2").SetPrefix(prefix).SetKeyHash(hash).SetBucket(e.bkt).SaveX(context.Background())
+	e.client.ApiKey.Create().SetName("k2").SetPrefix(prefix).SetKeyHash(hash).SetBucket(e.bkt).SaveX(context.Background())
 	if rec := e.feedback(k2, s.ID.String(), `{"rank":1,"rating":"relevant"}`); rec.Code != 204 {
 		t.Fatalf("same bucket other key: %d %s", rec.Code, rec.Body)
 	}
@@ -187,9 +187,10 @@ type metricsJSON struct {
 	} `json:"latencyMs"`
 }
 
-func (e *searchEnv) metrics(g *ent.Group, bucketName, query string) *httptest.ResponseRecorder {
+// metrics reads bucketName's search metrics with the given API key.
+func (e *searchEnv) metrics(key, bucketName, query string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("GET", "/v1/buckets/"+bucketName+"/search-metrics"+query, nil)
-	req.Header.Set("X-Group", g.ID.String())
+	req.Header.Set("Authorization", "Bearer "+key)
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
 	return rec
@@ -223,7 +224,7 @@ func TestMetrics_Definitions(t *testing.T) {
 	ob, okid, _ := e.newBucket()
 	e.seedSearch(ob, okid, 1, 5000, now.Add(-time.Hour))
 
-	rec := e.metrics(e.groups[0], e.bkt.Name, "")
+	rec := e.metrics(e.key, e.bkt.Name, "")
 	if rec.Code != 200 {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
@@ -274,7 +275,7 @@ func TestMetrics_RangeFiltersOnSearchTime(t *testing.T) {
 	e.rate(in1, 1, searchfeedback.RatingRelevant)
 	_ = in2
 	q := "?from=" + url.QueryEscape(base.Format(time.RFC3339)) + "&to=" + url.QueryEscape(base.Add(time.Hour).Format(time.RFC3339))
-	rec := e.metrics(e.groups[0], e.bkt.Name, q)
+	rec := e.metrics(e.key, e.bkt.Name, q)
 	if rec.Code != 200 {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
@@ -284,7 +285,7 @@ func TestMetrics_RangeFiltersOnSearchTime(t *testing.T) {
 		t.Fatalf("m = %+v", m)
 	}
 	for _, bad := range []string{"?from=yesterday", "?to=x", "?from=2026-01-02T00:00:00Z&to=2026-01-01T00:00:00Z"} {
-		rec := e.metrics(e.groups[0], e.bkt.Name, bad)
+		rec := e.metrics(e.key, e.bkt.Name, bad)
 		if rec.Code != 400 || errCode(t, rec) != "invalid_search" {
 			t.Errorf("%s: got %d %s", bad, rec.Code, rec.Body)
 		}
@@ -293,7 +294,7 @@ func TestMetrics_RangeFiltersOnSearchTime(t *testing.T) {
 
 func TestMetrics_NoData(t *testing.T) {
 	e := setupSearch(t)
-	rec := e.metrics(e.groups[0], e.bkt.Name, "")
+	rec := e.metrics(e.key, e.bkt.Name, "")
 	if rec.Code != 200 {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
@@ -326,10 +327,10 @@ func TestMetrics_NoData(t *testing.T) {
 	}
 }
 
-func TestMetrics_OtherGroup404(t *testing.T) {
+func TestMetrics_OtherBucketsKey404(t *testing.T) {
 	e := setupSearch(t)
-	e.newBucket()
-	rec := e.metrics(e.groups[1], e.bkt.Name, "")
+	_, _, otherKey := e.newBucket()
+	rec := e.metrics(otherKey, e.bkt.Name, "")
 	if rec.Code != 404 || errCode(t, rec) != "bucket_not_found" {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}

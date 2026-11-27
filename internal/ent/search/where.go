@@ -309,21 +309,21 @@ func HasBucketWith(preds ...predicate.Bucket) predicate.Search {
 	})
 }
 
-// HasSearchKey applies the HasEdge predicate on the "search_key" edge.
-func HasSearchKey() predicate.Search {
+// HasAPIKey applies the HasEdge predicate on the "api_key" edge.
+func HasAPIKey() predicate.Search {
 	return predicate.Search(func(s *sql.Selector) {
 		step := sqlgraph.NewStep(
 			sqlgraph.From(Table, FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, SearchKeyTable, SearchKeyColumn),
+			sqlgraph.Edge(sqlgraph.M2O, true, APIKeyTable, APIKeyColumn),
 		)
 		sqlgraph.HasNeighbors(s, step)
 	})
 }
 
-// HasSearchKeyWith applies the HasEdge predicate on the "search_key" edge with a given conditions (other predicates).
-func HasSearchKeyWith(preds ...predicate.SearchKey) predicate.Search {
+// HasAPIKeyWith applies the HasEdge predicate on the "api_key" edge with a given conditions (other predicates).
+func HasAPIKeyWith(preds ...predicate.ApiKey) predicate.Search {
 	return predicate.Search(func(s *sql.Selector) {
-		step := newSearchKeyStep()
+		step := newAPIKeyStep()
 		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
 			for _, p := range preds {
 				p(s)

@@ -3,7 +3,6 @@
 package ent
 
 import (
-	"archio/internal/ent/apikey"
 	"archio/internal/ent/bucket"
 	"archio/internal/ent/group"
 	"archio/internal/ent/predicate"
@@ -15,7 +14,6 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/google/uuid"
 )
 
 // GroupUpdate is the builder for updating Group entities.
@@ -66,21 +64,6 @@ func (_u *GroupUpdate) AddBuckets(v ...*Bucket) *GroupUpdate {
 	return _u.AddBucketIDs(ids...)
 }
 
-// AddAPIKeyIDs adds the "api_keys" edge to the ApiKey entity by IDs.
-func (_u *GroupUpdate) AddAPIKeyIDs(ids ...uuid.UUID) *GroupUpdate {
-	_u.mutation.AddAPIKeyIDs(ids...)
-	return _u
-}
-
-// AddAPIKeys adds the "api_keys" edges to the ApiKey entity.
-func (_u *GroupUpdate) AddAPIKeys(v ...*ApiKey) *GroupUpdate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddAPIKeyIDs(ids...)
-}
-
 // Mutation returns the GroupMutation object of the builder.
 func (_u *GroupUpdate) Mutation() *GroupMutation {
 	return _u.mutation
@@ -105,27 +88,6 @@ func (_u *GroupUpdate) RemoveBuckets(v ...*Bucket) *GroupUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveBucketIDs(ids...)
-}
-
-// ClearAPIKeys clears all "api_keys" edges to the ApiKey entity.
-func (_u *GroupUpdate) ClearAPIKeys() *GroupUpdate {
-	_u.mutation.ClearAPIKeys()
-	return _u
-}
-
-// RemoveAPIKeyIDs removes the "api_keys" edge to ApiKey entities by IDs.
-func (_u *GroupUpdate) RemoveAPIKeyIDs(ids ...uuid.UUID) *GroupUpdate {
-	_u.mutation.RemoveAPIKeyIDs(ids...)
-	return _u
-}
-
-// RemoveAPIKeys removes "api_keys" edges to ApiKey entities.
-func (_u *GroupUpdate) RemoveAPIKeys(v ...*ApiKey) *GroupUpdate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveAPIKeyIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -237,51 +199,6 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
-	if _u.mutation.APIKeysCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   group.APIKeysTable,
-			Columns: []string{group.APIKeysColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedAPIKeysIDs(); len(nodes) > 0 && !_u.mutation.APIKeysCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   group.APIKeysTable,
-			Columns: []string{group.APIKeysColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.APIKeysIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   group.APIKeysTable,
-			Columns: []string{group.APIKeysColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{group.Label}
@@ -337,21 +254,6 @@ func (_u *GroupUpdateOne) AddBuckets(v ...*Bucket) *GroupUpdateOne {
 	return _u.AddBucketIDs(ids...)
 }
 
-// AddAPIKeyIDs adds the "api_keys" edge to the ApiKey entity by IDs.
-func (_u *GroupUpdateOne) AddAPIKeyIDs(ids ...uuid.UUID) *GroupUpdateOne {
-	_u.mutation.AddAPIKeyIDs(ids...)
-	return _u
-}
-
-// AddAPIKeys adds the "api_keys" edges to the ApiKey entity.
-func (_u *GroupUpdateOne) AddAPIKeys(v ...*ApiKey) *GroupUpdateOne {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddAPIKeyIDs(ids...)
-}
-
 // Mutation returns the GroupMutation object of the builder.
 func (_u *GroupUpdateOne) Mutation() *GroupMutation {
 	return _u.mutation
@@ -376,27 +278,6 @@ func (_u *GroupUpdateOne) RemoveBuckets(v ...*Bucket) *GroupUpdateOne {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveBucketIDs(ids...)
-}
-
-// ClearAPIKeys clears all "api_keys" edges to the ApiKey entity.
-func (_u *GroupUpdateOne) ClearAPIKeys() *GroupUpdateOne {
-	_u.mutation.ClearAPIKeys()
-	return _u
-}
-
-// RemoveAPIKeyIDs removes the "api_keys" edge to ApiKey entities by IDs.
-func (_u *GroupUpdateOne) RemoveAPIKeyIDs(ids ...uuid.UUID) *GroupUpdateOne {
-	_u.mutation.RemoveAPIKeyIDs(ids...)
-	return _u
-}
-
-// RemoveAPIKeys removes "api_keys" edges to ApiKey entities.
-func (_u *GroupUpdateOne) RemoveAPIKeys(v ...*ApiKey) *GroupUpdateOne {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveAPIKeyIDs(ids...)
 }
 
 // Where appends a list predicates to the GroupUpdate builder.
@@ -531,51 +412,6 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(bucket.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
-	if _u.mutation.APIKeysCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   group.APIKeysTable,
-			Columns: []string{group.APIKeysColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedAPIKeysIDs(); len(nodes) > 0 && !_u.mutation.APIKeysCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   group.APIKeysTable,
-			Columns: []string{group.APIKeysColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.APIKeysIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   group.APIKeysTable,
-			Columns: []string{group.APIKeysColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

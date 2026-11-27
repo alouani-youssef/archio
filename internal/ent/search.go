@@ -3,9 +3,9 @@
 package ent
 
 import (
+	"archio/internal/ent/apikey"
 	"archio/internal/ent/bucket"
 	"archio/internal/ent/search"
-	"archio/internal/ent/searchkey"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -35,17 +35,17 @@ type Search struct {
 	BucketID int `json:"bucket_id,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the SearchQuery when eager-loading is set.
-	Edges               SearchEdges `json:"edges"`
-	search_key_searches *uuid.UUID
-	selectValues        sql.SelectValues
+	Edges            SearchEdges `json:"edges"`
+	api_key_searches *uuid.UUID
+	selectValues     sql.SelectValues
 }
 
 // SearchEdges holds the relations/edges for other nodes in the graph.
 type SearchEdges struct {
 	// Bucket holds the value of the bucket edge.
 	Bucket *Bucket `json:"bucket,omitempty"`
-	// SearchKey holds the value of the search_key edge.
-	SearchKey *SearchKey `json:"search_key,omitempty"`
+	// APIKey holds the value of the api_key edge.
+	APIKey *ApiKey `json:"api_key,omitempty"`
 	// Results holds the value of the results edge.
 	Results []*SearchResult `json:"results,omitempty"`
 	// Feedback holds the value of the feedback edge.
@@ -66,15 +66,15 @@ func (e SearchEdges) BucketOrErr() (*Bucket, error) {
 	return nil, &NotLoadedError{edge: "bucket"}
 }
 
-// SearchKeyOrErr returns the SearchKey value or an error if the edge
+// APIKeyOrErr returns the APIKey value or an error if the edge
 // was not loaded in eager-loading, or loaded but was not found.
-func (e SearchEdges) SearchKeyOrErr() (*SearchKey, error) {
-	if e.SearchKey != nil {
-		return e.SearchKey, nil
+func (e SearchEdges) APIKeyOrErr() (*ApiKey, error) {
+	if e.APIKey != nil {
+		return e.APIKey, nil
 	} else if e.loadedTypes[1] {
-		return nil, &NotFoundError{label: searchkey.Label}
+		return nil, &NotFoundError{label: apikey.Label}
 	}
-	return nil, &NotLoadedError{edge: "search_key"}
+	return nil, &NotLoadedError{edge: "api_key"}
 }
 
 // ResultsOrErr returns the Results value or an error if the edge
@@ -110,7 +110,7 @@ func (*Search) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullTime)
 		case search.FieldID:
 			values[i] = new(uuid.UUID)
-		case search.ForeignKeys[0]: // search_key_searches
+		case search.ForeignKeys[0]: // api_key_searches
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		default:
 			values[i] = new(sql.UnknownType)
@@ -173,10 +173,10 @@ func (_m *Search) assignValues(columns []string, values []any) error {
 			}
 		case search.ForeignKeys[0]:
 			if value, ok := values[i].(*sql.NullScanner); !ok {
-				return fmt.Errorf("unexpected type %T for field search_key_searches", values[i])
+				return fmt.Errorf("unexpected type %T for field api_key_searches", values[i])
 			} else if value.Valid {
-				_m.search_key_searches = new(uuid.UUID)
-				*_m.search_key_searches = *value.S.(*uuid.UUID)
+				_m.api_key_searches = new(uuid.UUID)
+				*_m.api_key_searches = *value.S.(*uuid.UUID)
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -196,9 +196,9 @@ func (_m *Search) QueryBucket() *BucketQuery {
 	return NewSearchClient(_m.config).QueryBucket(_m)
 }
 
-// QuerySearchKey queries the "search_key" edge of the Search entity.
-func (_m *Search) QuerySearchKey() *SearchKeyQuery {
-	return NewSearchClient(_m.config).QuerySearchKey(_m)
+// QueryAPIKey queries the "api_key" edge of the Search entity.
+func (_m *Search) QueryAPIKey() *ApiKeyQuery {
+	return NewSearchClient(_m.config).QueryAPIKey(_m)
 }
 
 // QueryResults queries the "results" edge of the Search entity.

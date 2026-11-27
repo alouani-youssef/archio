@@ -6,7 +6,10 @@ import (
 	"archio/internal/chunkquality"
 	"archio/internal/ent/apikey"
 	"archio/internal/ent/bucket"
+	"archio/internal/ent/bucketindexstats"
+	"archio/internal/ent/bucketterm"
 	"archio/internal/ent/chunk"
+	"archio/internal/ent/chunkterm"
 	"archio/internal/ent/exactsearchvalue"
 	"archio/internal/ent/group"
 	"archio/internal/ent/metadata"
@@ -15,7 +18,6 @@ import (
 	"archio/internal/ent/predicate"
 	"archio/internal/ent/search"
 	"archio/internal/ent/searchfeedback"
-	"archio/internal/ent/searchkey"
 	"archio/internal/ent/searchresult"
 	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
@@ -42,7 +44,10 @@ const (
 	// Node types.
 	TypeApiKey            = "ApiKey"
 	TypeBucket            = "Bucket"
+	TypeBucketIndexStats  = "BucketIndexStats"
+	TypeBucketTerm        = "BucketTerm"
 	TypeChunk             = "Chunk"
+	TypeChunkTerm         = "ChunkTerm"
 	TypeExactSearchValue  = "ExactSearchValue"
 	TypeGroup             = "Group"
 	TypeMetaData          = "MetaData"
@@ -50,7 +55,6 @@ const (
 	TypeObjectVersion     = "ObjectVersion"
 	TypeSearch            = "Search"
 	TypeSearchFeedback    = "SearchFeedback"
-	TypeSearchKey         = "SearchKey"
 	TypeSearchResult      = "SearchResult"
 	TypeVersionContent    = "VersionContent"
 	TypeVersionProcessing = "VersionProcessing"
@@ -59,21 +63,24 @@ const (
 // ApiKeyMutation represents an operation that mutates the ApiKey nodes in the graph.
 type ApiKeyMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *uuid.UUID
-	name          *string
-	prefix        *string
-	key_hash      *string
-	created_at    *time.Time
-	last_used_at  *time.Time
-	revoked_at    *time.Time
-	clearedFields map[string]struct{}
-	group         *uuid.UUID
-	clearedgroup  bool
-	done          bool
-	oldValue      func(context.Context) (*ApiKey, error)
-	predicates    []predicate.ApiKey
+	op              Op
+	typ             string
+	id              *uuid.UUID
+	name            *string
+	prefix          *string
+	key_hash        *string
+	created_at      *time.Time
+	last_used_at    *time.Time
+	revoked_at      *time.Time
+	clearedFields   map[string]struct{}
+	bucket          *int
+	clearedbucket   bool
+	searches        map[uuid.UUID]struct{}
+	removedsearches map[uuid.UUID]struct{}
+	clearedsearches bool
+	done            bool
+	oldValue        func(context.Context) (*ApiKey, error)
+	predicates      []predicate.ApiKey
 }
 
 var _ ent.Mutation = (*ApiKeyMutation)(nil)
@@ -422,43 +429,97 @@ func (m *ApiKeyMutation) ResetRevokedAt() {
 	delete(m.clearedFields, apikey.FieldRevokedAt)
 }
 
-// SetGroupID sets the "group" edge to the Group entity by id.
-func (m *ApiKeyMutation) SetGroupID(id uuid.UUID) {
-	m.group = &id
+// SetBucketID sets the "bucket" edge to the Bucket entity by id.
+func (m *ApiKeyMutation) SetBucketID(id int) {
+	m.bucket = &id
 }
 
-// ClearGroup clears the "group" edge to the Group entity.
-func (m *ApiKeyMutation) ClearGroup() {
-	m.clearedgroup = true
+// ClearBucket clears the "bucket" edge to the Bucket entity.
+func (m *ApiKeyMutation) ClearBucket() {
+	m.clearedbucket = true
 }
 
-// GroupCleared reports if the "group" edge to the Group entity was cleared.
-func (m *ApiKeyMutation) GroupCleared() bool {
-	return m.clearedgroup
+// BucketCleared reports if the "bucket" edge to the Bucket entity was cleared.
+func (m *ApiKeyMutation) BucketCleared() bool {
+	return m.clearedbucket
 }
 
-// GroupID returns the "group" edge ID in the mutation.
-func (m *ApiKeyMutation) GroupID() (id uuid.UUID, exists bool) {
-	if m.group != nil {
-		return *m.group, true
+// BucketID returns the "bucket" edge ID in the mutation.
+func (m *ApiKeyMutation) BucketID() (id int, exists bool) {
+	if m.bucket != nil {
+		return *m.bucket, true
 	}
 	return
 }
 
-// GroupIDs returns the "group" edge IDs in the mutation.
+// BucketIDs returns the "bucket" edge IDs in the mutation.
 // Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
-// GroupID instead. It exists only for internal usage by the builders.
-func (m *ApiKeyMutation) GroupIDs() (ids []uuid.UUID) {
-	if id := m.group; id != nil {
+// BucketID instead. It exists only for internal usage by the builders.
+func (m *ApiKeyMutation) BucketIDs() (ids []int) {
+	if id := m.bucket; id != nil {
 		ids = append(ids, *id)
 	}
 	return
 }
 
-// ResetGroup resets all changes to the "group" edge.
-func (m *ApiKeyMutation) ResetGroup() {
-	m.group = nil
-	m.clearedgroup = false
+// ResetBucket resets all changes to the "bucket" edge.
+func (m *ApiKeyMutation) ResetBucket() {
+	m.bucket = nil
+	m.clearedbucket = false
+}
+
+// AddSearchIDs adds the "searches" edge to the Search entity by ids.
+func (m *ApiKeyMutation) AddSearchIDs(ids ...uuid.UUID) {
+	if m.searches == nil {
+		m.searches = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.searches[ids[i]] = struct{}{}
+	}
+}
+
+// ClearSearches clears the "searches" edge to the Search entity.
+func (m *ApiKeyMutation) ClearSearches() {
+	m.clearedsearches = true
+}
+
+// SearchesCleared reports if the "searches" edge to the Search entity was cleared.
+func (m *ApiKeyMutation) SearchesCleared() bool {
+	return m.clearedsearches
+}
+
+// RemoveSearchIDs removes the "searches" edge to the Search entity by IDs.
+func (m *ApiKeyMutation) RemoveSearchIDs(ids ...uuid.UUID) {
+	if m.removedsearches == nil {
+		m.removedsearches = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.searches, ids[i])
+		m.removedsearches[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedSearches returns the removed IDs of the "searches" edge to the Search entity.
+func (m *ApiKeyMutation) RemovedSearchesIDs() (ids []uuid.UUID) {
+	for id := range m.removedsearches {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// SearchesIDs returns the "searches" edge IDs in the mutation.
+func (m *ApiKeyMutation) SearchesIDs() (ids []uuid.UUID) {
+	for id := range m.searches {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetSearches resets all changes to the "searches" edge.
+func (m *ApiKeyMutation) ResetSearches() {
+	m.searches = nil
+	m.clearedsearches = false
+	m.removedsearches = nil
 }
 
 // Where appends a list predicates to the ApiKeyMutation builder.
@@ -694,9 +755,12 @@ func (m *ApiKeyMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ApiKeyMutation) AddedEdges() []string {
-	edges := make([]string, 0, 1)
-	if m.group != nil {
-		edges = append(edges, apikey.EdgeGroup)
+	edges := make([]string, 0, 2)
+	if m.bucket != nil {
+		edges = append(edges, apikey.EdgeBucket)
+	}
+	if m.searches != nil {
+		edges = append(edges, apikey.EdgeSearches)
 	}
 	return edges
 }
@@ -705,31 +769,51 @@ func (m *ApiKeyMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *ApiKeyMutation) AddedIDs(name string) []ent.Value {
 	switch name {
-	case apikey.EdgeGroup:
-		if id := m.group; id != nil {
+	case apikey.EdgeBucket:
+		if id := m.bucket; id != nil {
 			return []ent.Value{*id}
 		}
+	case apikey.EdgeSearches:
+		ids := make([]ent.Value, 0, len(m.searches))
+		for id := range m.searches {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ApiKeyMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
+	if m.removedsearches != nil {
+		edges = append(edges, apikey.EdgeSearches)
+	}
 	return edges
 }
 
 // RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
 // the given name in this mutation.
 func (m *ApiKeyMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case apikey.EdgeSearches:
+		ids := make([]ent.Value, 0, len(m.removedsearches))
+		for id := range m.removedsearches {
+			ids = append(ids, id)
+		}
+		return ids
+	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ApiKeyMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 1)
-	if m.clearedgroup {
-		edges = append(edges, apikey.EdgeGroup)
+	edges := make([]string, 0, 2)
+	if m.clearedbucket {
+		edges = append(edges, apikey.EdgeBucket)
+	}
+	if m.clearedsearches {
+		edges = append(edges, apikey.EdgeSearches)
 	}
 	return edges
 }
@@ -738,8 +822,10 @@ func (m *ApiKeyMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *ApiKeyMutation) EdgeCleared(name string) bool {
 	switch name {
-	case apikey.EdgeGroup:
-		return m.clearedgroup
+	case apikey.EdgeBucket:
+		return m.clearedbucket
+	case apikey.EdgeSearches:
+		return m.clearedsearches
 	}
 	return false
 }
@@ -748,8 +834,8 @@ func (m *ApiKeyMutation) EdgeCleared(name string) bool {
 // if that edge is not defined in the schema.
 func (m *ApiKeyMutation) ClearEdge(name string) error {
 	switch name {
-	case apikey.EdgeGroup:
-		m.ClearGroup()
+	case apikey.EdgeBucket:
+		m.ClearBucket()
 		return nil
 	}
 	return fmt.Errorf("unknown ApiKey unique edge %s", name)
@@ -759,8 +845,11 @@ func (m *ApiKeyMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *ApiKeyMutation) ResetEdge(name string) error {
 	switch name {
-	case apikey.EdgeGroup:
-		m.ResetGroup()
+	case apikey.EdgeBucket:
+		m.ResetBucket()
+		return nil
+	case apikey.EdgeSearches:
+		m.ResetSearches()
 		return nil
 	}
 	return fmt.Errorf("unknown ApiKey edge %s", name)
@@ -781,12 +870,17 @@ type BucketMutation struct {
 	objects            map[int]struct{}
 	removedobjects     map[int]struct{}
 	clearedobjects     bool
-	search_keys        map[uuid.UUID]struct{}
-	removedsearch_keys map[uuid.UUID]struct{}
-	clearedsearch_keys bool
+	api_keys           map[uuid.UUID]struct{}
+	removedapi_keys    map[uuid.UUID]struct{}
+	clearedapi_keys    bool
 	searches           map[uuid.UUID]struct{}
 	removedsearches    map[uuid.UUID]struct{}
 	clearedsearches    bool
+	terms              map[int]struct{}
+	removedterms       map[int]struct{}
+	clearedterms       bool
+	index_stats        *int
+	clearedindex_stats bool
 	group              *uuid.UUID
 	clearedgroup       bool
 	done               bool
@@ -1139,58 +1233,58 @@ func (m *BucketMutation) ResetObjects() {
 	m.removedobjects = nil
 }
 
-// AddSearchKeyIDs adds the "search_keys" edge to the SearchKey entity by ids.
-func (m *BucketMutation) AddSearchKeyIDs(ids ...uuid.UUID) {
-	if m.search_keys == nil {
-		m.search_keys = make(map[uuid.UUID]struct{})
+// AddAPIKeyIDs adds the "api_keys" edge to the ApiKey entity by ids.
+func (m *BucketMutation) AddAPIKeyIDs(ids ...uuid.UUID) {
+	if m.api_keys == nil {
+		m.api_keys = make(map[uuid.UUID]struct{})
 	}
 	for i := range ids {
-		m.search_keys[ids[i]] = struct{}{}
+		m.api_keys[ids[i]] = struct{}{}
 	}
 }
 
-// ClearSearchKeys clears the "search_keys" edge to the SearchKey entity.
-func (m *BucketMutation) ClearSearchKeys() {
-	m.clearedsearch_keys = true
+// ClearAPIKeys clears the "api_keys" edge to the ApiKey entity.
+func (m *BucketMutation) ClearAPIKeys() {
+	m.clearedapi_keys = true
 }
 
-// SearchKeysCleared reports if the "search_keys" edge to the SearchKey entity was cleared.
-func (m *BucketMutation) SearchKeysCleared() bool {
-	return m.clearedsearch_keys
+// APIKeysCleared reports if the "api_keys" edge to the ApiKey entity was cleared.
+func (m *BucketMutation) APIKeysCleared() bool {
+	return m.clearedapi_keys
 }
 
-// RemoveSearchKeyIDs removes the "search_keys" edge to the SearchKey entity by IDs.
-func (m *BucketMutation) RemoveSearchKeyIDs(ids ...uuid.UUID) {
-	if m.removedsearch_keys == nil {
-		m.removedsearch_keys = make(map[uuid.UUID]struct{})
+// RemoveAPIKeyIDs removes the "api_keys" edge to the ApiKey entity by IDs.
+func (m *BucketMutation) RemoveAPIKeyIDs(ids ...uuid.UUID) {
+	if m.removedapi_keys == nil {
+		m.removedapi_keys = make(map[uuid.UUID]struct{})
 	}
 	for i := range ids {
-		delete(m.search_keys, ids[i])
-		m.removedsearch_keys[ids[i]] = struct{}{}
+		delete(m.api_keys, ids[i])
+		m.removedapi_keys[ids[i]] = struct{}{}
 	}
 }
 
-// RemovedSearchKeys returns the removed IDs of the "search_keys" edge to the SearchKey entity.
-func (m *BucketMutation) RemovedSearchKeysIDs() (ids []uuid.UUID) {
-	for id := range m.removedsearch_keys {
+// RemovedAPIKeys returns the removed IDs of the "api_keys" edge to the ApiKey entity.
+func (m *BucketMutation) RemovedAPIKeysIDs() (ids []uuid.UUID) {
+	for id := range m.removedapi_keys {
 		ids = append(ids, id)
 	}
 	return
 }
 
-// SearchKeysIDs returns the "search_keys" edge IDs in the mutation.
-func (m *BucketMutation) SearchKeysIDs() (ids []uuid.UUID) {
-	for id := range m.search_keys {
+// APIKeysIDs returns the "api_keys" edge IDs in the mutation.
+func (m *BucketMutation) APIKeysIDs() (ids []uuid.UUID) {
+	for id := range m.api_keys {
 		ids = append(ids, id)
 	}
 	return
 }
 
-// ResetSearchKeys resets all changes to the "search_keys" edge.
-func (m *BucketMutation) ResetSearchKeys() {
-	m.search_keys = nil
-	m.clearedsearch_keys = false
-	m.removedsearch_keys = nil
+// ResetAPIKeys resets all changes to the "api_keys" edge.
+func (m *BucketMutation) ResetAPIKeys() {
+	m.api_keys = nil
+	m.clearedapi_keys = false
+	m.removedapi_keys = nil
 }
 
 // AddSearchIDs adds the "searches" edge to the Search entity by ids.
@@ -1245,6 +1339,99 @@ func (m *BucketMutation) ResetSearches() {
 	m.searches = nil
 	m.clearedsearches = false
 	m.removedsearches = nil
+}
+
+// AddTermIDs adds the "terms" edge to the BucketTerm entity by ids.
+func (m *BucketMutation) AddTermIDs(ids ...int) {
+	if m.terms == nil {
+		m.terms = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.terms[ids[i]] = struct{}{}
+	}
+}
+
+// ClearTerms clears the "terms" edge to the BucketTerm entity.
+func (m *BucketMutation) ClearTerms() {
+	m.clearedterms = true
+}
+
+// TermsCleared reports if the "terms" edge to the BucketTerm entity was cleared.
+func (m *BucketMutation) TermsCleared() bool {
+	return m.clearedterms
+}
+
+// RemoveTermIDs removes the "terms" edge to the BucketTerm entity by IDs.
+func (m *BucketMutation) RemoveTermIDs(ids ...int) {
+	if m.removedterms == nil {
+		m.removedterms = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.terms, ids[i])
+		m.removedterms[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedTerms returns the removed IDs of the "terms" edge to the BucketTerm entity.
+func (m *BucketMutation) RemovedTermsIDs() (ids []int) {
+	for id := range m.removedterms {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// TermsIDs returns the "terms" edge IDs in the mutation.
+func (m *BucketMutation) TermsIDs() (ids []int) {
+	for id := range m.terms {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetTerms resets all changes to the "terms" edge.
+func (m *BucketMutation) ResetTerms() {
+	m.terms = nil
+	m.clearedterms = false
+	m.removedterms = nil
+}
+
+// SetIndexStatsID sets the "index_stats" edge to the BucketIndexStats entity by id.
+func (m *BucketMutation) SetIndexStatsID(id int) {
+	m.index_stats = &id
+}
+
+// ClearIndexStats clears the "index_stats" edge to the BucketIndexStats entity.
+func (m *BucketMutation) ClearIndexStats() {
+	m.clearedindex_stats = true
+}
+
+// IndexStatsCleared reports if the "index_stats" edge to the BucketIndexStats entity was cleared.
+func (m *BucketMutation) IndexStatsCleared() bool {
+	return m.clearedindex_stats
+}
+
+// IndexStatsID returns the "index_stats" edge ID in the mutation.
+func (m *BucketMutation) IndexStatsID() (id int, exists bool) {
+	if m.index_stats != nil {
+		return *m.index_stats, true
+	}
+	return
+}
+
+// IndexStatsIDs returns the "index_stats" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// IndexStatsID instead. It exists only for internal usage by the builders.
+func (m *BucketMutation) IndexStatsIDs() (ids []int) {
+	if id := m.index_stats; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetIndexStats resets all changes to the "index_stats" edge.
+func (m *BucketMutation) ResetIndexStats() {
+	m.index_stats = nil
+	m.clearedindex_stats = false
 }
 
 // SetGroupID sets the "group" edge to the Group entity by id.
@@ -1496,15 +1683,21 @@ func (m *BucketMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *BucketMutation) AddedEdges() []string {
-	edges := make([]string, 0, 4)
+	edges := make([]string, 0, 6)
 	if m.objects != nil {
 		edges = append(edges, bucket.EdgeObjects)
 	}
-	if m.search_keys != nil {
-		edges = append(edges, bucket.EdgeSearchKeys)
+	if m.api_keys != nil {
+		edges = append(edges, bucket.EdgeAPIKeys)
 	}
 	if m.searches != nil {
 		edges = append(edges, bucket.EdgeSearches)
+	}
+	if m.terms != nil {
+		edges = append(edges, bucket.EdgeTerms)
+	}
+	if m.index_stats != nil {
+		edges = append(edges, bucket.EdgeIndexStats)
 	}
 	if m.group != nil {
 		edges = append(edges, bucket.EdgeGroup)
@@ -1522,9 +1715,9 @@ func (m *BucketMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
-	case bucket.EdgeSearchKeys:
-		ids := make([]ent.Value, 0, len(m.search_keys))
-		for id := range m.search_keys {
+	case bucket.EdgeAPIKeys:
+		ids := make([]ent.Value, 0, len(m.api_keys))
+		for id := range m.api_keys {
 			ids = append(ids, id)
 		}
 		return ids
@@ -1534,6 +1727,16 @@ func (m *BucketMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case bucket.EdgeTerms:
+		ids := make([]ent.Value, 0, len(m.terms))
+		for id := range m.terms {
+			ids = append(ids, id)
+		}
+		return ids
+	case bucket.EdgeIndexStats:
+		if id := m.index_stats; id != nil {
+			return []ent.Value{*id}
+		}
 	case bucket.EdgeGroup:
 		if id := m.group; id != nil {
 			return []ent.Value{*id}
@@ -1544,15 +1747,18 @@ func (m *BucketMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *BucketMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 4)
+	edges := make([]string, 0, 6)
 	if m.removedobjects != nil {
 		edges = append(edges, bucket.EdgeObjects)
 	}
-	if m.removedsearch_keys != nil {
-		edges = append(edges, bucket.EdgeSearchKeys)
+	if m.removedapi_keys != nil {
+		edges = append(edges, bucket.EdgeAPIKeys)
 	}
 	if m.removedsearches != nil {
 		edges = append(edges, bucket.EdgeSearches)
+	}
+	if m.removedterms != nil {
+		edges = append(edges, bucket.EdgeTerms)
 	}
 	return edges
 }
@@ -1567,9 +1773,9 @@ func (m *BucketMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
-	case bucket.EdgeSearchKeys:
-		ids := make([]ent.Value, 0, len(m.removedsearch_keys))
-		for id := range m.removedsearch_keys {
+	case bucket.EdgeAPIKeys:
+		ids := make([]ent.Value, 0, len(m.removedapi_keys))
+		for id := range m.removedapi_keys {
 			ids = append(ids, id)
 		}
 		return ids
@@ -1579,21 +1785,33 @@ func (m *BucketMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case bucket.EdgeTerms:
+		ids := make([]ent.Value, 0, len(m.removedterms))
+		for id := range m.removedterms {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *BucketMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 4)
+	edges := make([]string, 0, 6)
 	if m.clearedobjects {
 		edges = append(edges, bucket.EdgeObjects)
 	}
-	if m.clearedsearch_keys {
-		edges = append(edges, bucket.EdgeSearchKeys)
+	if m.clearedapi_keys {
+		edges = append(edges, bucket.EdgeAPIKeys)
 	}
 	if m.clearedsearches {
 		edges = append(edges, bucket.EdgeSearches)
+	}
+	if m.clearedterms {
+		edges = append(edges, bucket.EdgeTerms)
+	}
+	if m.clearedindex_stats {
+		edges = append(edges, bucket.EdgeIndexStats)
 	}
 	if m.clearedgroup {
 		edges = append(edges, bucket.EdgeGroup)
@@ -1607,10 +1825,14 @@ func (m *BucketMutation) EdgeCleared(name string) bool {
 	switch name {
 	case bucket.EdgeObjects:
 		return m.clearedobjects
-	case bucket.EdgeSearchKeys:
-		return m.clearedsearch_keys
+	case bucket.EdgeAPIKeys:
+		return m.clearedapi_keys
 	case bucket.EdgeSearches:
 		return m.clearedsearches
+	case bucket.EdgeTerms:
+		return m.clearedterms
+	case bucket.EdgeIndexStats:
+		return m.clearedindex_stats
 	case bucket.EdgeGroup:
 		return m.clearedgroup
 	}
@@ -1621,6 +1843,9 @@ func (m *BucketMutation) EdgeCleared(name string) bool {
 // if that edge is not defined in the schema.
 func (m *BucketMutation) ClearEdge(name string) error {
 	switch name {
+	case bucket.EdgeIndexStats:
+		m.ClearIndexStats()
+		return nil
 	case bucket.EdgeGroup:
 		m.ClearGroup()
 		return nil
@@ -1635,17 +1860,1104 @@ func (m *BucketMutation) ResetEdge(name string) error {
 	case bucket.EdgeObjects:
 		m.ResetObjects()
 		return nil
-	case bucket.EdgeSearchKeys:
-		m.ResetSearchKeys()
+	case bucket.EdgeAPIKeys:
+		m.ResetAPIKeys()
 		return nil
 	case bucket.EdgeSearches:
 		m.ResetSearches()
+		return nil
+	case bucket.EdgeTerms:
+		m.ResetTerms()
+		return nil
+	case bucket.EdgeIndexStats:
+		m.ResetIndexStats()
 		return nil
 	case bucket.EdgeGroup:
 		m.ResetGroup()
 		return nil
 	}
 	return fmt.Errorf("unknown Bucket edge %s", name)
+}
+
+// BucketIndexStatsMutation represents an operation that mutates the BucketIndexStats nodes in the graph.
+type BucketIndexStatsMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	chunks        *int
+	addchunks     *int
+	terms         *int64
+	addterms      *int64
+	clearedFields map[string]struct{}
+	bucket        *int
+	clearedbucket bool
+	done          bool
+	oldValue      func(context.Context) (*BucketIndexStats, error)
+	predicates    []predicate.BucketIndexStats
+}
+
+var _ ent.Mutation = (*BucketIndexStatsMutation)(nil)
+
+// bucketindexstatsOption allows management of the mutation configuration using functional options.
+type bucketindexstatsOption func(*BucketIndexStatsMutation)
+
+// newBucketIndexStatsMutation creates new mutation for the BucketIndexStats entity.
+func newBucketIndexStatsMutation(c config, op Op, opts ...bucketindexstatsOption) *BucketIndexStatsMutation {
+	m := &BucketIndexStatsMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeBucketIndexStats,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withBucketIndexStatsID sets the ID field of the mutation.
+func withBucketIndexStatsID(id int) bucketindexstatsOption {
+	return func(m *BucketIndexStatsMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *BucketIndexStats
+		)
+		m.oldValue = func(ctx context.Context) (*BucketIndexStats, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().BucketIndexStats.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withBucketIndexStats sets the old BucketIndexStats of the mutation.
+func withBucketIndexStats(node *BucketIndexStats) bucketindexstatsOption {
+	return func(m *BucketIndexStatsMutation) {
+		m.oldValue = func(context.Context) (*BucketIndexStats, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m BucketIndexStatsMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m BucketIndexStatsMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *BucketIndexStatsMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *BucketIndexStatsMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().BucketIndexStats.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBucketID sets the "bucket_id" field.
+func (m *BucketIndexStatsMutation) SetBucketID(i int) {
+	m.bucket = &i
+}
+
+// BucketID returns the value of the "bucket_id" field in the mutation.
+func (m *BucketIndexStatsMutation) BucketID() (r int, exists bool) {
+	v := m.bucket
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBucketID returns the old "bucket_id" field's value of the BucketIndexStats entity.
+// If the BucketIndexStats object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BucketIndexStatsMutation) OldBucketID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBucketID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBucketID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBucketID: %w", err)
+	}
+	return oldValue.BucketID, nil
+}
+
+// ResetBucketID resets all changes to the "bucket_id" field.
+func (m *BucketIndexStatsMutation) ResetBucketID() {
+	m.bucket = nil
+}
+
+// SetChunks sets the "chunks" field.
+func (m *BucketIndexStatsMutation) SetChunks(i int) {
+	m.chunks = &i
+	m.addchunks = nil
+}
+
+// Chunks returns the value of the "chunks" field in the mutation.
+func (m *BucketIndexStatsMutation) Chunks() (r int, exists bool) {
+	v := m.chunks
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldChunks returns the old "chunks" field's value of the BucketIndexStats entity.
+// If the BucketIndexStats object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BucketIndexStatsMutation) OldChunks(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldChunks is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldChunks requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldChunks: %w", err)
+	}
+	return oldValue.Chunks, nil
+}
+
+// AddChunks adds i to the "chunks" field.
+func (m *BucketIndexStatsMutation) AddChunks(i int) {
+	if m.addchunks != nil {
+		*m.addchunks += i
+	} else {
+		m.addchunks = &i
+	}
+}
+
+// AddedChunks returns the value that was added to the "chunks" field in this mutation.
+func (m *BucketIndexStatsMutation) AddedChunks() (r int, exists bool) {
+	v := m.addchunks
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetChunks resets all changes to the "chunks" field.
+func (m *BucketIndexStatsMutation) ResetChunks() {
+	m.chunks = nil
+	m.addchunks = nil
+}
+
+// SetTerms sets the "terms" field.
+func (m *BucketIndexStatsMutation) SetTerms(i int64) {
+	m.terms = &i
+	m.addterms = nil
+}
+
+// Terms returns the value of the "terms" field in the mutation.
+func (m *BucketIndexStatsMutation) Terms() (r int64, exists bool) {
+	v := m.terms
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTerms returns the old "terms" field's value of the BucketIndexStats entity.
+// If the BucketIndexStats object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BucketIndexStatsMutation) OldTerms(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTerms is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTerms requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTerms: %w", err)
+	}
+	return oldValue.Terms, nil
+}
+
+// AddTerms adds i to the "terms" field.
+func (m *BucketIndexStatsMutation) AddTerms(i int64) {
+	if m.addterms != nil {
+		*m.addterms += i
+	} else {
+		m.addterms = &i
+	}
+}
+
+// AddedTerms returns the value that was added to the "terms" field in this mutation.
+func (m *BucketIndexStatsMutation) AddedTerms() (r int64, exists bool) {
+	v := m.addterms
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetTerms resets all changes to the "terms" field.
+func (m *BucketIndexStatsMutation) ResetTerms() {
+	m.terms = nil
+	m.addterms = nil
+}
+
+// ClearBucket clears the "bucket" edge to the Bucket entity.
+func (m *BucketIndexStatsMutation) ClearBucket() {
+	m.clearedbucket = true
+	m.clearedFields[bucketindexstats.FieldBucketID] = struct{}{}
+}
+
+// BucketCleared reports if the "bucket" edge to the Bucket entity was cleared.
+func (m *BucketIndexStatsMutation) BucketCleared() bool {
+	return m.clearedbucket
+}
+
+// BucketIDs returns the "bucket" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// BucketID instead. It exists only for internal usage by the builders.
+func (m *BucketIndexStatsMutation) BucketIDs() (ids []int) {
+	if id := m.bucket; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetBucket resets all changes to the "bucket" edge.
+func (m *BucketIndexStatsMutation) ResetBucket() {
+	m.bucket = nil
+	m.clearedbucket = false
+}
+
+// Where appends a list predicates to the BucketIndexStatsMutation builder.
+func (m *BucketIndexStatsMutation) Where(ps ...predicate.BucketIndexStats) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the BucketIndexStatsMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *BucketIndexStatsMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.BucketIndexStats, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *BucketIndexStatsMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *BucketIndexStatsMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (BucketIndexStats).
+func (m *BucketIndexStatsMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *BucketIndexStatsMutation) Fields() []string {
+	fields := make([]string, 0, 3)
+	if m.bucket != nil {
+		fields = append(fields, bucketindexstats.FieldBucketID)
+	}
+	if m.chunks != nil {
+		fields = append(fields, bucketindexstats.FieldChunks)
+	}
+	if m.terms != nil {
+		fields = append(fields, bucketindexstats.FieldTerms)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *BucketIndexStatsMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case bucketindexstats.FieldBucketID:
+		return m.BucketID()
+	case bucketindexstats.FieldChunks:
+		return m.Chunks()
+	case bucketindexstats.FieldTerms:
+		return m.Terms()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *BucketIndexStatsMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case bucketindexstats.FieldBucketID:
+		return m.OldBucketID(ctx)
+	case bucketindexstats.FieldChunks:
+		return m.OldChunks(ctx)
+	case bucketindexstats.FieldTerms:
+		return m.OldTerms(ctx)
+	}
+	return nil, fmt.Errorf("unknown BucketIndexStats field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *BucketIndexStatsMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case bucketindexstats.FieldBucketID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBucketID(v)
+		return nil
+	case bucketindexstats.FieldChunks:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetChunks(v)
+		return nil
+	case bucketindexstats.FieldTerms:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTerms(v)
+		return nil
+	}
+	return fmt.Errorf("unknown BucketIndexStats field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *BucketIndexStatsMutation) AddedFields() []string {
+	var fields []string
+	if m.addchunks != nil {
+		fields = append(fields, bucketindexstats.FieldChunks)
+	}
+	if m.addterms != nil {
+		fields = append(fields, bucketindexstats.FieldTerms)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *BucketIndexStatsMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case bucketindexstats.FieldChunks:
+		return m.AddedChunks()
+	case bucketindexstats.FieldTerms:
+		return m.AddedTerms()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *BucketIndexStatsMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case bucketindexstats.FieldChunks:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddChunks(v)
+		return nil
+	case bucketindexstats.FieldTerms:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddTerms(v)
+		return nil
+	}
+	return fmt.Errorf("unknown BucketIndexStats numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *BucketIndexStatsMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *BucketIndexStatsMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *BucketIndexStatsMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown BucketIndexStats nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *BucketIndexStatsMutation) ResetField(name string) error {
+	switch name {
+	case bucketindexstats.FieldBucketID:
+		m.ResetBucketID()
+		return nil
+	case bucketindexstats.FieldChunks:
+		m.ResetChunks()
+		return nil
+	case bucketindexstats.FieldTerms:
+		m.ResetTerms()
+		return nil
+	}
+	return fmt.Errorf("unknown BucketIndexStats field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *BucketIndexStatsMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.bucket != nil {
+		edges = append(edges, bucketindexstats.EdgeBucket)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *BucketIndexStatsMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case bucketindexstats.EdgeBucket:
+		if id := m.bucket; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *BucketIndexStatsMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *BucketIndexStatsMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *BucketIndexStatsMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedbucket {
+		edges = append(edges, bucketindexstats.EdgeBucket)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *BucketIndexStatsMutation) EdgeCleared(name string) bool {
+	switch name {
+	case bucketindexstats.EdgeBucket:
+		return m.clearedbucket
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *BucketIndexStatsMutation) ClearEdge(name string) error {
+	switch name {
+	case bucketindexstats.EdgeBucket:
+		m.ClearBucket()
+		return nil
+	}
+	return fmt.Errorf("unknown BucketIndexStats unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *BucketIndexStatsMutation) ResetEdge(name string) error {
+	switch name {
+	case bucketindexstats.EdgeBucket:
+		m.ResetBucket()
+		return nil
+	}
+	return fmt.Errorf("unknown BucketIndexStats edge %s", name)
+}
+
+// BucketTermMutation represents an operation that mutates the BucketTerm nodes in the graph.
+type BucketTermMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	term          *string
+	df            *int
+	adddf         *int
+	clearedFields map[string]struct{}
+	bucket        *int
+	clearedbucket bool
+	done          bool
+	oldValue      func(context.Context) (*BucketTerm, error)
+	predicates    []predicate.BucketTerm
+}
+
+var _ ent.Mutation = (*BucketTermMutation)(nil)
+
+// buckettermOption allows management of the mutation configuration using functional options.
+type buckettermOption func(*BucketTermMutation)
+
+// newBucketTermMutation creates new mutation for the BucketTerm entity.
+func newBucketTermMutation(c config, op Op, opts ...buckettermOption) *BucketTermMutation {
+	m := &BucketTermMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeBucketTerm,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withBucketTermID sets the ID field of the mutation.
+func withBucketTermID(id int) buckettermOption {
+	return func(m *BucketTermMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *BucketTerm
+		)
+		m.oldValue = func(ctx context.Context) (*BucketTerm, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().BucketTerm.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withBucketTerm sets the old BucketTerm of the mutation.
+func withBucketTerm(node *BucketTerm) buckettermOption {
+	return func(m *BucketTermMutation) {
+		m.oldValue = func(context.Context) (*BucketTerm, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m BucketTermMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m BucketTermMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *BucketTermMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *BucketTermMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().BucketTerm.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBucketID sets the "bucket_id" field.
+func (m *BucketTermMutation) SetBucketID(i int) {
+	m.bucket = &i
+}
+
+// BucketID returns the value of the "bucket_id" field in the mutation.
+func (m *BucketTermMutation) BucketID() (r int, exists bool) {
+	v := m.bucket
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBucketID returns the old "bucket_id" field's value of the BucketTerm entity.
+// If the BucketTerm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BucketTermMutation) OldBucketID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBucketID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBucketID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBucketID: %w", err)
+	}
+	return oldValue.BucketID, nil
+}
+
+// ResetBucketID resets all changes to the "bucket_id" field.
+func (m *BucketTermMutation) ResetBucketID() {
+	m.bucket = nil
+}
+
+// SetTerm sets the "term" field.
+func (m *BucketTermMutation) SetTerm(s string) {
+	m.term = &s
+}
+
+// Term returns the value of the "term" field in the mutation.
+func (m *BucketTermMutation) Term() (r string, exists bool) {
+	v := m.term
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTerm returns the old "term" field's value of the BucketTerm entity.
+// If the BucketTerm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BucketTermMutation) OldTerm(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTerm is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTerm requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTerm: %w", err)
+	}
+	return oldValue.Term, nil
+}
+
+// ResetTerm resets all changes to the "term" field.
+func (m *BucketTermMutation) ResetTerm() {
+	m.term = nil
+}
+
+// SetDf sets the "df" field.
+func (m *BucketTermMutation) SetDf(i int) {
+	m.df = &i
+	m.adddf = nil
+}
+
+// Df returns the value of the "df" field in the mutation.
+func (m *BucketTermMutation) Df() (r int, exists bool) {
+	v := m.df
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDf returns the old "df" field's value of the BucketTerm entity.
+// If the BucketTerm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BucketTermMutation) OldDf(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDf is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDf requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDf: %w", err)
+	}
+	return oldValue.Df, nil
+}
+
+// AddDf adds i to the "df" field.
+func (m *BucketTermMutation) AddDf(i int) {
+	if m.adddf != nil {
+		*m.adddf += i
+	} else {
+		m.adddf = &i
+	}
+}
+
+// AddedDf returns the value that was added to the "df" field in this mutation.
+func (m *BucketTermMutation) AddedDf() (r int, exists bool) {
+	v := m.adddf
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetDf resets all changes to the "df" field.
+func (m *BucketTermMutation) ResetDf() {
+	m.df = nil
+	m.adddf = nil
+}
+
+// ClearBucket clears the "bucket" edge to the Bucket entity.
+func (m *BucketTermMutation) ClearBucket() {
+	m.clearedbucket = true
+	m.clearedFields[bucketterm.FieldBucketID] = struct{}{}
+}
+
+// BucketCleared reports if the "bucket" edge to the Bucket entity was cleared.
+func (m *BucketTermMutation) BucketCleared() bool {
+	return m.clearedbucket
+}
+
+// BucketIDs returns the "bucket" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// BucketID instead. It exists only for internal usage by the builders.
+func (m *BucketTermMutation) BucketIDs() (ids []int) {
+	if id := m.bucket; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetBucket resets all changes to the "bucket" edge.
+func (m *BucketTermMutation) ResetBucket() {
+	m.bucket = nil
+	m.clearedbucket = false
+}
+
+// Where appends a list predicates to the BucketTermMutation builder.
+func (m *BucketTermMutation) Where(ps ...predicate.BucketTerm) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the BucketTermMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *BucketTermMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.BucketTerm, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *BucketTermMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *BucketTermMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (BucketTerm).
+func (m *BucketTermMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *BucketTermMutation) Fields() []string {
+	fields := make([]string, 0, 3)
+	if m.bucket != nil {
+		fields = append(fields, bucketterm.FieldBucketID)
+	}
+	if m.term != nil {
+		fields = append(fields, bucketterm.FieldTerm)
+	}
+	if m.df != nil {
+		fields = append(fields, bucketterm.FieldDf)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *BucketTermMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case bucketterm.FieldBucketID:
+		return m.BucketID()
+	case bucketterm.FieldTerm:
+		return m.Term()
+	case bucketterm.FieldDf:
+		return m.Df()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *BucketTermMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case bucketterm.FieldBucketID:
+		return m.OldBucketID(ctx)
+	case bucketterm.FieldTerm:
+		return m.OldTerm(ctx)
+	case bucketterm.FieldDf:
+		return m.OldDf(ctx)
+	}
+	return nil, fmt.Errorf("unknown BucketTerm field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *BucketTermMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case bucketterm.FieldBucketID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBucketID(v)
+		return nil
+	case bucketterm.FieldTerm:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTerm(v)
+		return nil
+	case bucketterm.FieldDf:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDf(v)
+		return nil
+	}
+	return fmt.Errorf("unknown BucketTerm field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *BucketTermMutation) AddedFields() []string {
+	var fields []string
+	if m.adddf != nil {
+		fields = append(fields, bucketterm.FieldDf)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *BucketTermMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case bucketterm.FieldDf:
+		return m.AddedDf()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *BucketTermMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case bucketterm.FieldDf:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDf(v)
+		return nil
+	}
+	return fmt.Errorf("unknown BucketTerm numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *BucketTermMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *BucketTermMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *BucketTermMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown BucketTerm nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *BucketTermMutation) ResetField(name string) error {
+	switch name {
+	case bucketterm.FieldBucketID:
+		m.ResetBucketID()
+		return nil
+	case bucketterm.FieldTerm:
+		m.ResetTerm()
+		return nil
+	case bucketterm.FieldDf:
+		m.ResetDf()
+		return nil
+	}
+	return fmt.Errorf("unknown BucketTerm field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *BucketTermMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.bucket != nil {
+		edges = append(edges, bucketterm.EdgeBucket)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *BucketTermMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case bucketterm.EdgeBucket:
+		if id := m.bucket; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *BucketTermMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *BucketTermMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *BucketTermMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedbucket {
+		edges = append(edges, bucketterm.EdgeBucket)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *BucketTermMutation) EdgeCleared(name string) bool {
+	switch name {
+	case bucketterm.EdgeBucket:
+		return m.clearedbucket
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *BucketTermMutation) ClearEdge(name string) error {
+	switch name {
+	case bucketterm.EdgeBucket:
+		m.ClearBucket()
+		return nil
+	}
+	return fmt.Errorf("unknown BucketTerm unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *BucketTermMutation) ResetEdge(name string) error {
+	switch name {
+	case bucketterm.EdgeBucket:
+		m.ResetBucket()
+		return nil
+	}
+	return fmt.Errorf("unknown BucketTerm edge %s", name)
 }
 
 // ChunkMutation represents an operation that mutates the Chunk nodes in the graph.
@@ -1664,10 +2976,15 @@ type ChunkMutation struct {
 	quality               *chunk.Quality
 	quality_reasons       *[]chunkquality.Reason
 	appendquality_reasons []chunkquality.Reason
+	term_count            *int
+	addterm_count         *int
 	embedding             **pgvector.Vector
 	clearedFields         map[string]struct{}
 	version               *uuid.UUID
 	clearedversion        bool
+	terms                 map[int]struct{}
+	removedterms          map[int]struct{}
+	clearedterms          bool
 	done                  bool
 	oldValue              func(context.Context) (*Chunk, error)
 	predicates            []predicate.Chunk
@@ -2107,6 +3424,76 @@ func (m *ChunkMutation) ResetQualityReasons() {
 	delete(m.clearedFields, chunk.FieldQualityReasons)
 }
 
+// SetTermCount sets the "term_count" field.
+func (m *ChunkMutation) SetTermCount(i int) {
+	m.term_count = &i
+	m.addterm_count = nil
+}
+
+// TermCount returns the value of the "term_count" field in the mutation.
+func (m *ChunkMutation) TermCount() (r int, exists bool) {
+	v := m.term_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTermCount returns the old "term_count" field's value of the Chunk entity.
+// If the Chunk object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChunkMutation) OldTermCount(ctx context.Context) (v *int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTermCount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTermCount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTermCount: %w", err)
+	}
+	return oldValue.TermCount, nil
+}
+
+// AddTermCount adds i to the "term_count" field.
+func (m *ChunkMutation) AddTermCount(i int) {
+	if m.addterm_count != nil {
+		*m.addterm_count += i
+	} else {
+		m.addterm_count = &i
+	}
+}
+
+// AddedTermCount returns the value that was added to the "term_count" field in this mutation.
+func (m *ChunkMutation) AddedTermCount() (r int, exists bool) {
+	v := m.addterm_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearTermCount clears the value of the "term_count" field.
+func (m *ChunkMutation) ClearTermCount() {
+	m.term_count = nil
+	m.addterm_count = nil
+	m.clearedFields[chunk.FieldTermCount] = struct{}{}
+}
+
+// TermCountCleared returns if the "term_count" field was cleared in this mutation.
+func (m *ChunkMutation) TermCountCleared() bool {
+	_, ok := m.clearedFields[chunk.FieldTermCount]
+	return ok
+}
+
+// ResetTermCount resets all changes to the "term_count" field.
+func (m *ChunkMutation) ResetTermCount() {
+	m.term_count = nil
+	m.addterm_count = nil
+	delete(m.clearedFields, chunk.FieldTermCount)
+}
+
 // SetEmbedding sets the "embedding" field.
 func (m *ChunkMutation) SetEmbedding(pg *pgvector.Vector) {
 	m.embedding = &pg
@@ -2195,6 +3582,60 @@ func (m *ChunkMutation) ResetVersion() {
 	m.clearedversion = false
 }
 
+// AddTermIDs adds the "terms" edge to the ChunkTerm entity by ids.
+func (m *ChunkMutation) AddTermIDs(ids ...int) {
+	if m.terms == nil {
+		m.terms = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.terms[ids[i]] = struct{}{}
+	}
+}
+
+// ClearTerms clears the "terms" edge to the ChunkTerm entity.
+func (m *ChunkMutation) ClearTerms() {
+	m.clearedterms = true
+}
+
+// TermsCleared reports if the "terms" edge to the ChunkTerm entity was cleared.
+func (m *ChunkMutation) TermsCleared() bool {
+	return m.clearedterms
+}
+
+// RemoveTermIDs removes the "terms" edge to the ChunkTerm entity by IDs.
+func (m *ChunkMutation) RemoveTermIDs(ids ...int) {
+	if m.removedterms == nil {
+		m.removedterms = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.terms, ids[i])
+		m.removedterms[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedTerms returns the removed IDs of the "terms" edge to the ChunkTerm entity.
+func (m *ChunkMutation) RemovedTermsIDs() (ids []int) {
+	for id := range m.removedterms {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// TermsIDs returns the "terms" edge IDs in the mutation.
+func (m *ChunkMutation) TermsIDs() (ids []int) {
+	for id := range m.terms {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetTerms resets all changes to the "terms" edge.
+func (m *ChunkMutation) ResetTerms() {
+	m.terms = nil
+	m.clearedterms = false
+	m.removedterms = nil
+}
+
 // Where appends a list predicates to the ChunkMutation builder.
 func (m *ChunkMutation) Where(ps ...predicate.Chunk) {
 	m.predicates = append(m.predicates, ps...)
@@ -2229,7 +3670,7 @@ func (m *ChunkMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ChunkMutation) Fields() []string {
-	fields := make([]string, 0, 7)
+	fields := make([]string, 0, 8)
 	if m.position != nil {
 		fields = append(fields, chunk.FieldPosition)
 	}
@@ -2247,6 +3688,9 @@ func (m *ChunkMutation) Fields() []string {
 	}
 	if m.quality_reasons != nil {
 		fields = append(fields, chunk.FieldQualityReasons)
+	}
+	if m.term_count != nil {
+		fields = append(fields, chunk.FieldTermCount)
 	}
 	if m.embedding != nil {
 		fields = append(fields, chunk.FieldEmbedding)
@@ -2271,6 +3715,8 @@ func (m *ChunkMutation) Field(name string) (ent.Value, bool) {
 		return m.Quality()
 	case chunk.FieldQualityReasons:
 		return m.QualityReasons()
+	case chunk.FieldTermCount:
+		return m.TermCount()
 	case chunk.FieldEmbedding:
 		return m.Embedding()
 	}
@@ -2294,6 +3740,8 @@ func (m *ChunkMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldQuality(ctx)
 	case chunk.FieldQualityReasons:
 		return m.OldQualityReasons(ctx)
+	case chunk.FieldTermCount:
+		return m.OldTermCount(ctx)
 	case chunk.FieldEmbedding:
 		return m.OldEmbedding(ctx)
 	}
@@ -2347,6 +3795,13 @@ func (m *ChunkMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetQualityReasons(v)
 		return nil
+	case chunk.FieldTermCount:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTermCount(v)
+		return nil
 	case chunk.FieldEmbedding:
 		v, ok := value.(*pgvector.Vector)
 		if !ok {
@@ -2365,6 +3820,9 @@ func (m *ChunkMutation) AddedFields() []string {
 	if m.addposition != nil {
 		fields = append(fields, chunk.FieldPosition)
 	}
+	if m.addterm_count != nil {
+		fields = append(fields, chunk.FieldTermCount)
+	}
 	return fields
 }
 
@@ -2375,6 +3833,8 @@ func (m *ChunkMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case chunk.FieldPosition:
 		return m.AddedPosition()
+	case chunk.FieldTermCount:
+		return m.AddedTermCount()
 	}
 	return nil, false
 }
@@ -2390,6 +3850,13 @@ func (m *ChunkMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddPosition(v)
+		return nil
+	case chunk.FieldTermCount:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddTermCount(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Chunk numeric field %s", name)
@@ -2410,6 +3877,9 @@ func (m *ChunkMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(chunk.FieldQualityReasons) {
 		fields = append(fields, chunk.FieldQualityReasons)
+	}
+	if m.FieldCleared(chunk.FieldTermCount) {
+		fields = append(fields, chunk.FieldTermCount)
 	}
 	if m.FieldCleared(chunk.FieldEmbedding) {
 		fields = append(fields, chunk.FieldEmbedding)
@@ -2440,6 +3910,9 @@ func (m *ChunkMutation) ClearField(name string) error {
 	case chunk.FieldQualityReasons:
 		m.ClearQualityReasons()
 		return nil
+	case chunk.FieldTermCount:
+		m.ClearTermCount()
+		return nil
 	case chunk.FieldEmbedding:
 		m.ClearEmbedding()
 		return nil
@@ -2469,6 +3942,9 @@ func (m *ChunkMutation) ResetField(name string) error {
 	case chunk.FieldQualityReasons:
 		m.ResetQualityReasons()
 		return nil
+	case chunk.FieldTermCount:
+		m.ResetTermCount()
+		return nil
 	case chunk.FieldEmbedding:
 		m.ResetEmbedding()
 		return nil
@@ -2478,9 +3954,12 @@ func (m *ChunkMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ChunkMutation) AddedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
 	if m.version != nil {
 		edges = append(edges, chunk.EdgeVersion)
+	}
+	if m.terms != nil {
+		edges = append(edges, chunk.EdgeTerms)
 	}
 	return edges
 }
@@ -2493,27 +3972,47 @@ func (m *ChunkMutation) AddedIDs(name string) []ent.Value {
 		if id := m.version; id != nil {
 			return []ent.Value{*id}
 		}
+	case chunk.EdgeTerms:
+		ids := make([]ent.Value, 0, len(m.terms))
+		for id := range m.terms {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ChunkMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
+	if m.removedterms != nil {
+		edges = append(edges, chunk.EdgeTerms)
+	}
 	return edges
 }
 
 // RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
 // the given name in this mutation.
 func (m *ChunkMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case chunk.EdgeTerms:
+		ids := make([]ent.Value, 0, len(m.removedterms))
+		for id := range m.removedterms {
+			ids = append(ids, id)
+		}
+		return ids
+	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ChunkMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
 	if m.clearedversion {
 		edges = append(edges, chunk.EdgeVersion)
+	}
+	if m.clearedterms {
+		edges = append(edges, chunk.EdgeTerms)
 	}
 	return edges
 }
@@ -2524,6 +4023,8 @@ func (m *ChunkMutation) EdgeCleared(name string) bool {
 	switch name {
 	case chunk.EdgeVersion:
 		return m.clearedversion
+	case chunk.EdgeTerms:
+		return m.clearedterms
 	}
 	return false
 }
@@ -2546,8 +4047,535 @@ func (m *ChunkMutation) ResetEdge(name string) error {
 	case chunk.EdgeVersion:
 		m.ResetVersion()
 		return nil
+	case chunk.EdgeTerms:
+		m.ResetTerms()
+		return nil
 	}
 	return fmt.Errorf("unknown Chunk edge %s", name)
+}
+
+// ChunkTermMutation represents an operation that mutates the ChunkTerm nodes in the graph.
+type ChunkTermMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	term          *string
+	tf            *int
+	addtf         *int
+	clearedFields map[string]struct{}
+	chunk         *int
+	clearedchunk  bool
+	done          bool
+	oldValue      func(context.Context) (*ChunkTerm, error)
+	predicates    []predicate.ChunkTerm
+}
+
+var _ ent.Mutation = (*ChunkTermMutation)(nil)
+
+// chunktermOption allows management of the mutation configuration using functional options.
+type chunktermOption func(*ChunkTermMutation)
+
+// newChunkTermMutation creates new mutation for the ChunkTerm entity.
+func newChunkTermMutation(c config, op Op, opts ...chunktermOption) *ChunkTermMutation {
+	m := &ChunkTermMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeChunkTerm,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withChunkTermID sets the ID field of the mutation.
+func withChunkTermID(id int) chunktermOption {
+	return func(m *ChunkTermMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ChunkTerm
+		)
+		m.oldValue = func(ctx context.Context) (*ChunkTerm, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ChunkTerm.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withChunkTerm sets the old ChunkTerm of the mutation.
+func withChunkTerm(node *ChunkTerm) chunktermOption {
+	return func(m *ChunkTermMutation) {
+		m.oldValue = func(context.Context) (*ChunkTerm, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ChunkTermMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ChunkTermMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ChunkTermMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ChunkTermMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ChunkTerm.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetChunkID sets the "chunk_id" field.
+func (m *ChunkTermMutation) SetChunkID(i int) {
+	m.chunk = &i
+}
+
+// ChunkID returns the value of the "chunk_id" field in the mutation.
+func (m *ChunkTermMutation) ChunkID() (r int, exists bool) {
+	v := m.chunk
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldChunkID returns the old "chunk_id" field's value of the ChunkTerm entity.
+// If the ChunkTerm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChunkTermMutation) OldChunkID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldChunkID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldChunkID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldChunkID: %w", err)
+	}
+	return oldValue.ChunkID, nil
+}
+
+// ResetChunkID resets all changes to the "chunk_id" field.
+func (m *ChunkTermMutation) ResetChunkID() {
+	m.chunk = nil
+}
+
+// SetTerm sets the "term" field.
+func (m *ChunkTermMutation) SetTerm(s string) {
+	m.term = &s
+}
+
+// Term returns the value of the "term" field in the mutation.
+func (m *ChunkTermMutation) Term() (r string, exists bool) {
+	v := m.term
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTerm returns the old "term" field's value of the ChunkTerm entity.
+// If the ChunkTerm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChunkTermMutation) OldTerm(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTerm is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTerm requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTerm: %w", err)
+	}
+	return oldValue.Term, nil
+}
+
+// ResetTerm resets all changes to the "term" field.
+func (m *ChunkTermMutation) ResetTerm() {
+	m.term = nil
+}
+
+// SetTf sets the "tf" field.
+func (m *ChunkTermMutation) SetTf(i int) {
+	m.tf = &i
+	m.addtf = nil
+}
+
+// Tf returns the value of the "tf" field in the mutation.
+func (m *ChunkTermMutation) Tf() (r int, exists bool) {
+	v := m.tf
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTf returns the old "tf" field's value of the ChunkTerm entity.
+// If the ChunkTerm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChunkTermMutation) OldTf(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTf is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTf requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTf: %w", err)
+	}
+	return oldValue.Tf, nil
+}
+
+// AddTf adds i to the "tf" field.
+func (m *ChunkTermMutation) AddTf(i int) {
+	if m.addtf != nil {
+		*m.addtf += i
+	} else {
+		m.addtf = &i
+	}
+}
+
+// AddedTf returns the value that was added to the "tf" field in this mutation.
+func (m *ChunkTermMutation) AddedTf() (r int, exists bool) {
+	v := m.addtf
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetTf resets all changes to the "tf" field.
+func (m *ChunkTermMutation) ResetTf() {
+	m.tf = nil
+	m.addtf = nil
+}
+
+// ClearChunk clears the "chunk" edge to the Chunk entity.
+func (m *ChunkTermMutation) ClearChunk() {
+	m.clearedchunk = true
+	m.clearedFields[chunkterm.FieldChunkID] = struct{}{}
+}
+
+// ChunkCleared reports if the "chunk" edge to the Chunk entity was cleared.
+func (m *ChunkTermMutation) ChunkCleared() bool {
+	return m.clearedchunk
+}
+
+// ChunkIDs returns the "chunk" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ChunkID instead. It exists only for internal usage by the builders.
+func (m *ChunkTermMutation) ChunkIDs() (ids []int) {
+	if id := m.chunk; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetChunk resets all changes to the "chunk" edge.
+func (m *ChunkTermMutation) ResetChunk() {
+	m.chunk = nil
+	m.clearedchunk = false
+}
+
+// Where appends a list predicates to the ChunkTermMutation builder.
+func (m *ChunkTermMutation) Where(ps ...predicate.ChunkTerm) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ChunkTermMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ChunkTermMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ChunkTerm, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ChunkTermMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ChunkTermMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ChunkTerm).
+func (m *ChunkTermMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ChunkTermMutation) Fields() []string {
+	fields := make([]string, 0, 3)
+	if m.chunk != nil {
+		fields = append(fields, chunkterm.FieldChunkID)
+	}
+	if m.term != nil {
+		fields = append(fields, chunkterm.FieldTerm)
+	}
+	if m.tf != nil {
+		fields = append(fields, chunkterm.FieldTf)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ChunkTermMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case chunkterm.FieldChunkID:
+		return m.ChunkID()
+	case chunkterm.FieldTerm:
+		return m.Term()
+	case chunkterm.FieldTf:
+		return m.Tf()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ChunkTermMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case chunkterm.FieldChunkID:
+		return m.OldChunkID(ctx)
+	case chunkterm.FieldTerm:
+		return m.OldTerm(ctx)
+	case chunkterm.FieldTf:
+		return m.OldTf(ctx)
+	}
+	return nil, fmt.Errorf("unknown ChunkTerm field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ChunkTermMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case chunkterm.FieldChunkID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetChunkID(v)
+		return nil
+	case chunkterm.FieldTerm:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTerm(v)
+		return nil
+	case chunkterm.FieldTf:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTf(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ChunkTerm field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ChunkTermMutation) AddedFields() []string {
+	var fields []string
+	if m.addtf != nil {
+		fields = append(fields, chunkterm.FieldTf)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ChunkTermMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case chunkterm.FieldTf:
+		return m.AddedTf()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ChunkTermMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case chunkterm.FieldTf:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddTf(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ChunkTerm numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ChunkTermMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ChunkTermMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ChunkTermMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown ChunkTerm nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ChunkTermMutation) ResetField(name string) error {
+	switch name {
+	case chunkterm.FieldChunkID:
+		m.ResetChunkID()
+		return nil
+	case chunkterm.FieldTerm:
+		m.ResetTerm()
+		return nil
+	case chunkterm.FieldTf:
+		m.ResetTf()
+		return nil
+	}
+	return fmt.Errorf("unknown ChunkTerm field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ChunkTermMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.chunk != nil {
+		edges = append(edges, chunkterm.EdgeChunk)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ChunkTermMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case chunkterm.EdgeChunk:
+		if id := m.chunk; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ChunkTermMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ChunkTermMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ChunkTermMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedchunk {
+		edges = append(edges, chunkterm.EdgeChunk)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ChunkTermMutation) EdgeCleared(name string) bool {
+	switch name {
+	case chunkterm.EdgeChunk:
+		return m.clearedchunk
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ChunkTermMutation) ClearEdge(name string) error {
+	switch name {
+	case chunkterm.EdgeChunk:
+		m.ClearChunk()
+		return nil
+	}
+	return fmt.Errorf("unknown ChunkTerm unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ChunkTermMutation) ResetEdge(name string) error {
+	switch name {
+	case chunkterm.EdgeChunk:
+		m.ResetChunk()
+		return nil
+	}
+	return fmt.Errorf("unknown ChunkTerm edge %s", name)
 }
 
 // ExactSearchValueMutation represents an operation that mutates the ExactSearchValue nodes in the graph.
@@ -3054,22 +5082,19 @@ func (m *ExactSearchValueMutation) ResetEdge(name string) error {
 // GroupMutation represents an operation that mutates the Group nodes in the graph.
 type GroupMutation struct {
 	config
-	op              Op
-	typ             string
-	id              *uuid.UUID
-	name            *string
-	created_at      *time.Time
-	updated_at      *time.Time
-	clearedFields   map[string]struct{}
-	buckets         map[int]struct{}
-	removedbuckets  map[int]struct{}
-	clearedbuckets  bool
-	api_keys        map[uuid.UUID]struct{}
-	removedapi_keys map[uuid.UUID]struct{}
-	clearedapi_keys bool
-	done            bool
-	oldValue        func(context.Context) (*Group, error)
-	predicates      []predicate.Group
+	op             Op
+	typ            string
+	id             *uuid.UUID
+	name           *string
+	created_at     *time.Time
+	updated_at     *time.Time
+	clearedFields  map[string]struct{}
+	buckets        map[int]struct{}
+	removedbuckets map[int]struct{}
+	clearedbuckets bool
+	done           bool
+	oldValue       func(context.Context) (*Group, error)
+	predicates     []predicate.Group
 }
 
 var _ ent.Mutation = (*GroupMutation)(nil)
@@ -3338,60 +5363,6 @@ func (m *GroupMutation) ResetBuckets() {
 	m.removedbuckets = nil
 }
 
-// AddAPIKeyIDs adds the "api_keys" edge to the ApiKey entity by ids.
-func (m *GroupMutation) AddAPIKeyIDs(ids ...uuid.UUID) {
-	if m.api_keys == nil {
-		m.api_keys = make(map[uuid.UUID]struct{})
-	}
-	for i := range ids {
-		m.api_keys[ids[i]] = struct{}{}
-	}
-}
-
-// ClearAPIKeys clears the "api_keys" edge to the ApiKey entity.
-func (m *GroupMutation) ClearAPIKeys() {
-	m.clearedapi_keys = true
-}
-
-// APIKeysCleared reports if the "api_keys" edge to the ApiKey entity was cleared.
-func (m *GroupMutation) APIKeysCleared() bool {
-	return m.clearedapi_keys
-}
-
-// RemoveAPIKeyIDs removes the "api_keys" edge to the ApiKey entity by IDs.
-func (m *GroupMutation) RemoveAPIKeyIDs(ids ...uuid.UUID) {
-	if m.removedapi_keys == nil {
-		m.removedapi_keys = make(map[uuid.UUID]struct{})
-	}
-	for i := range ids {
-		delete(m.api_keys, ids[i])
-		m.removedapi_keys[ids[i]] = struct{}{}
-	}
-}
-
-// RemovedAPIKeys returns the removed IDs of the "api_keys" edge to the ApiKey entity.
-func (m *GroupMutation) RemovedAPIKeysIDs() (ids []uuid.UUID) {
-	for id := range m.removedapi_keys {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// APIKeysIDs returns the "api_keys" edge IDs in the mutation.
-func (m *GroupMutation) APIKeysIDs() (ids []uuid.UUID) {
-	for id := range m.api_keys {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// ResetAPIKeys resets all changes to the "api_keys" edge.
-func (m *GroupMutation) ResetAPIKeys() {
-	m.api_keys = nil
-	m.clearedapi_keys = false
-	m.removedapi_keys = nil
-}
-
 // Where appends a list predicates to the GroupMutation builder.
 func (m *GroupMutation) Where(ps ...predicate.Group) {
 	m.predicates = append(m.predicates, ps...)
@@ -3559,12 +5530,9 @@ func (m *GroupMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *GroupMutation) AddedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 1)
 	if m.buckets != nil {
 		edges = append(edges, group.EdgeBuckets)
-	}
-	if m.api_keys != nil {
-		edges = append(edges, group.EdgeAPIKeys)
 	}
 	return edges
 }
@@ -3579,24 +5547,15 @@ func (m *GroupMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
-	case group.EdgeAPIKeys:
-		ids := make([]ent.Value, 0, len(m.api_keys))
-		for id := range m.api_keys {
-			ids = append(ids, id)
-		}
-		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *GroupMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 1)
 	if m.removedbuckets != nil {
 		edges = append(edges, group.EdgeBuckets)
-	}
-	if m.removedapi_keys != nil {
-		edges = append(edges, group.EdgeAPIKeys)
 	}
 	return edges
 }
@@ -3611,24 +5570,15 @@ func (m *GroupMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
-	case group.EdgeAPIKeys:
-		ids := make([]ent.Value, 0, len(m.removedapi_keys))
-		for id := range m.removedapi_keys {
-			ids = append(ids, id)
-		}
-		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *GroupMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 1)
 	if m.clearedbuckets {
 		edges = append(edges, group.EdgeBuckets)
-	}
-	if m.clearedapi_keys {
-		edges = append(edges, group.EdgeAPIKeys)
 	}
 	return edges
 }
@@ -3639,8 +5589,6 @@ func (m *GroupMutation) EdgeCleared(name string) bool {
 	switch name {
 	case group.EdgeBuckets:
 		return m.clearedbuckets
-	case group.EdgeAPIKeys:
-		return m.clearedapi_keys
 	}
 	return false
 }
@@ -3659,9 +5607,6 @@ func (m *GroupMutation) ResetEdge(name string) error {
 	switch name {
 	case group.EdgeBuckets:
 		m.ResetBuckets()
-		return nil
-	case group.EdgeAPIKeys:
-		m.ResetAPIKeys()
 		return nil
 	}
 	return fmt.Errorf("unknown Group edge %s", name)
@@ -6198,30 +8143,30 @@ func (m *ObjectVersionMutation) ResetEdge(name string) error {
 // SearchMutation represents an operation that mutates the Search nodes in the graph.
 type SearchMutation struct {
 	config
-	op                Op
-	typ               string
-	id                *uuid.UUID
-	query             *string
-	params            *map[string]interface{}
-	result_count      *int
-	addresult_count   *int
-	latency_ms        *int
-	addlatency_ms     *int
-	created_at        *time.Time
-	clearedFields     map[string]struct{}
-	bucket            *int
-	clearedbucket     bool
-	search_key        *uuid.UUID
-	clearedsearch_key bool
-	results           map[int]struct{}
-	removedresults    map[int]struct{}
-	clearedresults    bool
-	feedback          map[int]struct{}
-	removedfeedback   map[int]struct{}
-	clearedfeedback   bool
-	done              bool
-	oldValue          func(context.Context) (*Search, error)
-	predicates        []predicate.Search
+	op              Op
+	typ             string
+	id              *uuid.UUID
+	query           *string
+	params          *map[string]interface{}
+	result_count    *int
+	addresult_count *int
+	latency_ms      *int
+	addlatency_ms   *int
+	created_at      *time.Time
+	clearedFields   map[string]struct{}
+	bucket          *int
+	clearedbucket   bool
+	api_key         *uuid.UUID
+	clearedapi_key  bool
+	results         map[int]struct{}
+	removedresults  map[int]struct{}
+	clearedresults  bool
+	feedback        map[int]struct{}
+	removedfeedback map[int]struct{}
+	clearedfeedback bool
+	done            bool
+	oldValue        func(context.Context) (*Search, error)
+	predicates      []predicate.Search
 }
 
 var _ ent.Mutation = (*SearchMutation)(nil)
@@ -6611,43 +8556,43 @@ func (m *SearchMutation) ResetBucket() {
 	m.clearedbucket = false
 }
 
-// SetSearchKeyID sets the "search_key" edge to the SearchKey entity by id.
-func (m *SearchMutation) SetSearchKeyID(id uuid.UUID) {
-	m.search_key = &id
+// SetAPIKeyID sets the "api_key" edge to the ApiKey entity by id.
+func (m *SearchMutation) SetAPIKeyID(id uuid.UUID) {
+	m.api_key = &id
 }
 
-// ClearSearchKey clears the "search_key" edge to the SearchKey entity.
-func (m *SearchMutation) ClearSearchKey() {
-	m.clearedsearch_key = true
+// ClearAPIKey clears the "api_key" edge to the ApiKey entity.
+func (m *SearchMutation) ClearAPIKey() {
+	m.clearedapi_key = true
 }
 
-// SearchKeyCleared reports if the "search_key" edge to the SearchKey entity was cleared.
-func (m *SearchMutation) SearchKeyCleared() bool {
-	return m.clearedsearch_key
+// APIKeyCleared reports if the "api_key" edge to the ApiKey entity was cleared.
+func (m *SearchMutation) APIKeyCleared() bool {
+	return m.clearedapi_key
 }
 
-// SearchKeyID returns the "search_key" edge ID in the mutation.
-func (m *SearchMutation) SearchKeyID() (id uuid.UUID, exists bool) {
-	if m.search_key != nil {
-		return *m.search_key, true
+// APIKeyID returns the "api_key" edge ID in the mutation.
+func (m *SearchMutation) APIKeyID() (id uuid.UUID, exists bool) {
+	if m.api_key != nil {
+		return *m.api_key, true
 	}
 	return
 }
 
-// SearchKeyIDs returns the "search_key" edge IDs in the mutation.
+// APIKeyIDs returns the "api_key" edge IDs in the mutation.
 // Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
-// SearchKeyID instead. It exists only for internal usage by the builders.
-func (m *SearchMutation) SearchKeyIDs() (ids []uuid.UUID) {
-	if id := m.search_key; id != nil {
+// APIKeyID instead. It exists only for internal usage by the builders.
+func (m *SearchMutation) APIKeyIDs() (ids []uuid.UUID) {
+	if id := m.api_key; id != nil {
 		ids = append(ids, *id)
 	}
 	return
 }
 
-// ResetSearchKey resets all changes to the "search_key" edge.
-func (m *SearchMutation) ResetSearchKey() {
-	m.search_key = nil
-	m.clearedsearch_key = false
+// ResetAPIKey resets all changes to the "api_key" edge.
+func (m *SearchMutation) ResetAPIKey() {
+	m.api_key = nil
+	m.clearedapi_key = false
 }
 
 // AddResultIDs adds the "results" edge to the SearchResult entity by ids.
@@ -7007,8 +8952,8 @@ func (m *SearchMutation) AddedEdges() []string {
 	if m.bucket != nil {
 		edges = append(edges, search.EdgeBucket)
 	}
-	if m.search_key != nil {
-		edges = append(edges, search.EdgeSearchKey)
+	if m.api_key != nil {
+		edges = append(edges, search.EdgeAPIKey)
 	}
 	if m.results != nil {
 		edges = append(edges, search.EdgeResults)
@@ -7027,8 +8972,8 @@ func (m *SearchMutation) AddedIDs(name string) []ent.Value {
 		if id := m.bucket; id != nil {
 			return []ent.Value{*id}
 		}
-	case search.EdgeSearchKey:
-		if id := m.search_key; id != nil {
+	case search.EdgeAPIKey:
+		if id := m.api_key; id != nil {
 			return []ent.Value{*id}
 		}
 	case search.EdgeResults:
@@ -7085,8 +9030,8 @@ func (m *SearchMutation) ClearedEdges() []string {
 	if m.clearedbucket {
 		edges = append(edges, search.EdgeBucket)
 	}
-	if m.clearedsearch_key {
-		edges = append(edges, search.EdgeSearchKey)
+	if m.clearedapi_key {
+		edges = append(edges, search.EdgeAPIKey)
 	}
 	if m.clearedresults {
 		edges = append(edges, search.EdgeResults)
@@ -7103,8 +9048,8 @@ func (m *SearchMutation) EdgeCleared(name string) bool {
 	switch name {
 	case search.EdgeBucket:
 		return m.clearedbucket
-	case search.EdgeSearchKey:
-		return m.clearedsearch_key
+	case search.EdgeAPIKey:
+		return m.clearedapi_key
 	case search.EdgeResults:
 		return m.clearedresults
 	case search.EdgeFeedback:
@@ -7120,8 +9065,8 @@ func (m *SearchMutation) ClearEdge(name string) error {
 	case search.EdgeBucket:
 		m.ClearBucket()
 		return nil
-	case search.EdgeSearchKey:
-		m.ClearSearchKey()
+	case search.EdgeAPIKey:
+		m.ClearAPIKey()
 		return nil
 	}
 	return fmt.Errorf("unknown Search unique edge %s", name)
@@ -7134,8 +9079,8 @@ func (m *SearchMutation) ResetEdge(name string) error {
 	case search.EdgeBucket:
 		m.ResetBucket()
 		return nil
-	case search.EdgeSearchKey:
-		m.ResetSearchKey()
+	case search.EdgeAPIKey:
+		m.ResetAPIKey()
 		return nil
 	case search.EdgeResults:
 		m.ResetResults()
@@ -7812,801 +9757,6 @@ func (m *SearchFeedbackMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown SearchFeedback edge %s", name)
-}
-
-// SearchKeyMutation represents an operation that mutates the SearchKey nodes in the graph.
-type SearchKeyMutation struct {
-	config
-	op              Op
-	typ             string
-	id              *uuid.UUID
-	name            *string
-	prefix          *string
-	key_hash        *string
-	created_at      *time.Time
-	last_used_at    *time.Time
-	revoked_at      *time.Time
-	clearedFields   map[string]struct{}
-	bucket          *int
-	clearedbucket   bool
-	searches        map[uuid.UUID]struct{}
-	removedsearches map[uuid.UUID]struct{}
-	clearedsearches bool
-	done            bool
-	oldValue        func(context.Context) (*SearchKey, error)
-	predicates      []predicate.SearchKey
-}
-
-var _ ent.Mutation = (*SearchKeyMutation)(nil)
-
-// searchkeyOption allows management of the mutation configuration using functional options.
-type searchkeyOption func(*SearchKeyMutation)
-
-// newSearchKeyMutation creates new mutation for the SearchKey entity.
-func newSearchKeyMutation(c config, op Op, opts ...searchkeyOption) *SearchKeyMutation {
-	m := &SearchKeyMutation{
-		config:        c,
-		op:            op,
-		typ:           TypeSearchKey,
-		clearedFields: make(map[string]struct{}),
-	}
-	for _, opt := range opts {
-		opt(m)
-	}
-	return m
-}
-
-// withSearchKeyID sets the ID field of the mutation.
-func withSearchKeyID(id uuid.UUID) searchkeyOption {
-	return func(m *SearchKeyMutation) {
-		var (
-			err   error
-			once  sync.Once
-			value *SearchKey
-		)
-		m.oldValue = func(ctx context.Context) (*SearchKey, error) {
-			once.Do(func() {
-				if m.done {
-					err = errors.New("querying old values post mutation is not allowed")
-				} else {
-					value, err = m.Client().SearchKey.Get(ctx, id)
-				}
-			})
-			return value, err
-		}
-		m.id = &id
-	}
-}
-
-// withSearchKey sets the old SearchKey of the mutation.
-func withSearchKey(node *SearchKey) searchkeyOption {
-	return func(m *SearchKeyMutation) {
-		m.oldValue = func(context.Context) (*SearchKey, error) {
-			return node, nil
-		}
-		m.id = &node.ID
-	}
-}
-
-// Client returns a new `ent.Client` from the mutation. If the mutation was
-// executed in a transaction (ent.Tx), a transactional client is returned.
-func (m SearchKeyMutation) Client() *Client {
-	client := &Client{config: m.config}
-	client.init()
-	return client
-}
-
-// Tx returns an `ent.Tx` for mutations that were executed in transactions;
-// it returns an error otherwise.
-func (m SearchKeyMutation) Tx() (*Tx, error) {
-	if _, ok := m.driver.(*txDriver); !ok {
-		return nil, errors.New("ent: mutation is not running in a transaction")
-	}
-	tx := &Tx{config: m.config}
-	tx.init()
-	return tx, nil
-}
-
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of SearchKey entities.
-func (m *SearchKeyMutation) SetID(id uuid.UUID) {
-	m.id = &id
-}
-
-// ID returns the ID value in the mutation. Note that the ID is only available
-// if it was provided to the builder or after it was returned from the database.
-func (m *SearchKeyMutation) ID() (id uuid.UUID, exists bool) {
-	if m.id == nil {
-		return
-	}
-	return *m.id, true
-}
-
-// IDs queries the database and returns the entity ids that match the mutation's predicate.
-// That means, if the mutation is applied within a transaction with an isolation level such
-// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
-// or updated by the mutation.
-func (m *SearchKeyMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
-	switch {
-	case m.op.Is(OpUpdateOne | OpDeleteOne):
-		id, exists := m.ID()
-		if exists {
-			return []uuid.UUID{id}, nil
-		}
-		fallthrough
-	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().SearchKey.Query().Where(m.predicates...).IDs(ctx)
-	default:
-		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
-	}
-}
-
-// SetName sets the "name" field.
-func (m *SearchKeyMutation) SetName(s string) {
-	m.name = &s
-}
-
-// Name returns the value of the "name" field in the mutation.
-func (m *SearchKeyMutation) Name() (r string, exists bool) {
-	v := m.name
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldName returns the old "name" field's value of the SearchKey entity.
-// If the SearchKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SearchKeyMutation) OldName(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldName is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldName requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldName: %w", err)
-	}
-	return oldValue.Name, nil
-}
-
-// ResetName resets all changes to the "name" field.
-func (m *SearchKeyMutation) ResetName() {
-	m.name = nil
-}
-
-// SetPrefix sets the "prefix" field.
-func (m *SearchKeyMutation) SetPrefix(s string) {
-	m.prefix = &s
-}
-
-// Prefix returns the value of the "prefix" field in the mutation.
-func (m *SearchKeyMutation) Prefix() (r string, exists bool) {
-	v := m.prefix
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldPrefix returns the old "prefix" field's value of the SearchKey entity.
-// If the SearchKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SearchKeyMutation) OldPrefix(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldPrefix is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldPrefix requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldPrefix: %w", err)
-	}
-	return oldValue.Prefix, nil
-}
-
-// ResetPrefix resets all changes to the "prefix" field.
-func (m *SearchKeyMutation) ResetPrefix() {
-	m.prefix = nil
-}
-
-// SetKeyHash sets the "key_hash" field.
-func (m *SearchKeyMutation) SetKeyHash(s string) {
-	m.key_hash = &s
-}
-
-// KeyHash returns the value of the "key_hash" field in the mutation.
-func (m *SearchKeyMutation) KeyHash() (r string, exists bool) {
-	v := m.key_hash
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldKeyHash returns the old "key_hash" field's value of the SearchKey entity.
-// If the SearchKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SearchKeyMutation) OldKeyHash(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldKeyHash is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldKeyHash requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldKeyHash: %w", err)
-	}
-	return oldValue.KeyHash, nil
-}
-
-// ResetKeyHash resets all changes to the "key_hash" field.
-func (m *SearchKeyMutation) ResetKeyHash() {
-	m.key_hash = nil
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (m *SearchKeyMutation) SetCreatedAt(t time.Time) {
-	m.created_at = &t
-}
-
-// CreatedAt returns the value of the "created_at" field in the mutation.
-func (m *SearchKeyMutation) CreatedAt() (r time.Time, exists bool) {
-	v := m.created_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedAt returns the old "created_at" field's value of the SearchKey entity.
-// If the SearchKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SearchKeyMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
-	}
-	return oldValue.CreatedAt, nil
-}
-
-// ResetCreatedAt resets all changes to the "created_at" field.
-func (m *SearchKeyMutation) ResetCreatedAt() {
-	m.created_at = nil
-}
-
-// SetLastUsedAt sets the "last_used_at" field.
-func (m *SearchKeyMutation) SetLastUsedAt(t time.Time) {
-	m.last_used_at = &t
-}
-
-// LastUsedAt returns the value of the "last_used_at" field in the mutation.
-func (m *SearchKeyMutation) LastUsedAt() (r time.Time, exists bool) {
-	v := m.last_used_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldLastUsedAt returns the old "last_used_at" field's value of the SearchKey entity.
-// If the SearchKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SearchKeyMutation) OldLastUsedAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldLastUsedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldLastUsedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldLastUsedAt: %w", err)
-	}
-	return oldValue.LastUsedAt, nil
-}
-
-// ClearLastUsedAt clears the value of the "last_used_at" field.
-func (m *SearchKeyMutation) ClearLastUsedAt() {
-	m.last_used_at = nil
-	m.clearedFields[searchkey.FieldLastUsedAt] = struct{}{}
-}
-
-// LastUsedAtCleared returns if the "last_used_at" field was cleared in this mutation.
-func (m *SearchKeyMutation) LastUsedAtCleared() bool {
-	_, ok := m.clearedFields[searchkey.FieldLastUsedAt]
-	return ok
-}
-
-// ResetLastUsedAt resets all changes to the "last_used_at" field.
-func (m *SearchKeyMutation) ResetLastUsedAt() {
-	m.last_used_at = nil
-	delete(m.clearedFields, searchkey.FieldLastUsedAt)
-}
-
-// SetRevokedAt sets the "revoked_at" field.
-func (m *SearchKeyMutation) SetRevokedAt(t time.Time) {
-	m.revoked_at = &t
-}
-
-// RevokedAt returns the value of the "revoked_at" field in the mutation.
-func (m *SearchKeyMutation) RevokedAt() (r time.Time, exists bool) {
-	v := m.revoked_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldRevokedAt returns the old "revoked_at" field's value of the SearchKey entity.
-// If the SearchKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SearchKeyMutation) OldRevokedAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldRevokedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldRevokedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldRevokedAt: %w", err)
-	}
-	return oldValue.RevokedAt, nil
-}
-
-// ClearRevokedAt clears the value of the "revoked_at" field.
-func (m *SearchKeyMutation) ClearRevokedAt() {
-	m.revoked_at = nil
-	m.clearedFields[searchkey.FieldRevokedAt] = struct{}{}
-}
-
-// RevokedAtCleared returns if the "revoked_at" field was cleared in this mutation.
-func (m *SearchKeyMutation) RevokedAtCleared() bool {
-	_, ok := m.clearedFields[searchkey.FieldRevokedAt]
-	return ok
-}
-
-// ResetRevokedAt resets all changes to the "revoked_at" field.
-func (m *SearchKeyMutation) ResetRevokedAt() {
-	m.revoked_at = nil
-	delete(m.clearedFields, searchkey.FieldRevokedAt)
-}
-
-// SetBucketID sets the "bucket" edge to the Bucket entity by id.
-func (m *SearchKeyMutation) SetBucketID(id int) {
-	m.bucket = &id
-}
-
-// ClearBucket clears the "bucket" edge to the Bucket entity.
-func (m *SearchKeyMutation) ClearBucket() {
-	m.clearedbucket = true
-}
-
-// BucketCleared reports if the "bucket" edge to the Bucket entity was cleared.
-func (m *SearchKeyMutation) BucketCleared() bool {
-	return m.clearedbucket
-}
-
-// BucketID returns the "bucket" edge ID in the mutation.
-func (m *SearchKeyMutation) BucketID() (id int, exists bool) {
-	if m.bucket != nil {
-		return *m.bucket, true
-	}
-	return
-}
-
-// BucketIDs returns the "bucket" edge IDs in the mutation.
-// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
-// BucketID instead. It exists only for internal usage by the builders.
-func (m *SearchKeyMutation) BucketIDs() (ids []int) {
-	if id := m.bucket; id != nil {
-		ids = append(ids, *id)
-	}
-	return
-}
-
-// ResetBucket resets all changes to the "bucket" edge.
-func (m *SearchKeyMutation) ResetBucket() {
-	m.bucket = nil
-	m.clearedbucket = false
-}
-
-// AddSearchIDs adds the "searches" edge to the Search entity by ids.
-func (m *SearchKeyMutation) AddSearchIDs(ids ...uuid.UUID) {
-	if m.searches == nil {
-		m.searches = make(map[uuid.UUID]struct{})
-	}
-	for i := range ids {
-		m.searches[ids[i]] = struct{}{}
-	}
-}
-
-// ClearSearches clears the "searches" edge to the Search entity.
-func (m *SearchKeyMutation) ClearSearches() {
-	m.clearedsearches = true
-}
-
-// SearchesCleared reports if the "searches" edge to the Search entity was cleared.
-func (m *SearchKeyMutation) SearchesCleared() bool {
-	return m.clearedsearches
-}
-
-// RemoveSearchIDs removes the "searches" edge to the Search entity by IDs.
-func (m *SearchKeyMutation) RemoveSearchIDs(ids ...uuid.UUID) {
-	if m.removedsearches == nil {
-		m.removedsearches = make(map[uuid.UUID]struct{})
-	}
-	for i := range ids {
-		delete(m.searches, ids[i])
-		m.removedsearches[ids[i]] = struct{}{}
-	}
-}
-
-// RemovedSearches returns the removed IDs of the "searches" edge to the Search entity.
-func (m *SearchKeyMutation) RemovedSearchesIDs() (ids []uuid.UUID) {
-	for id := range m.removedsearches {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// SearchesIDs returns the "searches" edge IDs in the mutation.
-func (m *SearchKeyMutation) SearchesIDs() (ids []uuid.UUID) {
-	for id := range m.searches {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// ResetSearches resets all changes to the "searches" edge.
-func (m *SearchKeyMutation) ResetSearches() {
-	m.searches = nil
-	m.clearedsearches = false
-	m.removedsearches = nil
-}
-
-// Where appends a list predicates to the SearchKeyMutation builder.
-func (m *SearchKeyMutation) Where(ps ...predicate.SearchKey) {
-	m.predicates = append(m.predicates, ps...)
-}
-
-// WhereP appends storage-level predicates to the SearchKeyMutation builder. Using this method,
-// users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *SearchKeyMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.SearchKey, len(ps))
-	for i := range ps {
-		p[i] = ps[i]
-	}
-	m.Where(p...)
-}
-
-// Op returns the operation name.
-func (m *SearchKeyMutation) Op() Op {
-	return m.op
-}
-
-// SetOp allows setting the mutation operation.
-func (m *SearchKeyMutation) SetOp(op Op) {
-	m.op = op
-}
-
-// Type returns the node type of this mutation (SearchKey).
-func (m *SearchKeyMutation) Type() string {
-	return m.typ
-}
-
-// Fields returns all fields that were changed during this mutation. Note that in
-// order to get all numeric fields that were incremented/decremented, call
-// AddedFields().
-func (m *SearchKeyMutation) Fields() []string {
-	fields := make([]string, 0, 6)
-	if m.name != nil {
-		fields = append(fields, searchkey.FieldName)
-	}
-	if m.prefix != nil {
-		fields = append(fields, searchkey.FieldPrefix)
-	}
-	if m.key_hash != nil {
-		fields = append(fields, searchkey.FieldKeyHash)
-	}
-	if m.created_at != nil {
-		fields = append(fields, searchkey.FieldCreatedAt)
-	}
-	if m.last_used_at != nil {
-		fields = append(fields, searchkey.FieldLastUsedAt)
-	}
-	if m.revoked_at != nil {
-		fields = append(fields, searchkey.FieldRevokedAt)
-	}
-	return fields
-}
-
-// Field returns the value of a field with the given name. The second boolean
-// return value indicates that this field was not set, or was not defined in the
-// schema.
-func (m *SearchKeyMutation) Field(name string) (ent.Value, bool) {
-	switch name {
-	case searchkey.FieldName:
-		return m.Name()
-	case searchkey.FieldPrefix:
-		return m.Prefix()
-	case searchkey.FieldKeyHash:
-		return m.KeyHash()
-	case searchkey.FieldCreatedAt:
-		return m.CreatedAt()
-	case searchkey.FieldLastUsedAt:
-		return m.LastUsedAt()
-	case searchkey.FieldRevokedAt:
-		return m.RevokedAt()
-	}
-	return nil, false
-}
-
-// OldField returns the old value of the field from the database. An error is
-// returned if the mutation operation is not UpdateOne, or the query to the
-// database failed.
-func (m *SearchKeyMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
-	switch name {
-	case searchkey.FieldName:
-		return m.OldName(ctx)
-	case searchkey.FieldPrefix:
-		return m.OldPrefix(ctx)
-	case searchkey.FieldKeyHash:
-		return m.OldKeyHash(ctx)
-	case searchkey.FieldCreatedAt:
-		return m.OldCreatedAt(ctx)
-	case searchkey.FieldLastUsedAt:
-		return m.OldLastUsedAt(ctx)
-	case searchkey.FieldRevokedAt:
-		return m.OldRevokedAt(ctx)
-	}
-	return nil, fmt.Errorf("unknown SearchKey field %s", name)
-}
-
-// SetField sets the value of a field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *SearchKeyMutation) SetField(name string, value ent.Value) error {
-	switch name {
-	case searchkey.FieldName:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetName(v)
-		return nil
-	case searchkey.FieldPrefix:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetPrefix(v)
-		return nil
-	case searchkey.FieldKeyHash:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetKeyHash(v)
-		return nil
-	case searchkey.FieldCreatedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedAt(v)
-		return nil
-	case searchkey.FieldLastUsedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetLastUsedAt(v)
-		return nil
-	case searchkey.FieldRevokedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetRevokedAt(v)
-		return nil
-	}
-	return fmt.Errorf("unknown SearchKey field %s", name)
-}
-
-// AddedFields returns all numeric fields that were incremented/decremented during
-// this mutation.
-func (m *SearchKeyMutation) AddedFields() []string {
-	return nil
-}
-
-// AddedField returns the numeric value that was incremented/decremented on a field
-// with the given name. The second boolean return value indicates that this field
-// was not set, or was not defined in the schema.
-func (m *SearchKeyMutation) AddedField(name string) (ent.Value, bool) {
-	return nil, false
-}
-
-// AddField adds the value to the field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *SearchKeyMutation) AddField(name string, value ent.Value) error {
-	switch name {
-	}
-	return fmt.Errorf("unknown SearchKey numeric field %s", name)
-}
-
-// ClearedFields returns all nullable fields that were cleared during this
-// mutation.
-func (m *SearchKeyMutation) ClearedFields() []string {
-	var fields []string
-	if m.FieldCleared(searchkey.FieldLastUsedAt) {
-		fields = append(fields, searchkey.FieldLastUsedAt)
-	}
-	if m.FieldCleared(searchkey.FieldRevokedAt) {
-		fields = append(fields, searchkey.FieldRevokedAt)
-	}
-	return fields
-}
-
-// FieldCleared returns a boolean indicating if a field with the given name was
-// cleared in this mutation.
-func (m *SearchKeyMutation) FieldCleared(name string) bool {
-	_, ok := m.clearedFields[name]
-	return ok
-}
-
-// ClearField clears the value of the field with the given name. It returns an
-// error if the field is not defined in the schema.
-func (m *SearchKeyMutation) ClearField(name string) error {
-	switch name {
-	case searchkey.FieldLastUsedAt:
-		m.ClearLastUsedAt()
-		return nil
-	case searchkey.FieldRevokedAt:
-		m.ClearRevokedAt()
-		return nil
-	}
-	return fmt.Errorf("unknown SearchKey nullable field %s", name)
-}
-
-// ResetField resets all changes in the mutation for the field with the given name.
-// It returns an error if the field is not defined in the schema.
-func (m *SearchKeyMutation) ResetField(name string) error {
-	switch name {
-	case searchkey.FieldName:
-		m.ResetName()
-		return nil
-	case searchkey.FieldPrefix:
-		m.ResetPrefix()
-		return nil
-	case searchkey.FieldKeyHash:
-		m.ResetKeyHash()
-		return nil
-	case searchkey.FieldCreatedAt:
-		m.ResetCreatedAt()
-		return nil
-	case searchkey.FieldLastUsedAt:
-		m.ResetLastUsedAt()
-		return nil
-	case searchkey.FieldRevokedAt:
-		m.ResetRevokedAt()
-		return nil
-	}
-	return fmt.Errorf("unknown SearchKey field %s", name)
-}
-
-// AddedEdges returns all edge names that were set/added in this mutation.
-func (m *SearchKeyMutation) AddedEdges() []string {
-	edges := make([]string, 0, 2)
-	if m.bucket != nil {
-		edges = append(edges, searchkey.EdgeBucket)
-	}
-	if m.searches != nil {
-		edges = append(edges, searchkey.EdgeSearches)
-	}
-	return edges
-}
-
-// AddedIDs returns all IDs (to other nodes) that were added for the given edge
-// name in this mutation.
-func (m *SearchKeyMutation) AddedIDs(name string) []ent.Value {
-	switch name {
-	case searchkey.EdgeBucket:
-		if id := m.bucket; id != nil {
-			return []ent.Value{*id}
-		}
-	case searchkey.EdgeSearches:
-		ids := make([]ent.Value, 0, len(m.searches))
-		for id := range m.searches {
-			ids = append(ids, id)
-		}
-		return ids
-	}
-	return nil
-}
-
-// RemovedEdges returns all edge names that were removed in this mutation.
-func (m *SearchKeyMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 2)
-	if m.removedsearches != nil {
-		edges = append(edges, searchkey.EdgeSearches)
-	}
-	return edges
-}
-
-// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
-// the given name in this mutation.
-func (m *SearchKeyMutation) RemovedIDs(name string) []ent.Value {
-	switch name {
-	case searchkey.EdgeSearches:
-		ids := make([]ent.Value, 0, len(m.removedsearches))
-		for id := range m.removedsearches {
-			ids = append(ids, id)
-		}
-		return ids
-	}
-	return nil
-}
-
-// ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *SearchKeyMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 2)
-	if m.clearedbucket {
-		edges = append(edges, searchkey.EdgeBucket)
-	}
-	if m.clearedsearches {
-		edges = append(edges, searchkey.EdgeSearches)
-	}
-	return edges
-}
-
-// EdgeCleared returns a boolean which indicates if the edge with the given name
-// was cleared in this mutation.
-func (m *SearchKeyMutation) EdgeCleared(name string) bool {
-	switch name {
-	case searchkey.EdgeBucket:
-		return m.clearedbucket
-	case searchkey.EdgeSearches:
-		return m.clearedsearches
-	}
-	return false
-}
-
-// ClearEdge clears the value of the edge with the given name. It returns an error
-// if that edge is not defined in the schema.
-func (m *SearchKeyMutation) ClearEdge(name string) error {
-	switch name {
-	case searchkey.EdgeBucket:
-		m.ClearBucket()
-		return nil
-	}
-	return fmt.Errorf("unknown SearchKey unique edge %s", name)
-}
-
-// ResetEdge resets all changes to the edge with the given name in this mutation.
-// It returns an error if the edge is not defined in the schema.
-func (m *SearchKeyMutation) ResetEdge(name string) error {
-	switch name {
-	case searchkey.EdgeBucket:
-		m.ResetBucket()
-		return nil
-	case searchkey.EdgeSearches:
-		m.ResetSearches()
-		return nil
-	}
-	return fmt.Errorf("unknown SearchKey edge %s", name)
 }
 
 // SearchResultMutation represents an operation that mutates the SearchResult nodes in the graph.

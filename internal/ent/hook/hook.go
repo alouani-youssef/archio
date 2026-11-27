@@ -32,6 +32,30 @@ func (f BucketFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, erro
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.BucketMutation", m)
 }
 
+// The BucketIndexStatsFunc type is an adapter to allow the use of ordinary
+// function as BucketIndexStats mutator.
+type BucketIndexStatsFunc func(context.Context, *ent.BucketIndexStatsMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f BucketIndexStatsFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.BucketIndexStatsMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.BucketIndexStatsMutation", m)
+}
+
+// The BucketTermFunc type is an adapter to allow the use of ordinary
+// function as BucketTerm mutator.
+type BucketTermFunc func(context.Context, *ent.BucketTermMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f BucketTermFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.BucketTermMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.BucketTermMutation", m)
+}
+
 // The ChunkFunc type is an adapter to allow the use of ordinary
 // function as Chunk mutator.
 type ChunkFunc func(context.Context, *ent.ChunkMutation) (ent.Value, error)
@@ -42,6 +66,18 @@ func (f ChunkFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ChunkMutation", m)
+}
+
+// The ChunkTermFunc type is an adapter to allow the use of ordinary
+// function as ChunkTerm mutator.
+type ChunkTermFunc func(context.Context, *ent.ChunkTermMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ChunkTermFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ChunkTermMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ChunkTermMutation", m)
 }
 
 // The ExactSearchValueFunc type is an adapter to allow the use of ordinary
@@ -126,18 +162,6 @@ func (f SearchFeedbackFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Val
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SearchFeedbackMutation", m)
-}
-
-// The SearchKeyFunc type is an adapter to allow the use of ordinary
-// function as SearchKey mutator.
-type SearchKeyFunc func(context.Context, *ent.SearchKeyMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f SearchKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.SearchKeyMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SearchKeyMutation", m)
 }
 
 // The SearchResultFunc type is an adapter to allow the use of ordinary

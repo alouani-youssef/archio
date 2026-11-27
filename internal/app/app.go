@@ -98,7 +98,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		Embeddings: embedder,
 	}),
 		func(m *http.ServeMux) { admin.RegisterRoutes(m, client, basicAuth) },
-		func(m *http.ServeMux) { buckets.RegisterRoutes(m, client, keyAuth) },
+		func(m *http.ServeMux) { buckets.RegisterRoutes(m, client, keyAuth, basicAuth) },
 		func(m *http.ServeMux) {
 			objects.RegisterRoutes(m, objects.Deps{
 				Client:         client,

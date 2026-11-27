@@ -12,8 +12,17 @@ type ApiKey func(*sql.Selector)
 // Bucket is the predicate function for bucket builders.
 type Bucket func(*sql.Selector)
 
+// BucketIndexStats is the predicate function for bucketindexstats builders.
+type BucketIndexStats func(*sql.Selector)
+
+// BucketTerm is the predicate function for bucketterm builders.
+type BucketTerm func(*sql.Selector)
+
 // Chunk is the predicate function for chunk builders.
 type Chunk func(*sql.Selector)
+
+// ChunkTerm is the predicate function for chunkterm builders.
+type ChunkTerm func(*sql.Selector)
 
 // ExactSearchValue is the predicate function for exactsearchvalue builders.
 type ExactSearchValue func(*sql.Selector)
@@ -35,9 +44,6 @@ type Search func(*sql.Selector)
 
 // SearchFeedback is the predicate function for searchfeedback builders.
 type SearchFeedback func(*sql.Selector)
-
-// SearchKey is the predicate function for searchkey builders.
-type SearchKey func(*sql.Selector)
 
 // SearchResult is the predicate function for searchresult builders.
 type SearchResult func(*sql.Selector)

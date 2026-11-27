@@ -3,17 +3,17 @@ info:
   title: Archio API
   version: 1.0.0
   description: |
-    API-only object storage inspired by MinIO. Buckets belong to groups; each
-    group has API keys. Every upload creates an immutable version with exactly
-    one public read URL.
+    API-only object storage inspired by MinIO. Buckets belong to groups, and
+    each bucket has its own API keys. Every upload creates an immutable version
+    with exactly one public read URL.
 
     - Admin endpoints (`/v1/admin/...`) use HTTP Basic auth with `ROOT_USERNAME` / `ROOT_PASSWORD`.
-    - All other `/v1` endpoints use `Authorization: Bearer <api-key>`.
-    - Anything that belongs to another group answers `404`, never `403`.
+      They manage groups, buckets and API keys.
+    - All other `/v1` endpoints use `Authorization: Bearer ak_...`. There is one kind of
+      API key: it is scoped to a single bucket and covers everything in it — uploads,
+      listing, versions, deletes, search, feedback and search metrics.
+    - A bucket other than the key's own answers `404`, never `403`.
     - Read URLs (`/v1/objects/{versionId}`) are public: no credentials needed.
-    - Search (`GET /v1/search`, `POST /v1/search/{searchId}/feedback`) uses a per-bucket
-      search key, `Authorization: Bearer sk_...`, which reaches only its own bucket.
-      Search keys are managed with a group API key.
 servers:
   - url: /
 tags:
@@ -87,7 +87,7 @@ paths:
       - $ref: "#/components/parameters/GroupId"
     delete:
       tags: [admin]
-      summary: Delete an empty group (its API keys are deleted with it)
+      summary: Delete a group that has no buckets
       security: [{ basicAuth: [] }]
       responses:
         "204": { description: Group deleted }
@@ -95,68 +95,14 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
-  /v1/admin/groups/{groupId}/keys:
+  /v1/admin/groups/{groupId}/buckets:
     parameters:
       - $ref: "#/components/parameters/GroupId"
     post:
       tags: [admin]
-      summary: Issue an API key (the plaintext key is returned only here, once)
-      security: [{ basicAuth: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/NameRequest" }
-      responses:
-        "201":
-          description: Key issued
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/CreatedApiKey" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "413": { $ref: "#/components/responses/PayloadTooLarge" }
-    get:
-      tags: [admin]
-      summary: List a group's API keys (never returns plaintext or hashes)
-      security: [{ basicAuth: [] }]
-      responses:
-        "200":
-          description: Keys
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [keys]
-                properties:
-                  keys:
-                    type: array
-                    items: { $ref: "#/components/schemas/ApiKey" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
-
-  /v1/admin/groups/{groupId}/keys/{keyId}:
-    parameters:
-      - $ref: "#/components/parameters/GroupId"
-      - name: keyId
-        in: path
-        required: true
-        schema: { type: string, format: uuid }
-    delete:
-      tags: [admin]
-      summary: Revoke an API key (takes effect immediately; idempotent)
-      security: [{ basicAuth: [] }]
-      responses:
-        "204": { description: Key revoked }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
-
-  /v1/buckets:
-    post:
-      tags: [buckets]
-      summary: Create a bucket in the key's group
+      summary: Create a bucket in the group
       description: Bucket names are unique across the whole instance, so a name taken by any group returns 409.
+      security: [{ basicAuth: [] }]
       requestBody:
         required: true
         content:
@@ -175,10 +121,12 @@ paths:
               schema: { $ref: "#/components/schemas/Bucket" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
     get:
-      tags: [buckets]
+      tags: [admin]
       summary: List the group's buckets, sorted by name
+      security: [{ basicAuth: [] }]
       responses:
         "200":
           description: Buckets
@@ -192,13 +140,88 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Bucket" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/groups/{groupId}/buckets/{bucket}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/Bucket"
+    delete:
+      tags: [admin]
+      summary: Delete an empty bucket (its API keys and search history are deleted with it)
+      security: [{ basicAuth: [] }]
+      responses:
+        "204": { description: Bucket deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /v1/admin/groups/{groupId}/buckets/{bucket}/keys:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/Bucket"
+    post:
+      tags: [admin]
+      summary: Issue an API key for the bucket (the plaintext key is returned only here, once)
+      description: The key authorizes every bucket endpoint for this bucket only, uploads and search included.
+      security: [{ basicAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NameRequest" }
+      responses:
+        "201":
+          description: Key issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedApiKey" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+    get:
+      tags: [admin]
+      summary: List the bucket's API keys, oldest first (never returns plaintext or hashes)
+      security: [{ basicAuth: [] }]
+      responses:
+        "200":
+          description: Keys (revoked ones included)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items: { $ref: "#/components/schemas/ApiKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/groups/{groupId}/buckets/{bucket}/keys/{keyId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/Bucket"
+      - name: keyId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [admin]
+      summary: Revoke an API key (takes effect immediately; idempotent)
+      security: [{ basicAuth: [] }]
+      responses:
+        "204": { description: Key revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/buckets/{bucket}:
     parameters:
       - $ref: "#/components/parameters/Bucket"
     get:
       tags: [buckets]
-      summary: Get a bucket
+      summary: Get the key's bucket
       responses:
         "200":
           description: Bucket
@@ -207,14 +230,6 @@ paths:
               schema: { $ref: "#/components/schemas/Bucket" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
-    delete:
-      tags: [buckets]
-      summary: Delete an empty bucket
-      responses:
-        "204": { description: Bucket deleted }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
 
   /v1/buckets/{bucket}/objects:
     parameters:
@@ -347,75 +362,12 @@ paths:
         "200": { description: Same headers as GET, no body }
         "404": { description: Version not found }
 
-  /v1/buckets/{bucket}/search-keys:
-    parameters:
-      - $ref: "#/components/parameters/Bucket"
-    post:
-      tags: [search]
-      summary: Create a search key for the bucket
-      description: The plaintext key is returned only once.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [name]
-              properties:
-                name: { type: string, minLength: 1, maxLength: 100 }
-      responses:
-        "201":
-          description: Search key created
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/CreatedSearchKey" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "413": { $ref: "#/components/responses/PayloadTooLarge" }
-    get:
-      tags: [search]
-      summary: List the bucket's search keys, oldest first
-      responses:
-        "200":
-          description: Search keys (revoked ones included)
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [searchKeys]
-                properties:
-                  searchKeys:
-                    type: array
-                    items: { $ref: "#/components/schemas/SearchKey" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
-
-  /v1/buckets/{bucket}/search-keys/{id}:
-    parameters:
-      - $ref: "#/components/parameters/Bucket"
-      - name: id
-        in: path
-        required: true
-        schema: { type: string, format: uuid }
-    delete:
-      tags: [search]
-      summary: Revoke a search key (idempotent)
-      responses:
-        "204": { description: Revoked }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "404":
-          description: Bucket or search key not found (`bucket_not_found`, `search_key_not_found`)
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-
   /v1/search:
     get:
       tags: [search]
       summary: Semantic search over the key's bucket
       description: |
-        The bucket comes from the search key. Only finished content is searched: a
+        The bucket comes from the API key. Only finished content is searched: a
         version is searchable once it has completed processing; while a newer
         version is still processing, the previous finished version is served.
         Only chunks the quality phase accepted or flagged are searched; rejected
@@ -435,7 +387,6 @@ paths:
         Example: `meta.numberOfPages.gte=2`. Numeric values are plain decimals of
         at most 32 characters: zero, or a magnitude between 1e-300 and 1e300. Every
         value must be valid UTF-8 without NUL bytes.
-      security: [{ searchKey: [] }]
       parameters:
         - name: q
           in: query
@@ -500,7 +451,6 @@ paths:
       tags: [search]
       summary: Rate one result of a search
       description: Rating the same rank again replaces the earlier rating.
-      security: [{ searchKey: [] }]
       requestBody:
         required: true
         content:
@@ -570,11 +520,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: A group API key (`ak_...`)
-    searchKey:
-      type: http
-      scheme: bearer
-      description: A per-bucket search key (`sk_...`), distinct from the group API key
+      description: A bucket API key (`ak_...`), scoped to one bucket; covers uploads and search
 
   parameters:
     GroupId:
@@ -609,7 +555,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     NotFound:
-      description: Not found (or belongs to another group)
+      description: Not found (or not the API key's bucket, or belongs to another group)
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -707,25 +653,6 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Version"
             - type: "null"
-    SearchKey:
-      type: object
-      properties:
-        id: { type: string, format: uuid }
-        name: { type: string }
-        prefix: { type: string, example: sk_AbCdEfGh }
-        createdAt: { type: string, format: date-time }
-        lastUsedAt: { type: [string, "null"], format: date-time }
-        revokedAt: { type: [string, "null"], format: date-time }
-    CreatedSearchKey:
-      type: object
-      properties:
-        id: { type: string, format: uuid }
-        name: { type: string }
-        prefix: { type: string, example: sk_AbCdEfGh }
-        createdAt: { type: string, format: date-time }
-        key:
-          type: string
-          description: Plaintext key. Shown only in this response — store it now.
     SearchResponse:
       type: object
       required: [query, params, count, stats, notice, results]

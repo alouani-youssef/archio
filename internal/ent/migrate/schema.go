@@ -18,7 +18,7 @@ var (
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
 		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
-		{Name: "group_api_keys", Type: field.TypeUUID},
+		{Name: "bucket_api_keys", Type: field.TypeInt},
 	}
 	// APIKeysTable holds the schema information for the "api_keys" table.
 	APIKeysTable = &schema.Table{
@@ -27,10 +27,10 @@ var (
 		PrimaryKey: []*schema.Column{APIKeysColumns[0]},
 		ForeignKeys: []*schema.ForeignKey{
 			{
-				Symbol:     "api_keys_groups_api_keys",
+				Symbol:     "api_keys_buckets_api_keys",
 				Columns:    []*schema.Column{APIKeysColumns[7]},
-				RefColumns: []*schema.Column{GroupsColumns[0]},
-				OnDelete:   schema.NoAction,
+				RefColumns: []*schema.Column{BucketsColumns[0]},
+				OnDelete:   schema.Cascade,
 			},
 		},
 	}
@@ -58,6 +58,55 @@ var (
 			},
 		},
 	}
+	// BucketIndexStatsColumns holds the columns for the "bucket_index_stats" table.
+	BucketIndexStatsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "chunks", Type: field.TypeInt, Default: 0},
+		{Name: "terms", Type: field.TypeInt64, Default: 0},
+		{Name: "bucket_id", Type: field.TypeInt, Unique: true},
+	}
+	// BucketIndexStatsTable holds the schema information for the "bucket_index_stats" table.
+	BucketIndexStatsTable = &schema.Table{
+		Name:       "bucket_index_stats",
+		Columns:    BucketIndexStatsColumns,
+		PrimaryKey: []*schema.Column{BucketIndexStatsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "bucket_index_stats_buckets_index_stats",
+				Columns:    []*schema.Column{BucketIndexStatsColumns[3]},
+				RefColumns: []*schema.Column{BucketsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+	}
+	// BucketTermsColumns holds the columns for the "bucket_terms" table.
+	BucketTermsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "term", Type: field.TypeString, Size: 2147483647},
+		{Name: "df", Type: field.TypeInt},
+		{Name: "bucket_id", Type: field.TypeInt},
+	}
+	// BucketTermsTable holds the schema information for the "bucket_terms" table.
+	BucketTermsTable = &schema.Table{
+		Name:       "bucket_terms",
+		Columns:    BucketTermsColumns,
+		PrimaryKey: []*schema.Column{BucketTermsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "bucket_terms_buckets_terms",
+				Columns:    []*schema.Column{BucketTermsColumns[3]},
+				RefColumns: []*schema.Column{BucketsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "bucketterm_bucket_id_term",
+				Unique:  true,
+				Columns: []*schema.Column{BucketTermsColumns[3], BucketTermsColumns[1]},
+			},
+		},
+	}
 	// ChunksColumns holds the columns for the "chunks" table.
 	ChunksColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -67,6 +116,7 @@ var (
 		{Name: "pages", Type: field.TypeJSON, Nullable: true},
 		{Name: "quality", Type: field.TypeEnum, Nullable: true, Enums: []string{"accepted", "flagged", "rejected"}},
 		{Name: "quality_reasons", Type: field.TypeJSON, Nullable: true},
+		{Name: "term_count", Type: field.TypeInt, Nullable: true},
 		{Name: "embedding", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "vector(768)"}},
 		{Name: "object_version_chunks", Type: field.TypeUUID},
 	}
@@ -78,7 +128,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "chunks_object_versions_chunks",
-				Columns:    []*schema.Column{ChunksColumns[8]},
+				Columns:    []*schema.Column{ChunksColumns[9]},
 				RefColumns: []*schema.Column{ObjectVersionsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -87,23 +137,51 @@ var (
 			{
 				Name:    "chunk_position_object_version_chunks",
 				Unique:  true,
-				Columns: []*schema.Column{ChunksColumns[1], ChunksColumns[8]},
+				Columns: []*schema.Column{ChunksColumns[1], ChunksColumns[9]},
 			},
 			{
 				Name:    "chunk_object_version_chunks",
 				Unique:  false,
-				Columns: []*schema.Column{ChunksColumns[8]},
+				Columns: []*schema.Column{ChunksColumns[9]},
 			},
 			{
 				Name:    "chunks_embedding_hnsw",
 				Unique:  false,
-				Columns: []*schema.Column{ChunksColumns[7]},
+				Columns: []*schema.Column{ChunksColumns[8]},
 				Annotation: &entsql.IndexAnnotation{
 					OpClass: "vector_cosine_ops",
 					Types: map[string]string{
 						"postgres": "hnsw",
 					},
 				},
+			},
+		},
+	}
+	// ChunkTermsColumns holds the columns for the "chunk_terms" table.
+	ChunkTermsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "term", Type: field.TypeString, Size: 2147483647},
+		{Name: "tf", Type: field.TypeInt},
+		{Name: "chunk_id", Type: field.TypeInt},
+	}
+	// ChunkTermsTable holds the schema information for the "chunk_terms" table.
+	ChunkTermsTable = &schema.Table{
+		Name:       "chunk_terms",
+		Columns:    ChunkTermsColumns,
+		PrimaryKey: []*schema.Column{ChunkTermsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "chunk_terms_chunks_terms",
+				Columns:    []*schema.Column{ChunkTermsColumns[3]},
+				RefColumns: []*schema.Column{ChunksColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "chunkterm_chunk_id_term",
+				Unique:  true,
+				Columns: []*schema.Column{ChunkTermsColumns[3], ChunkTermsColumns[1]},
 			},
 		},
 	}
@@ -262,8 +340,8 @@ var (
 		{Name: "result_count", Type: field.TypeInt},
 		{Name: "latency_ms", Type: field.TypeInt},
 		{Name: "created_at", Type: field.TypeTime},
+		{Name: "api_key_searches", Type: field.TypeUUID},
 		{Name: "bucket_searches", Type: field.TypeInt},
-		{Name: "search_key_searches", Type: field.TypeUUID},
 	}
 	// SearchesTable holds the schema information for the "searches" table.
 	SearchesTable = &schema.Table{
@@ -272,15 +350,15 @@ var (
 		PrimaryKey: []*schema.Column{SearchesColumns[0]},
 		ForeignKeys: []*schema.ForeignKey{
 			{
-				Symbol:     "searches_buckets_searches",
+				Symbol:     "searches_api_keys_searches",
 				Columns:    []*schema.Column{SearchesColumns[6]},
-				RefColumns: []*schema.Column{BucketsColumns[0]},
+				RefColumns: []*schema.Column{APIKeysColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
-				Symbol:     "searches_search_keys_searches",
+				Symbol:     "searches_buckets_searches",
 				Columns:    []*schema.Column{SearchesColumns[7]},
-				RefColumns: []*schema.Column{SearchKeysColumns[0]},
+				RefColumns: []*schema.Column{BucketsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 		},
@@ -288,7 +366,7 @@ var (
 			{
 				Name:    "search_bucket_searches_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SearchesColumns[6], SearchesColumns[5]},
+				Columns: []*schema.Column{SearchesColumns[7], SearchesColumns[5]},
 			},
 		},
 	}
@@ -325,31 +403,6 @@ var (
 				Name:    "searchfeedback_search_feedback",
 				Unique:  false,
 				Columns: []*schema.Column{SearchFeedbacksColumns[6]},
-			},
-		},
-	}
-	// SearchKeysColumns holds the columns for the "search_keys" table.
-	SearchKeysColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeUUID},
-		{Name: "name", Type: field.TypeString},
-		{Name: "prefix", Type: field.TypeString},
-		{Name: "key_hash", Type: field.TypeString, Unique: true},
-		{Name: "created_at", Type: field.TypeTime},
-		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
-		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
-		{Name: "bucket_search_keys", Type: field.TypeInt},
-	}
-	// SearchKeysTable holds the schema information for the "search_keys" table.
-	SearchKeysTable = &schema.Table{
-		Name:       "search_keys",
-		Columns:    SearchKeysColumns,
-		PrimaryKey: []*schema.Column{SearchKeysColumns[0]},
-		ForeignKeys: []*schema.ForeignKey{
-			{
-				Symbol:     "search_keys_buckets_search_keys",
-				Columns:    []*schema.Column{SearchKeysColumns[7]},
-				RefColumns: []*schema.Column{BucketsColumns[0]},
-				OnDelete:   schema.Cascade,
 			},
 		},
 	}
@@ -468,7 +521,10 @@ var (
 	Tables = []*schema.Table{
 		APIKeysTable,
 		BucketsTable,
+		BucketIndexStatsTable,
+		BucketTermsTable,
 		ChunksTable,
+		ChunkTermsTable,
 		ExactSearchValuesTable,
 		GroupsTable,
 		MetaDataTable,
@@ -476,7 +532,6 @@ var (
 		ObjectVersionsTable,
 		SearchesTable,
 		SearchFeedbacksTable,
-		SearchKeysTable,
 		SearchResultsTable,
 		VersionContentTable,
 		VersionProcessingTable,
@@ -484,18 +539,23 @@ var (
 )
 
 func init() {
-	APIKeysTable.ForeignKeys[0].RefTable = GroupsTable
+	APIKeysTable.ForeignKeys[0].RefTable = BucketsTable
 	BucketsTable.ForeignKeys[0].RefTable = GroupsTable
+	BucketIndexStatsTable.ForeignKeys[0].RefTable = BucketsTable
+	BucketIndexStatsTable.Annotation = &entsql.Annotation{
+		Table: "bucket_index_stats",
+	}
+	BucketTermsTable.ForeignKeys[0].RefTable = BucketsTable
 	ChunksTable.ForeignKeys[0].RefTable = ObjectVersionsTable
+	ChunkTermsTable.ForeignKeys[0].RefTable = ChunksTable
 	ExactSearchValuesTable.ForeignKeys[0].RefTable = ObjectsTable
 	MetaDataTable.ForeignKeys[0].RefTable = ObjectVersionsTable
 	ObjectsTable.ForeignKeys[0].RefTable = BucketsTable
 	ObjectsTable.ForeignKeys[1].RefTable = ObjectVersionsTable
 	ObjectVersionsTable.ForeignKeys[0].RefTable = ObjectsTable
-	SearchesTable.ForeignKeys[0].RefTable = BucketsTable
-	SearchesTable.ForeignKeys[1].RefTable = SearchKeysTable
+	SearchesTable.ForeignKeys[0].RefTable = APIKeysTable
+	SearchesTable.ForeignKeys[1].RefTable = BucketsTable
 	SearchFeedbacksTable.ForeignKeys[0].RefTable = SearchesTable
-	SearchKeysTable.ForeignKeys[0].RefTable = BucketsTable
 	SearchResultsTable.ForeignKeys[0].RefTable = SearchesTable
 	VersionContentTable.ForeignKeys[0].RefTable = ObjectVersionsTable
 	VersionContentTable.Annotation = &entsql.Annotation{

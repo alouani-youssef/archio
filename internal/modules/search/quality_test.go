@@ -260,7 +260,7 @@ func TestQualityCase_OwnerMeeting(t *testing.T) {
 	conn := testutil.OpenConn(t)
 	mux := http.NewServeMux()
 	RegisterRoutes(mux, Deps{Client: e.client, DB: conn.DB(), Embedder: recordedEmbedder{map[string][]float32{fx.Query: fx.QueryVector}},
-		PublicBaseURL: testBaseURL}, fakeAuth)
+		PublicBaseURL: testBaseURL}, keyAuth(e.client))
 	e.h = mux
 
 	var versions [][]fixtureChunk

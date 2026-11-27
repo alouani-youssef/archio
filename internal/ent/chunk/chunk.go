@@ -26,10 +26,14 @@ const (
 	FieldQuality = "quality"
 	// FieldQualityReasons holds the string denoting the quality_reasons field in the database.
 	FieldQualityReasons = "quality_reasons"
+	// FieldTermCount holds the string denoting the term_count field in the database.
+	FieldTermCount = "term_count"
 	// FieldEmbedding holds the string denoting the embedding field in the database.
 	FieldEmbedding = "embedding"
 	// EdgeVersion holds the string denoting the version edge name in mutations.
 	EdgeVersion = "version"
+	// EdgeTerms holds the string denoting the terms edge name in mutations.
+	EdgeTerms = "terms"
 	// Table holds the table name of the chunk in the database.
 	Table = "chunks"
 	// VersionTable is the table that holds the version relation/edge.
@@ -39,6 +43,13 @@ const (
 	VersionInverseTable = "object_versions"
 	// VersionColumn is the table column denoting the version relation/edge.
 	VersionColumn = "object_version_chunks"
+	// TermsTable is the table that holds the terms relation/edge.
+	TermsTable = "chunk_terms"
+	// TermsInverseTable is the table name for the ChunkTerm entity.
+	// It exists in this package in order to avoid circular dependency with the "chunkterm" package.
+	TermsInverseTable = "chunk_terms"
+	// TermsColumn is the table column denoting the terms relation/edge.
+	TermsColumn = "chunk_id"
 )
 
 // Columns holds all SQL columns for chunk fields.
@@ -50,6 +61,7 @@ var Columns = []string{
 	FieldPages,
 	FieldQuality,
 	FieldQualityReasons,
+	FieldTermCount,
 	FieldEmbedding,
 }
 
@@ -79,6 +91,8 @@ var (
 	PositionValidator func(int) error
 	// ContentValidator is a validator for the "content" field. It is called by the builders before save.
 	ContentValidator func(string) error
+	// TermCountValidator is a validator for the "term_count" field. It is called by the builders before save.
+	TermCountValidator func(int) error
 )
 
 // Quality defines the type for the "quality" enum field.
@@ -128,6 +142,11 @@ func ByQuality(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldQuality, opts...).ToFunc()
 }
 
+// ByTermCount orders the results by the term_count field.
+func ByTermCount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldTermCount, opts...).ToFunc()
+}
+
 // ByEmbedding orders the results by the embedding field.
 func ByEmbedding(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldEmbedding, opts...).ToFunc()
@@ -139,10 +158,31 @@ func ByVersionField(field string, opts ...sql.OrderTermOption) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newVersionStep(), sql.OrderByField(field, opts...))
 	}
 }
+
+// ByTermsCount orders the results by terms count.
+func ByTermsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newTermsStep(), opts...)
+	}
+}
+
+// ByTerms orders the results by terms terms.
+func ByTerms(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newTermsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newVersionStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(VersionInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.M2O, true, VersionTable, VersionColumn),
+	)
+}
+func newTermsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(TermsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, TermsTable, TermsColumn),
 	)
 }

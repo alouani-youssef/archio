@@ -3,12 +3,14 @@
 package ent
 
 import (
+	"archio/internal/ent/apikey"
 	"archio/internal/ent/bucket"
+	"archio/internal/ent/bucketindexstats"
+	"archio/internal/ent/bucketterm"
 	"archio/internal/ent/group"
 	"archio/internal/ent/object"
 	"archio/internal/ent/predicate"
 	"archio/internal/ent/search"
-	"archio/internal/ent/searchkey"
 	"context"
 	"errors"
 	"fmt"
@@ -102,19 +104,19 @@ func (_u *BucketUpdate) AddObjects(v ...*Object) *BucketUpdate {
 	return _u.AddObjectIDs(ids...)
 }
 
-// AddSearchKeyIDs adds the "search_keys" edge to the SearchKey entity by IDs.
-func (_u *BucketUpdate) AddSearchKeyIDs(ids ...uuid.UUID) *BucketUpdate {
-	_u.mutation.AddSearchKeyIDs(ids...)
+// AddAPIKeyIDs adds the "api_keys" edge to the ApiKey entity by IDs.
+func (_u *BucketUpdate) AddAPIKeyIDs(ids ...uuid.UUID) *BucketUpdate {
+	_u.mutation.AddAPIKeyIDs(ids...)
 	return _u
 }
 
-// AddSearchKeys adds the "search_keys" edges to the SearchKey entity.
-func (_u *BucketUpdate) AddSearchKeys(v ...*SearchKey) *BucketUpdate {
+// AddAPIKeys adds the "api_keys" edges to the ApiKey entity.
+func (_u *BucketUpdate) AddAPIKeys(v ...*ApiKey) *BucketUpdate {
 	ids := make([]uuid.UUID, len(v))
 	for i := range v {
 		ids[i] = v[i].ID
 	}
-	return _u.AddSearchKeyIDs(ids...)
+	return _u.AddAPIKeyIDs(ids...)
 }
 
 // AddSearchIDs adds the "searches" edge to the Search entity by IDs.
@@ -130,6 +132,40 @@ func (_u *BucketUpdate) AddSearches(v ...*Search) *BucketUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.AddSearchIDs(ids...)
+}
+
+// AddTermIDs adds the "terms" edge to the BucketTerm entity by IDs.
+func (_u *BucketUpdate) AddTermIDs(ids ...int) *BucketUpdate {
+	_u.mutation.AddTermIDs(ids...)
+	return _u
+}
+
+// AddTerms adds the "terms" edges to the BucketTerm entity.
+func (_u *BucketUpdate) AddTerms(v ...*BucketTerm) *BucketUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddTermIDs(ids...)
+}
+
+// SetIndexStatsID sets the "index_stats" edge to the BucketIndexStats entity by ID.
+func (_u *BucketUpdate) SetIndexStatsID(id int) *BucketUpdate {
+	_u.mutation.SetIndexStatsID(id)
+	return _u
+}
+
+// SetNillableIndexStatsID sets the "index_stats" edge to the BucketIndexStats entity by ID if the given value is not nil.
+func (_u *BucketUpdate) SetNillableIndexStatsID(id *int) *BucketUpdate {
+	if id != nil {
+		_u = _u.SetIndexStatsID(*id)
+	}
+	return _u
+}
+
+// SetIndexStats sets the "index_stats" edge to the BucketIndexStats entity.
+func (_u *BucketUpdate) SetIndexStats(v *BucketIndexStats) *BucketUpdate {
+	return _u.SetIndexStatsID(v.ID)
 }
 
 // SetGroupID sets the "group" edge to the Group entity by ID.
@@ -169,25 +205,25 @@ func (_u *BucketUpdate) RemoveObjects(v ...*Object) *BucketUpdate {
 	return _u.RemoveObjectIDs(ids...)
 }
 
-// ClearSearchKeys clears all "search_keys" edges to the SearchKey entity.
-func (_u *BucketUpdate) ClearSearchKeys() *BucketUpdate {
-	_u.mutation.ClearSearchKeys()
+// ClearAPIKeys clears all "api_keys" edges to the ApiKey entity.
+func (_u *BucketUpdate) ClearAPIKeys() *BucketUpdate {
+	_u.mutation.ClearAPIKeys()
 	return _u
 }
 
-// RemoveSearchKeyIDs removes the "search_keys" edge to SearchKey entities by IDs.
-func (_u *BucketUpdate) RemoveSearchKeyIDs(ids ...uuid.UUID) *BucketUpdate {
-	_u.mutation.RemoveSearchKeyIDs(ids...)
+// RemoveAPIKeyIDs removes the "api_keys" edge to ApiKey entities by IDs.
+func (_u *BucketUpdate) RemoveAPIKeyIDs(ids ...uuid.UUID) *BucketUpdate {
+	_u.mutation.RemoveAPIKeyIDs(ids...)
 	return _u
 }
 
-// RemoveSearchKeys removes "search_keys" edges to SearchKey entities.
-func (_u *BucketUpdate) RemoveSearchKeys(v ...*SearchKey) *BucketUpdate {
+// RemoveAPIKeys removes "api_keys" edges to ApiKey entities.
+func (_u *BucketUpdate) RemoveAPIKeys(v ...*ApiKey) *BucketUpdate {
 	ids := make([]uuid.UUID, len(v))
 	for i := range v {
 		ids[i] = v[i].ID
 	}
-	return _u.RemoveSearchKeyIDs(ids...)
+	return _u.RemoveAPIKeyIDs(ids...)
 }
 
 // ClearSearches clears all "searches" edges to the Search entity.
@@ -209,6 +245,33 @@ func (_u *BucketUpdate) RemoveSearches(v ...*Search) *BucketUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveSearchIDs(ids...)
+}
+
+// ClearTerms clears all "terms" edges to the BucketTerm entity.
+func (_u *BucketUpdate) ClearTerms() *BucketUpdate {
+	_u.mutation.ClearTerms()
+	return _u
+}
+
+// RemoveTermIDs removes the "terms" edge to BucketTerm entities by IDs.
+func (_u *BucketUpdate) RemoveTermIDs(ids ...int) *BucketUpdate {
+	_u.mutation.RemoveTermIDs(ids...)
+	return _u
+}
+
+// RemoveTerms removes "terms" edges to BucketTerm entities.
+func (_u *BucketUpdate) RemoveTerms(v ...*BucketTerm) *BucketUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveTermIDs(ids...)
+}
+
+// ClearIndexStats clears the "index_stats" edge to the BucketIndexStats entity.
+func (_u *BucketUpdate) ClearIndexStats() *BucketUpdate {
+	_u.mutation.ClearIndexStats()
+	return _u
 }
 
 // ClearGroup clears the "group" edge to the Group entity.
@@ -338,28 +401,28 @@ func (_u *BucketUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
-	if _u.mutation.SearchKeysCleared() {
+	if _u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
 			Inverse: false,
-			Table:   bucket.SearchKeysTable,
-			Columns: []string{bucket.SearchKeysColumn},
+			Table:   bucket.APIKeysTable,
+			Columns: []string{bucket.APIKeysColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID),
+				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
 	}
-	if nodes := _u.mutation.RemovedSearchKeysIDs(); len(nodes) > 0 && !_u.mutation.SearchKeysCleared() {
+	if nodes := _u.mutation.RemovedAPIKeysIDs(); len(nodes) > 0 && !_u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
 			Inverse: false,
-			Table:   bucket.SearchKeysTable,
-			Columns: []string{bucket.SearchKeysColumn},
+			Table:   bucket.APIKeysTable,
+			Columns: []string{bucket.APIKeysColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID),
+				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -367,15 +430,15 @@ func (_u *BucketUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
 	}
-	if nodes := _u.mutation.SearchKeysIDs(); len(nodes) > 0 {
+	if nodes := _u.mutation.APIKeysIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
 			Inverse: false,
-			Table:   bucket.SearchKeysTable,
-			Columns: []string{bucket.SearchKeysColumn},
+			Table:   bucket.APIKeysTable,
+			Columns: []string{bucket.APIKeysColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID),
+				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -421,6 +484,80 @@ func (_u *BucketUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.TermsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   bucket.TermsTable,
+			Columns: []string{bucket.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketterm.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedTermsIDs(); len(nodes) > 0 && !_u.mutation.TermsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   bucket.TermsTable,
+			Columns: []string{bucket.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketterm.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.TermsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   bucket.TermsTable,
+			Columns: []string{bucket.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketterm.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.IndexStatsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   bucket.IndexStatsTable,
+			Columns: []string{bucket.IndexStatsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketindexstats.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.IndexStatsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   bucket.IndexStatsTable,
+			Columns: []string{bucket.IndexStatsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketindexstats.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
@@ -546,19 +683,19 @@ func (_u *BucketUpdateOne) AddObjects(v ...*Object) *BucketUpdateOne {
 	return _u.AddObjectIDs(ids...)
 }
 
-// AddSearchKeyIDs adds the "search_keys" edge to the SearchKey entity by IDs.
-func (_u *BucketUpdateOne) AddSearchKeyIDs(ids ...uuid.UUID) *BucketUpdateOne {
-	_u.mutation.AddSearchKeyIDs(ids...)
+// AddAPIKeyIDs adds the "api_keys" edge to the ApiKey entity by IDs.
+func (_u *BucketUpdateOne) AddAPIKeyIDs(ids ...uuid.UUID) *BucketUpdateOne {
+	_u.mutation.AddAPIKeyIDs(ids...)
 	return _u
 }
 
-// AddSearchKeys adds the "search_keys" edges to the SearchKey entity.
-func (_u *BucketUpdateOne) AddSearchKeys(v ...*SearchKey) *BucketUpdateOne {
+// AddAPIKeys adds the "api_keys" edges to the ApiKey entity.
+func (_u *BucketUpdateOne) AddAPIKeys(v ...*ApiKey) *BucketUpdateOne {
 	ids := make([]uuid.UUID, len(v))
 	for i := range v {
 		ids[i] = v[i].ID
 	}
-	return _u.AddSearchKeyIDs(ids...)
+	return _u.AddAPIKeyIDs(ids...)
 }
 
 // AddSearchIDs adds the "searches" edge to the Search entity by IDs.
@@ -574,6 +711,40 @@ func (_u *BucketUpdateOne) AddSearches(v ...*Search) *BucketUpdateOne {
 		ids[i] = v[i].ID
 	}
 	return _u.AddSearchIDs(ids...)
+}
+
+// AddTermIDs adds the "terms" edge to the BucketTerm entity by IDs.
+func (_u *BucketUpdateOne) AddTermIDs(ids ...int) *BucketUpdateOne {
+	_u.mutation.AddTermIDs(ids...)
+	return _u
+}
+
+// AddTerms adds the "terms" edges to the BucketTerm entity.
+func (_u *BucketUpdateOne) AddTerms(v ...*BucketTerm) *BucketUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddTermIDs(ids...)
+}
+
+// SetIndexStatsID sets the "index_stats" edge to the BucketIndexStats entity by ID.
+func (_u *BucketUpdateOne) SetIndexStatsID(id int) *BucketUpdateOne {
+	_u.mutation.SetIndexStatsID(id)
+	return _u
+}
+
+// SetNillableIndexStatsID sets the "index_stats" edge to the BucketIndexStats entity by ID if the given value is not nil.
+func (_u *BucketUpdateOne) SetNillableIndexStatsID(id *int) *BucketUpdateOne {
+	if id != nil {
+		_u = _u.SetIndexStatsID(*id)
+	}
+	return _u
+}
+
+// SetIndexStats sets the "index_stats" edge to the BucketIndexStats entity.
+func (_u *BucketUpdateOne) SetIndexStats(v *BucketIndexStats) *BucketUpdateOne {
+	return _u.SetIndexStatsID(v.ID)
 }
 
 // SetGroupID sets the "group" edge to the Group entity by ID.
@@ -613,25 +784,25 @@ func (_u *BucketUpdateOne) RemoveObjects(v ...*Object) *BucketUpdateOne {
 	return _u.RemoveObjectIDs(ids...)
 }
 
-// ClearSearchKeys clears all "search_keys" edges to the SearchKey entity.
-func (_u *BucketUpdateOne) ClearSearchKeys() *BucketUpdateOne {
-	_u.mutation.ClearSearchKeys()
+// ClearAPIKeys clears all "api_keys" edges to the ApiKey entity.
+func (_u *BucketUpdateOne) ClearAPIKeys() *BucketUpdateOne {
+	_u.mutation.ClearAPIKeys()
 	return _u
 }
 
-// RemoveSearchKeyIDs removes the "search_keys" edge to SearchKey entities by IDs.
-func (_u *BucketUpdateOne) RemoveSearchKeyIDs(ids ...uuid.UUID) *BucketUpdateOne {
-	_u.mutation.RemoveSearchKeyIDs(ids...)
+// RemoveAPIKeyIDs removes the "api_keys" edge to ApiKey entities by IDs.
+func (_u *BucketUpdateOne) RemoveAPIKeyIDs(ids ...uuid.UUID) *BucketUpdateOne {
+	_u.mutation.RemoveAPIKeyIDs(ids...)
 	return _u
 }
 
-// RemoveSearchKeys removes "search_keys" edges to SearchKey entities.
-func (_u *BucketUpdateOne) RemoveSearchKeys(v ...*SearchKey) *BucketUpdateOne {
+// RemoveAPIKeys removes "api_keys" edges to ApiKey entities.
+func (_u *BucketUpdateOne) RemoveAPIKeys(v ...*ApiKey) *BucketUpdateOne {
 	ids := make([]uuid.UUID, len(v))
 	for i := range v {
 		ids[i] = v[i].ID
 	}
-	return _u.RemoveSearchKeyIDs(ids...)
+	return _u.RemoveAPIKeyIDs(ids...)
 }
 
 // ClearSearches clears all "searches" edges to the Search entity.
@@ -653,6 +824,33 @@ func (_u *BucketUpdateOne) RemoveSearches(v ...*Search) *BucketUpdateOne {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveSearchIDs(ids...)
+}
+
+// ClearTerms clears all "terms" edges to the BucketTerm entity.
+func (_u *BucketUpdateOne) ClearTerms() *BucketUpdateOne {
+	_u.mutation.ClearTerms()
+	return _u
+}
+
+// RemoveTermIDs removes the "terms" edge to BucketTerm entities by IDs.
+func (_u *BucketUpdateOne) RemoveTermIDs(ids ...int) *BucketUpdateOne {
+	_u.mutation.RemoveTermIDs(ids...)
+	return _u
+}
+
+// RemoveTerms removes "terms" edges to BucketTerm entities.
+func (_u *BucketUpdateOne) RemoveTerms(v ...*BucketTerm) *BucketUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveTermIDs(ids...)
+}
+
+// ClearIndexStats clears the "index_stats" edge to the BucketIndexStats entity.
+func (_u *BucketUpdateOne) ClearIndexStats() *BucketUpdateOne {
+	_u.mutation.ClearIndexStats()
+	return _u
 }
 
 // ClearGroup clears the "group" edge to the Group entity.
@@ -812,28 +1010,28 @@ func (_u *BucketUpdateOne) sqlSave(ctx context.Context) (_node *Bucket, err erro
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
-	if _u.mutation.SearchKeysCleared() {
+	if _u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
 			Inverse: false,
-			Table:   bucket.SearchKeysTable,
-			Columns: []string{bucket.SearchKeysColumn},
+			Table:   bucket.APIKeysTable,
+			Columns: []string{bucket.APIKeysColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID),
+				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
 	}
-	if nodes := _u.mutation.RemovedSearchKeysIDs(); len(nodes) > 0 && !_u.mutation.SearchKeysCleared() {
+	if nodes := _u.mutation.RemovedAPIKeysIDs(); len(nodes) > 0 && !_u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
 			Inverse: false,
-			Table:   bucket.SearchKeysTable,
-			Columns: []string{bucket.SearchKeysColumn},
+			Table:   bucket.APIKeysTable,
+			Columns: []string{bucket.APIKeysColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID),
+				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -841,15 +1039,15 @@ func (_u *BucketUpdateOne) sqlSave(ctx context.Context) (_node *Bucket, err erro
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
 	}
-	if nodes := _u.mutation.SearchKeysIDs(); len(nodes) > 0 {
+	if nodes := _u.mutation.APIKeysIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
 			Inverse: false,
-			Table:   bucket.SearchKeysTable,
-			Columns: []string{bucket.SearchKeysColumn},
+			Table:   bucket.APIKeysTable,
+			Columns: []string{bucket.APIKeysColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID),
+				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -895,6 +1093,80 @@ func (_u *BucketUpdateOne) sqlSave(ctx context.Context) (_node *Bucket, err erro
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.TermsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   bucket.TermsTable,
+			Columns: []string{bucket.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketterm.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedTermsIDs(); len(nodes) > 0 && !_u.mutation.TermsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   bucket.TermsTable,
+			Columns: []string{bucket.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketterm.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.TermsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   bucket.TermsTable,
+			Columns: []string{bucket.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketterm.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.IndexStatsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   bucket.IndexStatsTable,
+			Columns: []string{bucket.IndexStatsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketindexstats.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.IndexStatsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   bucket.IndexStatsTable,
+			Columns: []string{bucket.IndexStatsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketindexstats.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

@@ -3,8 +3,8 @@
 package ent
 
 import (
+	"archio/internal/ent/chunkterm"
 	"archio/internal/ent/predicate"
-	"archio/internal/ent/searchkey"
 	"context"
 
 	"entgo.io/ent/dialect/sql"
@@ -12,26 +12,26 @@ import (
 	"entgo.io/ent/schema/field"
 )
 
-// SearchKeyDelete is the builder for deleting a SearchKey entity.
-type SearchKeyDelete struct {
+// ChunkTermDelete is the builder for deleting a ChunkTerm entity.
+type ChunkTermDelete struct {
 	config
 	hooks    []Hook
-	mutation *SearchKeyMutation
+	mutation *ChunkTermMutation
 }
 
-// Where appends a list predicates to the SearchKeyDelete builder.
-func (_d *SearchKeyDelete) Where(ps ...predicate.SearchKey) *SearchKeyDelete {
+// Where appends a list predicates to the ChunkTermDelete builder.
+func (_d *ChunkTermDelete) Where(ps ...predicate.ChunkTerm) *ChunkTermDelete {
 	_d.mutation.Where(ps...)
 	return _d
 }
 
 // Exec executes the deletion query and returns how many vertices were deleted.
-func (_d *SearchKeyDelete) Exec(ctx context.Context) (int, error) {
+func (_d *ChunkTermDelete) Exec(ctx context.Context) (int, error) {
 	return withHooks(ctx, _d.sqlExec, _d.mutation, _d.hooks)
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_d *SearchKeyDelete) ExecX(ctx context.Context) int {
+func (_d *ChunkTermDelete) ExecX(ctx context.Context) int {
 	n, err := _d.Exec(ctx)
 	if err != nil {
 		panic(err)
@@ -39,8 +39,8 @@ func (_d *SearchKeyDelete) ExecX(ctx context.Context) int {
 	return n
 }
 
-func (_d *SearchKeyDelete) sqlExec(ctx context.Context) (int, error) {
-	_spec := sqlgraph.NewDeleteSpec(searchkey.Table, sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID))
+func (_d *ChunkTermDelete) sqlExec(ctx context.Context) (int, error) {
+	_spec := sqlgraph.NewDeleteSpec(chunkterm.Table, sqlgraph.NewFieldSpec(chunkterm.FieldID, field.TypeInt))
 	if ps := _d.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -56,32 +56,32 @@ func (_d *SearchKeyDelete) sqlExec(ctx context.Context) (int, error) {
 	return affected, err
 }
 
-// SearchKeyDeleteOne is the builder for deleting a single SearchKey entity.
-type SearchKeyDeleteOne struct {
-	_d *SearchKeyDelete
+// ChunkTermDeleteOne is the builder for deleting a single ChunkTerm entity.
+type ChunkTermDeleteOne struct {
+	_d *ChunkTermDelete
 }
 
-// Where appends a list predicates to the SearchKeyDelete builder.
-func (_d *SearchKeyDeleteOne) Where(ps ...predicate.SearchKey) *SearchKeyDeleteOne {
+// Where appends a list predicates to the ChunkTermDelete builder.
+func (_d *ChunkTermDeleteOne) Where(ps ...predicate.ChunkTerm) *ChunkTermDeleteOne {
 	_d._d.mutation.Where(ps...)
 	return _d
 }
 
 // Exec executes the deletion query.
-func (_d *SearchKeyDeleteOne) Exec(ctx context.Context) error {
+func (_d *ChunkTermDeleteOne) Exec(ctx context.Context) error {
 	n, err := _d._d.Exec(ctx)
 	switch {
 	case err != nil:
 		return err
 	case n == 0:
-		return &NotFoundError{searchkey.Label}
+		return &NotFoundError{chunkterm.Label}
 	default:
 		return nil
 	}
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_d *SearchKeyDeleteOne) ExecX(ctx context.Context) {
+func (_d *ChunkTermDeleteOne) ExecX(ctx context.Context) {
 	if err := _d.Exec(ctx); err != nil {
 		panic(err)
 	}

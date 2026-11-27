@@ -388,21 +388,21 @@ func HasObjectsWith(preds ...predicate.Object) predicate.Bucket {
 	})
 }
 
-// HasSearchKeys applies the HasEdge predicate on the "search_keys" edge.
-func HasSearchKeys() predicate.Bucket {
+// HasAPIKeys applies the HasEdge predicate on the "api_keys" edge.
+func HasAPIKeys() predicate.Bucket {
 	return predicate.Bucket(func(s *sql.Selector) {
 		step := sqlgraph.NewStep(
 			sqlgraph.From(Table, FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, SearchKeysTable, SearchKeysColumn),
+			sqlgraph.Edge(sqlgraph.O2M, false, APIKeysTable, APIKeysColumn),
 		)
 		sqlgraph.HasNeighbors(s, step)
 	})
 }
 
-// HasSearchKeysWith applies the HasEdge predicate on the "search_keys" edge with a given conditions (other predicates).
-func HasSearchKeysWith(preds ...predicate.SearchKey) predicate.Bucket {
+// HasAPIKeysWith applies the HasEdge predicate on the "api_keys" edge with a given conditions (other predicates).
+func HasAPIKeysWith(preds ...predicate.ApiKey) predicate.Bucket {
 	return predicate.Bucket(func(s *sql.Selector) {
-		step := newSearchKeysStep()
+		step := newAPIKeysStep()
 		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
 			for _, p := range preds {
 				p(s)
@@ -426,6 +426,52 @@ func HasSearches() predicate.Bucket {
 func HasSearchesWith(preds ...predicate.Search) predicate.Bucket {
 	return predicate.Bucket(func(s *sql.Selector) {
 		step := newSearchesStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasTerms applies the HasEdge predicate on the "terms" edge.
+func HasTerms() predicate.Bucket {
+	return predicate.Bucket(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, TermsTable, TermsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasTermsWith applies the HasEdge predicate on the "terms" edge with a given conditions (other predicates).
+func HasTermsWith(preds ...predicate.BucketTerm) predicate.Bucket {
+	return predicate.Bucket(func(s *sql.Selector) {
+		step := newTermsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasIndexStats applies the HasEdge predicate on the "index_stats" edge.
+func HasIndexStats() predicate.Bucket {
+	return predicate.Bucket(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, IndexStatsTable, IndexStatsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasIndexStatsWith applies the HasEdge predicate on the "index_stats" edge with a given conditions (other predicates).
+func HasIndexStatsWith(preds ...predicate.BucketIndexStats) predicate.Bucket {
+	return predicate.Bucket(func(s *sql.Selector) {
+		step := newIndexStatsStep()
 		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
 			for _, p := range preds {
 				p(s)

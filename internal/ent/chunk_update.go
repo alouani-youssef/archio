@@ -5,6 +5,7 @@ package ent
 import (
 	"archio/internal/chunkquality"
 	"archio/internal/ent/chunk"
+	"archio/internal/ent/chunkterm"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/predicate"
 	"context"
@@ -141,6 +142,33 @@ func (_u *ChunkUpdate) ClearQualityReasons() *ChunkUpdate {
 	return _u
 }
 
+// SetTermCount sets the "term_count" field.
+func (_u *ChunkUpdate) SetTermCount(v int) *ChunkUpdate {
+	_u.mutation.ResetTermCount()
+	_u.mutation.SetTermCount(v)
+	return _u
+}
+
+// SetNillableTermCount sets the "term_count" field if the given value is not nil.
+func (_u *ChunkUpdate) SetNillableTermCount(v *int) *ChunkUpdate {
+	if v != nil {
+		_u.SetTermCount(*v)
+	}
+	return _u
+}
+
+// AddTermCount adds value to the "term_count" field.
+func (_u *ChunkUpdate) AddTermCount(v int) *ChunkUpdate {
+	_u.mutation.AddTermCount(v)
+	return _u
+}
+
+// ClearTermCount clears the value of the "term_count" field.
+func (_u *ChunkUpdate) ClearTermCount() *ChunkUpdate {
+	_u.mutation.ClearTermCount()
+	return _u
+}
+
 // SetEmbedding sets the "embedding" field.
 func (_u *ChunkUpdate) SetEmbedding(v *pgvector.Vector) *ChunkUpdate {
 	_u.mutation.SetEmbedding(v)
@@ -164,6 +192,21 @@ func (_u *ChunkUpdate) SetVersion(v *ObjectVersion) *ChunkUpdate {
 	return _u.SetVersionID(v.ID)
 }
 
+// AddTermIDs adds the "terms" edge to the ChunkTerm entity by IDs.
+func (_u *ChunkUpdate) AddTermIDs(ids ...int) *ChunkUpdate {
+	_u.mutation.AddTermIDs(ids...)
+	return _u
+}
+
+// AddTerms adds the "terms" edges to the ChunkTerm entity.
+func (_u *ChunkUpdate) AddTerms(v ...*ChunkTerm) *ChunkUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddTermIDs(ids...)
+}
+
 // Mutation returns the ChunkMutation object of the builder.
 func (_u *ChunkUpdate) Mutation() *ChunkMutation {
 	return _u.mutation
@@ -173,6 +216,27 @@ func (_u *ChunkUpdate) Mutation() *ChunkMutation {
 func (_u *ChunkUpdate) ClearVersion() *ChunkUpdate {
 	_u.mutation.ClearVersion()
 	return _u
+}
+
+// ClearTerms clears all "terms" edges to the ChunkTerm entity.
+func (_u *ChunkUpdate) ClearTerms() *ChunkUpdate {
+	_u.mutation.ClearTerms()
+	return _u
+}
+
+// RemoveTermIDs removes the "terms" edge to ChunkTerm entities by IDs.
+func (_u *ChunkUpdate) RemoveTermIDs(ids ...int) *ChunkUpdate {
+	_u.mutation.RemoveTermIDs(ids...)
+	return _u
+}
+
+// RemoveTerms removes "terms" edges to ChunkTerm entities.
+func (_u *ChunkUpdate) RemoveTerms(v ...*ChunkTerm) *ChunkUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveTermIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -217,6 +281,11 @@ func (_u *ChunkUpdate) check() error {
 	if v, ok := _u.mutation.Quality(); ok {
 		if err := chunk.QualityValidator(v); err != nil {
 			return &ValidationError{Name: "quality", err: fmt.Errorf(`ent: validator failed for field "Chunk.quality": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TermCount(); ok {
+		if err := chunk.TermCountValidator(v); err != nil {
+			return &ValidationError{Name: "term_count", err: fmt.Errorf(`ent: validator failed for field "Chunk.term_count": %w`, err)}
 		}
 	}
 	if _u.mutation.VersionCleared() && len(_u.mutation.VersionIDs()) > 0 {
@@ -285,6 +354,15 @@ func (_u *ChunkUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.QualityReasonsCleared() {
 		_spec.ClearField(chunk.FieldQualityReasons, field.TypeJSON)
 	}
+	if value, ok := _u.mutation.TermCount(); ok {
+		_spec.SetField(chunk.FieldTermCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedTermCount(); ok {
+		_spec.AddField(chunk.FieldTermCount, field.TypeInt, value)
+	}
+	if _u.mutation.TermCountCleared() {
+		_spec.ClearField(chunk.FieldTermCount, field.TypeInt)
+	}
 	if value, ok := _u.mutation.Embedding(); ok {
 		_spec.SetField(chunk.FieldEmbedding, field.TypeOther, value)
 	}
@@ -313,6 +391,51 @@ func (_u *ChunkUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.TermsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   chunk.TermsTable,
+			Columns: []string{chunk.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunkterm.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedTermsIDs(); len(nodes) > 0 && !_u.mutation.TermsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   chunk.TermsTable,
+			Columns: []string{chunk.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunkterm.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.TermsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   chunk.TermsTable,
+			Columns: []string{chunk.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunkterm.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
@@ -449,6 +572,33 @@ func (_u *ChunkUpdateOne) ClearQualityReasons() *ChunkUpdateOne {
 	return _u
 }
 
+// SetTermCount sets the "term_count" field.
+func (_u *ChunkUpdateOne) SetTermCount(v int) *ChunkUpdateOne {
+	_u.mutation.ResetTermCount()
+	_u.mutation.SetTermCount(v)
+	return _u
+}
+
+// SetNillableTermCount sets the "term_count" field if the given value is not nil.
+func (_u *ChunkUpdateOne) SetNillableTermCount(v *int) *ChunkUpdateOne {
+	if v != nil {
+		_u.SetTermCount(*v)
+	}
+	return _u
+}
+
+// AddTermCount adds value to the "term_count" field.
+func (_u *ChunkUpdateOne) AddTermCount(v int) *ChunkUpdateOne {
+	_u.mutation.AddTermCount(v)
+	return _u
+}
+
+// ClearTermCount clears the value of the "term_count" field.
+func (_u *ChunkUpdateOne) ClearTermCount() *ChunkUpdateOne {
+	_u.mutation.ClearTermCount()
+	return _u
+}
+
 // SetEmbedding sets the "embedding" field.
 func (_u *ChunkUpdateOne) SetEmbedding(v *pgvector.Vector) *ChunkUpdateOne {
 	_u.mutation.SetEmbedding(v)
@@ -472,6 +622,21 @@ func (_u *ChunkUpdateOne) SetVersion(v *ObjectVersion) *ChunkUpdateOne {
 	return _u.SetVersionID(v.ID)
 }
 
+// AddTermIDs adds the "terms" edge to the ChunkTerm entity by IDs.
+func (_u *ChunkUpdateOne) AddTermIDs(ids ...int) *ChunkUpdateOne {
+	_u.mutation.AddTermIDs(ids...)
+	return _u
+}
+
+// AddTerms adds the "terms" edges to the ChunkTerm entity.
+func (_u *ChunkUpdateOne) AddTerms(v ...*ChunkTerm) *ChunkUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddTermIDs(ids...)
+}
+
 // Mutation returns the ChunkMutation object of the builder.
 func (_u *ChunkUpdateOne) Mutation() *ChunkMutation {
 	return _u.mutation
@@ -481,6 +646,27 @@ func (_u *ChunkUpdateOne) Mutation() *ChunkMutation {
 func (_u *ChunkUpdateOne) ClearVersion() *ChunkUpdateOne {
 	_u.mutation.ClearVersion()
 	return _u
+}
+
+// ClearTerms clears all "terms" edges to the ChunkTerm entity.
+func (_u *ChunkUpdateOne) ClearTerms() *ChunkUpdateOne {
+	_u.mutation.ClearTerms()
+	return _u
+}
+
+// RemoveTermIDs removes the "terms" edge to ChunkTerm entities by IDs.
+func (_u *ChunkUpdateOne) RemoveTermIDs(ids ...int) *ChunkUpdateOne {
+	_u.mutation.RemoveTermIDs(ids...)
+	return _u
+}
+
+// RemoveTerms removes "terms" edges to ChunkTerm entities.
+func (_u *ChunkUpdateOne) RemoveTerms(v ...*ChunkTerm) *ChunkUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveTermIDs(ids...)
 }
 
 // Where appends a list predicates to the ChunkUpdate builder.
@@ -538,6 +724,11 @@ func (_u *ChunkUpdateOne) check() error {
 	if v, ok := _u.mutation.Quality(); ok {
 		if err := chunk.QualityValidator(v); err != nil {
 			return &ValidationError{Name: "quality", err: fmt.Errorf(`ent: validator failed for field "Chunk.quality": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.TermCount(); ok {
+		if err := chunk.TermCountValidator(v); err != nil {
+			return &ValidationError{Name: "term_count", err: fmt.Errorf(`ent: validator failed for field "Chunk.term_count": %w`, err)}
 		}
 	}
 	if _u.mutation.VersionCleared() && len(_u.mutation.VersionIDs()) > 0 {
@@ -623,6 +814,15 @@ func (_u *ChunkUpdateOne) sqlSave(ctx context.Context) (_node *Chunk, err error)
 	if _u.mutation.QualityReasonsCleared() {
 		_spec.ClearField(chunk.FieldQualityReasons, field.TypeJSON)
 	}
+	if value, ok := _u.mutation.TermCount(); ok {
+		_spec.SetField(chunk.FieldTermCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedTermCount(); ok {
+		_spec.AddField(chunk.FieldTermCount, field.TypeInt, value)
+	}
+	if _u.mutation.TermCountCleared() {
+		_spec.ClearField(chunk.FieldTermCount, field.TypeInt)
+	}
 	if value, ok := _u.mutation.Embedding(); ok {
 		_spec.SetField(chunk.FieldEmbedding, field.TypeOther, value)
 	}
@@ -651,6 +851,51 @@ func (_u *ChunkUpdateOne) sqlSave(ctx context.Context) (_node *Chunk, err error)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(objectversion.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.TermsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   chunk.TermsTable,
+			Columns: []string{chunk.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunkterm.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedTermsIDs(); len(nodes) > 0 && !_u.mutation.TermsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   chunk.TermsTable,
+			Columns: []string{chunk.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunkterm.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.TermsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   chunk.TermsTable,
+			Columns: []string{chunk.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunkterm.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

@@ -5,7 +5,10 @@ package ent
 import (
 	"archio/internal/ent/apikey"
 	"archio/internal/ent/bucket"
+	"archio/internal/ent/bucketindexstats"
+	"archio/internal/ent/bucketterm"
 	"archio/internal/ent/chunk"
+	"archio/internal/ent/chunkterm"
 	"archio/internal/ent/exactsearchvalue"
 	"archio/internal/ent/group"
 	"archio/internal/ent/metadata"
@@ -13,7 +16,6 @@ import (
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/search"
 	"archio/internal/ent/searchfeedback"
-	"archio/internal/ent/searchkey"
 	"archio/internal/ent/searchresult"
 	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
@@ -88,7 +90,10 @@ func checkColumn(t, c string) error {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			apikey.Table:            apikey.ValidColumn,
 			bucket.Table:            bucket.ValidColumn,
+			bucketindexstats.Table:  bucketindexstats.ValidColumn,
+			bucketterm.Table:        bucketterm.ValidColumn,
 			chunk.Table:             chunk.ValidColumn,
+			chunkterm.Table:         chunkterm.ValidColumn,
 			exactsearchvalue.Table:  exactsearchvalue.ValidColumn,
 			group.Table:             group.ValidColumn,
 			metadata.Table:          metadata.ValidColumn,
@@ -96,7 +101,6 @@ func checkColumn(t, c string) error {
 			objectversion.Table:     objectversion.ValidColumn,
 			search.Table:            search.ValidColumn,
 			searchfeedback.Table:    searchfeedback.ValidColumn,
-			searchkey.Table:         searchkey.ValidColumn,
 			searchresult.Table:      searchresult.ValidColumn,
 			versioncontent.Table:    versioncontent.ValidColumn,
 			versionprocessing.Table: versionprocessing.ValidColumn,

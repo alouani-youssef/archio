@@ -34,11 +34,9 @@ type Group struct {
 type GroupEdges struct {
 	// Buckets holds the value of the buckets edge.
 	Buckets []*Bucket `json:"buckets,omitempty"`
-	// APIKeys holds the value of the api_keys edge.
-	APIKeys []*ApiKey `json:"api_keys,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [2]bool
+	loadedTypes [1]bool
 }
 
 // BucketsOrErr returns the Buckets value or an error if the edge
@@ -48,15 +46,6 @@ func (e GroupEdges) BucketsOrErr() ([]*Bucket, error) {
 		return e.Buckets, nil
 	}
 	return nil, &NotLoadedError{edge: "buckets"}
-}
-
-// APIKeysOrErr returns the APIKeys value or an error if the edge
-// was not loaded in eager-loading.
-func (e GroupEdges) APIKeysOrErr() ([]*ApiKey, error) {
-	if e.loadedTypes[1] {
-		return e.APIKeys, nil
-	}
-	return nil, &NotLoadedError{edge: "api_keys"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -125,11 +114,6 @@ func (_m *Group) Value(name string) (ent.Value, error) {
 // QueryBuckets queries the "buckets" edge of the Group entity.
 func (_m *Group) QueryBuckets() *BucketQuery {
 	return NewGroupClient(_m.config).QueryBuckets(_m)
-}
-
-// QueryAPIKeys queries the "api_keys" edge of the Group entity.
-func (_m *Group) QueryAPIKeys() *ApiKeyQuery {
-	return NewGroupClient(_m.config).QueryAPIKeys(_m)
 }
 
 // Update returns a builder for updating this Group.

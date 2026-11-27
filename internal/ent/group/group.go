@@ -23,8 +23,6 @@ const (
 	FieldUpdatedAt = "updated_at"
 	// EdgeBuckets holds the string denoting the buckets edge name in mutations.
 	EdgeBuckets = "buckets"
-	// EdgeAPIKeys holds the string denoting the api_keys edge name in mutations.
-	EdgeAPIKeys = "api_keys"
 	// Table holds the table name of the group in the database.
 	Table = "groups"
 	// BucketsTable is the table that holds the buckets relation/edge.
@@ -34,13 +32,6 @@ const (
 	BucketsInverseTable = "buckets"
 	// BucketsColumn is the table column denoting the buckets relation/edge.
 	BucketsColumn = "group_buckets"
-	// APIKeysTable is the table that holds the api_keys relation/edge.
-	APIKeysTable = "api_keys"
-	// APIKeysInverseTable is the table name for the ApiKey entity.
-	// It exists in this package in order to avoid circular dependency with the "apikey" package.
-	APIKeysInverseTable = "api_keys"
-	// APIKeysColumn is the table column denoting the api_keys relation/edge.
-	APIKeysColumn = "group_api_keys"
 )
 
 // Columns holds all SQL columns for group fields.
@@ -110,31 +101,10 @@ func ByBuckets(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newBucketsStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
-
-// ByAPIKeysCount orders the results by api_keys count.
-func ByAPIKeysCount(opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborsCount(s, newAPIKeysStep(), opts...)
-	}
-}
-
-// ByAPIKeys orders the results by api_keys terms.
-func ByAPIKeys(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newAPIKeysStep(), append([]sql.OrderTerm{term}, terms...)...)
-	}
-}
 func newBucketsStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(BucketsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, BucketsTable, BucketsColumn),
-	)
-}
-func newAPIKeysStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(APIKeysInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.O2M, false, APIKeysTable, APIKeysColumn),
 	)
 }

@@ -3,11 +3,11 @@
 package ent
 
 import (
+	"archio/internal/ent/apikey"
 	"archio/internal/ent/bucket"
 	"archio/internal/ent/predicate"
 	"archio/internal/ent/search"
 	"archio/internal/ent/searchfeedback"
-	"archio/internal/ent/searchkey"
 	"archio/internal/ent/searchresult"
 	"context"
 	"database/sql/driver"
@@ -25,16 +25,16 @@ import (
 // SearchQuery is the builder for querying Search entities.
 type SearchQuery struct {
 	config
-	ctx           *QueryContext
-	order         []search.OrderOption
-	inters        []Interceptor
-	predicates    []predicate.Search
-	withBucket    *BucketQuery
-	withSearchKey *SearchKeyQuery
-	withResults   *SearchResultQuery
-	withFeedback  *SearchFeedbackQuery
-	withFKs       bool
-	modifiers     []func(*sql.Selector)
+	ctx          *QueryContext
+	order        []search.OrderOption
+	inters       []Interceptor
+	predicates   []predicate.Search
+	withBucket   *BucketQuery
+	withAPIKey   *ApiKeyQuery
+	withResults  *SearchResultQuery
+	withFeedback *SearchFeedbackQuery
+	withFKs      bool
+	modifiers    []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -93,9 +93,9 @@ func (_q *SearchQuery) QueryBucket() *BucketQuery {
 	return query
 }
 
-// QuerySearchKey chains the current query on the "search_key" edge.
-func (_q *SearchQuery) QuerySearchKey() *SearchKeyQuery {
-	query := (&SearchKeyClient{config: _q.config}).Query()
+// QueryAPIKey chains the current query on the "api_key" edge.
+func (_q *SearchQuery) QueryAPIKey() *ApiKeyQuery {
+	query := (&ApiKeyClient{config: _q.config}).Query()
 	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
 		if err := _q.prepareQuery(ctx); err != nil {
 			return nil, err
@@ -106,8 +106,8 @@ func (_q *SearchQuery) QuerySearchKey() *SearchKeyQuery {
 		}
 		step := sqlgraph.NewStep(
 			sqlgraph.From(search.Table, search.FieldID, selector),
-			sqlgraph.To(searchkey.Table, searchkey.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, search.SearchKeyTable, search.SearchKeyColumn),
+			sqlgraph.To(apikey.Table, apikey.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, search.APIKeyTable, search.APIKeyColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -346,15 +346,15 @@ func (_q *SearchQuery) Clone() *SearchQuery {
 		return nil
 	}
 	return &SearchQuery{
-		config:        _q.config,
-		ctx:           _q.ctx.Clone(),
-		order:         append([]search.OrderOption{}, _q.order...),
-		inters:        append([]Interceptor{}, _q.inters...),
-		predicates:    append([]predicate.Search{}, _q.predicates...),
-		withBucket:    _q.withBucket.Clone(),
-		withSearchKey: _q.withSearchKey.Clone(),
-		withResults:   _q.withResults.Clone(),
-		withFeedback:  _q.withFeedback.Clone(),
+		config:       _q.config,
+		ctx:          _q.ctx.Clone(),
+		order:        append([]search.OrderOption{}, _q.order...),
+		inters:       append([]Interceptor{}, _q.inters...),
+		predicates:   append([]predicate.Search{}, _q.predicates...),
+		withBucket:   _q.withBucket.Clone(),
+		withAPIKey:   _q.withAPIKey.Clone(),
+		withResults:  _q.withResults.Clone(),
+		withFeedback: _q.withFeedback.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -372,14 +372,14 @@ func (_q *SearchQuery) WithBucket(opts ...func(*BucketQuery)) *SearchQuery {
 	return _q
 }
 
-// WithSearchKey tells the query-builder to eager-load the nodes that are connected to
-// the "search_key" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *SearchQuery) WithSearchKey(opts ...func(*SearchKeyQuery)) *SearchQuery {
-	query := (&SearchKeyClient{config: _q.config}).Query()
+// WithAPIKey tells the query-builder to eager-load the nodes that are connected to
+// the "api_key" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *SearchQuery) WithAPIKey(opts ...func(*ApiKeyQuery)) *SearchQuery {
+	query := (&ApiKeyClient{config: _q.config}).Query()
 	for _, opt := range opts {
 		opt(query)
 	}
-	_q.withSearchKey = query
+	_q.withAPIKey = query
 	return _q
 }
 
@@ -486,12 +486,12 @@ func (_q *SearchQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Searc
 		_spec       = _q.querySpec()
 		loadedTypes = [4]bool{
 			_q.withBucket != nil,
-			_q.withSearchKey != nil,
+			_q.withAPIKey != nil,
 			_q.withResults != nil,
 			_q.withFeedback != nil,
 		}
 	)
-	if _q.withSearchKey != nil {
+	if _q.withAPIKey != nil {
 		withFKs = true
 	}
 	if withFKs {
@@ -524,9 +524,9 @@ func (_q *SearchQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Searc
 			return nil, err
 		}
 	}
-	if query := _q.withSearchKey; query != nil {
-		if err := _q.loadSearchKey(ctx, query, nodes, nil,
-			func(n *Search, e *SearchKey) { n.Edges.SearchKey = e }); err != nil {
+	if query := _q.withAPIKey; query != nil {
+		if err := _q.loadAPIKey(ctx, query, nodes, nil,
+			func(n *Search, e *ApiKey) { n.Edges.APIKey = e }); err != nil {
 			return nil, err
 		}
 	}
@@ -576,14 +576,14 @@ func (_q *SearchQuery) loadBucket(ctx context.Context, query *BucketQuery, nodes
 	}
 	return nil
 }
-func (_q *SearchQuery) loadSearchKey(ctx context.Context, query *SearchKeyQuery, nodes []*Search, init func(*Search), assign func(*Search, *SearchKey)) error {
+func (_q *SearchQuery) loadAPIKey(ctx context.Context, query *ApiKeyQuery, nodes []*Search, init func(*Search), assign func(*Search, *ApiKey)) error {
 	ids := make([]uuid.UUID, 0, len(nodes))
 	nodeids := make(map[uuid.UUID][]*Search)
 	for i := range nodes {
-		if nodes[i].search_key_searches == nil {
+		if nodes[i].api_key_searches == nil {
 			continue
 		}
-		fk := *nodes[i].search_key_searches
+		fk := *nodes[i].api_key_searches
 		if _, ok := nodeids[fk]; !ok {
 			ids = append(ids, fk)
 		}
@@ -592,7 +592,7 @@ func (_q *SearchQuery) loadSearchKey(ctx context.Context, query *SearchKeyQuery,
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(searchkey.IDIn(ids...))
+	query.Where(apikey.IDIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -600,7 +600,7 @@ func (_q *SearchQuery) loadSearchKey(ctx context.Context, query *SearchKeyQuery,
 	for _, n := range neighbors {
 		nodes, ok := nodeids[n.ID]
 		if !ok {
-			return fmt.Errorf(`unexpected foreign-key "search_key_searches" returned %v`, n.ID)
+			return fmt.Errorf(`unexpected foreign-key "api_key_searches" returned %v`, n.ID)
 		}
 		for i := range nodes {
 			assign(nodes[i], n)

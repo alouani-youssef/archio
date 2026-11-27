@@ -33,14 +33,28 @@ import (
 
 const helloSHA = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
 
-// fakeAuth injects the group named by the X-Group header.
+// fakeAuth injects the API key principal carried by the X-Key header, as
+// set by keyHeader.
 func fakeAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if g := r.Header.Get("X-Group"); g != "" {
-			r = r.WithContext(auth.WithGroup(r.Context(), uuid.MustParse(g)))
+		if k := r.Header.Get("X-Key"); k != "" {
+			parts := strings.SplitN(k, "|", 3)
+			id, _ := strconv.Atoi(parts[1])
+			r = r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{
+				GroupID: uuid.MustParse(parts[0]), BucketID: id, BucketName: parts[2]}))
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// keyHeader encodes the principal of an API key of bucket b in group g.
+func keyHeader(g *ent.Group, b *ent.Bucket) string {
+	return g.ID.String() + "|" + strconv.Itoa(b.ID) + "|" + b.Name
+}
+
+// principal is the API key principal of bucket b in group g.
+func principal(g *ent.Group, b *ent.Bucket) auth.Principal {
+	return auth.Principal{GroupID: g.ID, BucketID: b.ID, BucketName: b.Name}
 }
 
 type published struct {
@@ -69,6 +83,7 @@ type env struct {
 	a, b   *ent.Group
 	bkt    *ent.Bucket // belongs to a
 	other  *ent.Bucket // belongs to b
+	keys   map[*ent.Group]string
 }
 
 type option func(*Deps)
@@ -103,6 +118,8 @@ func setup(t *testing.T, opts ...option) *env {
 	if e.other, err = client.Bucket.Create().SetName(testutil.Unique("bkt")).SetGroup(e.b).Save(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// Each group's key is scoped to the group's bucket.
+	e.keys = map[*ent.Group]string{e.a: keyHeader(e.a, e.bkt), e.b: keyHeader(e.b, e.other)}
 	t.Cleanup(func() {
 		for _, b := range []*ent.Bucket{e.bkt, e.other} {
 			inBucket := object.HasBucketWith(bucket.ID(b.ID))
@@ -122,6 +139,8 @@ func objectURL(bucketName, key string) string {
 	return "/v1/buckets/" + bucketName + "/objects/" + key
 }
 
+// request sends a request with the API key of group g's bucket (none when g
+// is nil).
 func (e *env) request(g *ent.Group, method, target string, body io.Reader, header http.Header) *httptest.ResponseRecorder {
 	if body == nil {
 		body = http.NoBody
@@ -131,7 +150,7 @@ func (e *env) request(g *ent.Group, method, target string, body io.Reader, heade
 		req.Header[k] = v
 	}
 	if g != nil {
-		req.Header.Set("X-Group", g.ID.String())
+		req.Header.Set("X-Key", e.keys[g])
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
@@ -421,6 +440,31 @@ func TestUpload_OtherGroupBucket(t *testing.T) {
 	}
 }
 
+// A key of one bucket cannot reach another bucket of the same group.
+func TestSameGroupOtherBucket_Is404(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	sibling := e.client.Bucket.Create().SetName(testutil.Unique("bkt")).SetGroup(e.a).SaveX(ctx)
+	t.Cleanup(func() {
+		_, _ = e.client.Object.Delete().Where(object.HasBucketWith(bucket.ID(sibling.ID))).Exec(ctx)
+		_ = e.client.Bucket.DeleteOne(sibling).Exec(ctx)
+	})
+	for _, c := range []struct{ method, target string }{
+		{"PUT", objectURL(sibling.Name, "k")},
+		{"GET", "/v1/buckets/" + sibling.Name + "/objects"},
+		{"GET", "/v1/buckets/" + sibling.Name + "/versions/k"},
+		{"DELETE", objectURL(sibling.Name, "k")},
+	} {
+		rec := e.request(e.a, c.method, c.target, strings.NewReader("x"), nil)
+		if rec.Code != 404 || errCode(t, rec) != "bucket_not_found" {
+			t.Fatalf("%s %s: %d %s", c.method, c.target, rec.Code, rec.Body)
+		}
+	}
+	if n := e.client.Object.Query().Where(object.HasBucketWith(bucket.ID(sibling.ID))).CountX(ctx); n != 0 {
+		t.Fatalf("sibling bucket got %d objects", n)
+	}
+}
+
 func TestOtherGroupBucket_ListVersionsDeleteAre404(t *testing.T) {
 	e := setup(t)
 	mustPut(t, e, "k", "one", "")
@@ -588,7 +632,7 @@ func TestUpload_AmbiguousCommitKeepsBlob(t *testing.T) {
 		storage:   st,
 		publisher: e.pub,
 	}
-	ctx := auth.WithGroup(context.Background(), e.a.ID)
+	ctx := auth.WithPrincipal(context.Background(), principal(e.a, e.bkt))
 	if _, err := svc.upload(ctx, e.bkt.Name, "k", "", strings.NewReader("hello")); err == nil {
 		t.Fatal("upload reported success after a commit error")
 	}
@@ -608,7 +652,7 @@ func TestUpload_ClientCancelDuringDBStillCommits(t *testing.T) {
 	// the DB transaction starts.
 	body := &cancelOnEOF{r: strings.NewReader("hello"), cancel: cancel}
 	req := httptest.NewRequest("PUT", objectURL(e.bkt.Name, "k"), body).WithContext(ctx)
-	req.Header.Set("X-Group", e.a.ID.String())
+	req.Header.Set("X-Key", e.keys[e.a])
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
 	if rec.Code != 201 {

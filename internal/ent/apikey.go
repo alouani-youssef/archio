@@ -4,7 +4,7 @@ package ent
 
 import (
 	"archio/internal/ent/apikey"
-	"archio/internal/ent/group"
+	"archio/internal/ent/bucket"
 	"fmt"
 	"strings"
 	"time"
@@ -33,29 +33,40 @@ type ApiKey struct {
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ApiKeyQuery when eager-loading is set.
-	Edges          ApiKeyEdges `json:"edges"`
-	group_api_keys *uuid.UUID
-	selectValues   sql.SelectValues
+	Edges           ApiKeyEdges `json:"edges"`
+	bucket_api_keys *int
+	selectValues    sql.SelectValues
 }
 
 // ApiKeyEdges holds the relations/edges for other nodes in the graph.
 type ApiKeyEdges struct {
-	// Group holds the value of the group edge.
-	Group *Group `json:"group,omitempty"`
+	// Bucket holds the value of the bucket edge.
+	Bucket *Bucket `json:"bucket,omitempty"`
+	// Searches holds the value of the searches edge.
+	Searches []*Search `json:"searches,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [1]bool
+	loadedTypes [2]bool
 }
 
-// GroupOrErr returns the Group value or an error if the edge
+// BucketOrErr returns the Bucket value or an error if the edge
 // was not loaded in eager-loading, or loaded but was not found.
-func (e ApiKeyEdges) GroupOrErr() (*Group, error) {
-	if e.Group != nil {
-		return e.Group, nil
+func (e ApiKeyEdges) BucketOrErr() (*Bucket, error) {
+	if e.Bucket != nil {
+		return e.Bucket, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: group.Label}
+		return nil, &NotFoundError{label: bucket.Label}
 	}
-	return nil, &NotLoadedError{edge: "group"}
+	return nil, &NotLoadedError{edge: "bucket"}
+}
+
+// SearchesOrErr returns the Searches value or an error if the edge
+// was not loaded in eager-loading.
+func (e ApiKeyEdges) SearchesOrErr() ([]*Search, error) {
+	if e.loadedTypes[1] {
+		return e.Searches, nil
+	}
+	return nil, &NotLoadedError{edge: "searches"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -69,8 +80,8 @@ func (*ApiKey) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullTime)
 		case apikey.FieldID:
 			values[i] = new(uuid.UUID)
-		case apikey.ForeignKeys[0]: // group_api_keys
-			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
+		case apikey.ForeignKeys[0]: // bucket_api_keys
+			values[i] = new(sql.NullInt64)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -131,11 +142,11 @@ func (_m *ApiKey) assignValues(columns []string, values []any) error {
 				*_m.RevokedAt = value.Time
 			}
 		case apikey.ForeignKeys[0]:
-			if value, ok := values[i].(*sql.NullScanner); !ok {
-				return fmt.Errorf("unexpected type %T for field group_api_keys", values[i])
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for edge-field bucket_api_keys", value)
 			} else if value.Valid {
-				_m.group_api_keys = new(uuid.UUID)
-				*_m.group_api_keys = *value.S.(*uuid.UUID)
+				_m.bucket_api_keys = new(int)
+				*_m.bucket_api_keys = int(value.Int64)
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -150,9 +161,14 @@ func (_m *ApiKey) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
 }
 
-// QueryGroup queries the "group" edge of the ApiKey entity.
-func (_m *ApiKey) QueryGroup() *GroupQuery {
-	return NewApiKeyClient(_m.config).QueryGroup(_m)
+// QueryBucket queries the "bucket" edge of the ApiKey entity.
+func (_m *ApiKey) QueryBucket() *BucketQuery {
+	return NewApiKeyClient(_m.config).QueryBucket(_m)
+}
+
+// QuerySearches queries the "searches" edge of the ApiKey entity.
+func (_m *ApiKey) QuerySearches() *SearchQuery {
+	return NewApiKeyClient(_m.config).QuerySearches(_m)
 }
 
 // Update returns a builder for updating this ApiKey.

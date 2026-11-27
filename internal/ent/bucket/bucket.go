@@ -26,10 +26,14 @@ const (
 	FieldUpdatedAt = "updated_at"
 	// EdgeObjects holds the string denoting the objects edge name in mutations.
 	EdgeObjects = "objects"
-	// EdgeSearchKeys holds the string denoting the search_keys edge name in mutations.
-	EdgeSearchKeys = "search_keys"
+	// EdgeAPIKeys holds the string denoting the api_keys edge name in mutations.
+	EdgeAPIKeys = "api_keys"
 	// EdgeSearches holds the string denoting the searches edge name in mutations.
 	EdgeSearches = "searches"
+	// EdgeTerms holds the string denoting the terms edge name in mutations.
+	EdgeTerms = "terms"
+	// EdgeIndexStats holds the string denoting the index_stats edge name in mutations.
+	EdgeIndexStats = "index_stats"
 	// EdgeGroup holds the string denoting the group edge name in mutations.
 	EdgeGroup = "group"
 	// Table holds the table name of the bucket in the database.
@@ -41,13 +45,13 @@ const (
 	ObjectsInverseTable = "objects"
 	// ObjectsColumn is the table column denoting the objects relation/edge.
 	ObjectsColumn = "bucket_objects"
-	// SearchKeysTable is the table that holds the search_keys relation/edge.
-	SearchKeysTable = "search_keys"
-	// SearchKeysInverseTable is the table name for the SearchKey entity.
-	// It exists in this package in order to avoid circular dependency with the "searchkey" package.
-	SearchKeysInverseTable = "search_keys"
-	// SearchKeysColumn is the table column denoting the search_keys relation/edge.
-	SearchKeysColumn = "bucket_search_keys"
+	// APIKeysTable is the table that holds the api_keys relation/edge.
+	APIKeysTable = "api_keys"
+	// APIKeysInverseTable is the table name for the ApiKey entity.
+	// It exists in this package in order to avoid circular dependency with the "apikey" package.
+	APIKeysInverseTable = "api_keys"
+	// APIKeysColumn is the table column denoting the api_keys relation/edge.
+	APIKeysColumn = "bucket_api_keys"
 	// SearchesTable is the table that holds the searches relation/edge.
 	SearchesTable = "searches"
 	// SearchesInverseTable is the table name for the Search entity.
@@ -55,6 +59,20 @@ const (
 	SearchesInverseTable = "searches"
 	// SearchesColumn is the table column denoting the searches relation/edge.
 	SearchesColumn = "bucket_searches"
+	// TermsTable is the table that holds the terms relation/edge.
+	TermsTable = "bucket_terms"
+	// TermsInverseTable is the table name for the BucketTerm entity.
+	// It exists in this package in order to avoid circular dependency with the "bucketterm" package.
+	TermsInverseTable = "bucket_terms"
+	// TermsColumn is the table column denoting the terms relation/edge.
+	TermsColumn = "bucket_id"
+	// IndexStatsTable is the table that holds the index_stats relation/edge.
+	IndexStatsTable = "bucket_index_stats"
+	// IndexStatsInverseTable is the table name for the BucketIndexStats entity.
+	// It exists in this package in order to avoid circular dependency with the "bucketindexstats" package.
+	IndexStatsInverseTable = "bucket_index_stats"
+	// IndexStatsColumn is the table column denoting the index_stats relation/edge.
+	IndexStatsColumn = "bucket_id"
 	// GroupTable is the table that holds the group relation/edge.
 	GroupTable = "buckets"
 	// GroupInverseTable is the table name for the Group entity.
@@ -155,17 +173,17 @@ func ByObjects(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 	}
 }
 
-// BySearchKeysCount orders the results by search_keys count.
-func BySearchKeysCount(opts ...sql.OrderTermOption) OrderOption {
+// ByAPIKeysCount orders the results by api_keys count.
+func ByAPIKeysCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborsCount(s, newSearchKeysStep(), opts...)
+		sqlgraph.OrderByNeighborsCount(s, newAPIKeysStep(), opts...)
 	}
 }
 
-// BySearchKeys orders the results by search_keys terms.
-func BySearchKeys(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+// ByAPIKeys orders the results by api_keys terms.
+func ByAPIKeys(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newSearchKeysStep(), append([]sql.OrderTerm{term}, terms...)...)
+		sqlgraph.OrderByNeighborTerms(s, newAPIKeysStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
 
@@ -183,6 +201,27 @@ func BySearches(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 	}
 }
 
+// ByTermsCount orders the results by terms count.
+func ByTermsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newTermsStep(), opts...)
+	}
+}
+
+// ByTerms orders the results by terms terms.
+func ByTerms(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newTermsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByIndexStatsField orders the results by index_stats field.
+func ByIndexStatsField(field string, opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newIndexStatsStep(), sql.OrderByField(field, opts...))
+	}
+}
+
 // ByGroupField orders the results by group field.
 func ByGroupField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -196,11 +235,11 @@ func newObjectsStep() *sqlgraph.Step {
 		sqlgraph.Edge(sqlgraph.O2M, false, ObjectsTable, ObjectsColumn),
 	)
 }
-func newSearchKeysStep() *sqlgraph.Step {
+func newAPIKeysStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(SearchKeysInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.O2M, false, SearchKeysTable, SearchKeysColumn),
+		sqlgraph.To(APIKeysInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, APIKeysTable, APIKeysColumn),
 	)
 }
 func newSearchesStep() *sqlgraph.Step {
@@ -208,6 +247,20 @@ func newSearchesStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(SearchesInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, SearchesTable, SearchesColumn),
+	)
+}
+func newTermsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(TermsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, TermsTable, TermsColumn),
+	)
+}
+func newIndexStatsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(IndexStatsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2O, false, IndexStatsTable, IndexStatsColumn),
 	)
 }
 func newGroupStep() *sqlgraph.Step {

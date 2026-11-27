@@ -65,6 +65,11 @@ func Content(v string) predicate.Chunk {
 	return predicate.Chunk(sql.FieldEQ(FieldContent, v))
 }
 
+// TermCount applies equality check predicate on the "term_count" field. It's identical to TermCountEQ.
+func TermCount(v int) predicate.Chunk {
+	return predicate.Chunk(sql.FieldEQ(FieldTermCount, v))
+}
+
 // Embedding applies equality check predicate on the "embedding" field. It's identical to EmbeddingEQ.
 func Embedding(v *pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldEQ(FieldEmbedding, v))
@@ -235,6 +240,56 @@ func QualityReasonsNotNil() predicate.Chunk {
 	return predicate.Chunk(sql.FieldNotNull(FieldQualityReasons))
 }
 
+// TermCountEQ applies the EQ predicate on the "term_count" field.
+func TermCountEQ(v int) predicate.Chunk {
+	return predicate.Chunk(sql.FieldEQ(FieldTermCount, v))
+}
+
+// TermCountNEQ applies the NEQ predicate on the "term_count" field.
+func TermCountNEQ(v int) predicate.Chunk {
+	return predicate.Chunk(sql.FieldNEQ(FieldTermCount, v))
+}
+
+// TermCountIn applies the In predicate on the "term_count" field.
+func TermCountIn(vs ...int) predicate.Chunk {
+	return predicate.Chunk(sql.FieldIn(FieldTermCount, vs...))
+}
+
+// TermCountNotIn applies the NotIn predicate on the "term_count" field.
+func TermCountNotIn(vs ...int) predicate.Chunk {
+	return predicate.Chunk(sql.FieldNotIn(FieldTermCount, vs...))
+}
+
+// TermCountGT applies the GT predicate on the "term_count" field.
+func TermCountGT(v int) predicate.Chunk {
+	return predicate.Chunk(sql.FieldGT(FieldTermCount, v))
+}
+
+// TermCountGTE applies the GTE predicate on the "term_count" field.
+func TermCountGTE(v int) predicate.Chunk {
+	return predicate.Chunk(sql.FieldGTE(FieldTermCount, v))
+}
+
+// TermCountLT applies the LT predicate on the "term_count" field.
+func TermCountLT(v int) predicate.Chunk {
+	return predicate.Chunk(sql.FieldLT(FieldTermCount, v))
+}
+
+// TermCountLTE applies the LTE predicate on the "term_count" field.
+func TermCountLTE(v int) predicate.Chunk {
+	return predicate.Chunk(sql.FieldLTE(FieldTermCount, v))
+}
+
+// TermCountIsNil applies the IsNil predicate on the "term_count" field.
+func TermCountIsNil() predicate.Chunk {
+	return predicate.Chunk(sql.FieldIsNull(FieldTermCount))
+}
+
+// TermCountNotNil applies the NotNil predicate on the "term_count" field.
+func TermCountNotNil() predicate.Chunk {
+	return predicate.Chunk(sql.FieldNotNull(FieldTermCount))
+}
+
 // EmbeddingEQ applies the EQ predicate on the "embedding" field.
 func EmbeddingEQ(v *pgvector.Vector) predicate.Chunk {
 	return predicate.Chunk(sql.FieldEQ(FieldEmbedding, v))
@@ -300,6 +355,29 @@ func HasVersion() predicate.Chunk {
 func HasVersionWith(preds ...predicate.ObjectVersion) predicate.Chunk {
 	return predicate.Chunk(func(s *sql.Selector) {
 		step := newVersionStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasTerms applies the HasEdge predicate on the "terms" edge.
+func HasTerms() predicate.Chunk {
+	return predicate.Chunk(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, TermsTable, TermsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasTermsWith applies the HasEdge predicate on the "terms" edge with a given conditions (other predicates).
+func HasTermsWith(preds ...predicate.ChunkTerm) predicate.Chunk {
+	return predicate.Chunk(func(s *sql.Selector) {
+		step := newTermsStep()
 		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
 			for _, p := range preds {
 				p(s)

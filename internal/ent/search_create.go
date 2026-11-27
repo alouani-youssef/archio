@@ -3,10 +3,10 @@
 package ent
 
 import (
+	"archio/internal/ent/apikey"
 	"archio/internal/ent/bucket"
 	"archio/internal/ent/search"
 	"archio/internal/ent/searchfeedback"
-	"archio/internal/ent/searchkey"
 	"archio/internal/ent/searchresult"
 	"context"
 	"errors"
@@ -91,15 +91,15 @@ func (_c *SearchCreate) SetBucket(v *Bucket) *SearchCreate {
 	return _c.SetBucketID(v.ID)
 }
 
-// SetSearchKeyID sets the "search_key" edge to the SearchKey entity by ID.
-func (_c *SearchCreate) SetSearchKeyID(id uuid.UUID) *SearchCreate {
-	_c.mutation.SetSearchKeyID(id)
+// SetAPIKeyID sets the "api_key" edge to the ApiKey entity by ID.
+func (_c *SearchCreate) SetAPIKeyID(id uuid.UUID) *SearchCreate {
+	_c.mutation.SetAPIKeyID(id)
 	return _c
 }
 
-// SetSearchKey sets the "search_key" edge to the SearchKey entity.
-func (_c *SearchCreate) SetSearchKey(v *SearchKey) *SearchCreate {
-	return _c.SetSearchKeyID(v.ID)
+// SetAPIKey sets the "api_key" edge to the ApiKey entity.
+func (_c *SearchCreate) SetAPIKey(v *ApiKey) *SearchCreate {
+	return _c.SetAPIKeyID(v.ID)
 }
 
 // AddResultIDs adds the "results" edge to the SearchResult entity by IDs.
@@ -215,8 +215,8 @@ func (_c *SearchCreate) check() error {
 	if len(_c.mutation.BucketIDs()) == 0 {
 		return &ValidationError{Name: "bucket", err: errors.New(`ent: missing required edge "Search.bucket"`)}
 	}
-	if len(_c.mutation.SearchKeyIDs()) == 0 {
-		return &ValidationError{Name: "search_key", err: errors.New(`ent: missing required edge "Search.search_key"`)}
+	if len(_c.mutation.APIKeyIDs()) == 0 {
+		return &ValidationError{Name: "api_key", err: errors.New(`ent: missing required edge "Search.api_key"`)}
 	}
 	return nil
 }
@@ -291,21 +291,21 @@ func (_c *SearchCreate) createSpec() (*Search, *sqlgraph.CreateSpec) {
 		_node.BucketID = nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
-	if nodes := _c.mutation.SearchKeyIDs(); len(nodes) > 0 {
+	if nodes := _c.mutation.APIKeyIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   search.SearchKeyTable,
-			Columns: []string{search.SearchKeyColumn},
+			Table:   search.APIKeyTable,
+			Columns: []string{search.APIKeyColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID),
+				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
 			edge.Target.Nodes = append(edge.Target.Nodes, k)
 		}
-		_node.search_key_searches = &nodes[0]
+		_node.api_key_searches = &nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.ResultsIDs(); len(nodes) > 0 {

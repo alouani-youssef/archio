@@ -16,9 +16,10 @@ type service struct{ repo *repository }
 var (
 	nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
-	errUnauthorized = apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid api key")
-	errNotFound     = apperr.New(http.StatusNotFound, "bucket_not_found", "bucket not found")
-	errNotEmpty     = apperr.New(http.StatusConflict, "bucket_not_empty", "bucket still contains objects")
+	errUnauthorized  = apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid api key")
+	errNotFound      = apperr.New(http.StatusNotFound, "bucket_not_found", "bucket not found")
+	errNotEmpty      = apperr.New(http.StatusConflict, "bucket_not_empty", "bucket still contains objects")
+	errGroupNotFound = apperr.New(http.StatusNotFound, "group_not_found", "group not found")
 )
 
 // ValidateName checks a bucket name against the instance-wide naming rule.
@@ -40,17 +41,36 @@ func Resolve(ctx context.Context, client *ent.Client, groupID uuid.UUID, name st
 	return b, err
 }
 
-func groupOf(ctx context.Context) (uuid.UUID, error) {
-	id, ok := auth.GroupFrom(ctx)
+// ForKey returns the named bucket when it is the bucket of the request's API
+// key. Any other bucket, existing or not, is a 404 bucket_not_found.
+func ForKey(ctx context.Context, client *ent.Client, name string) (*ent.Bucket, error) {
+	p, ok := auth.PrincipalFrom(ctx)
 	if !ok {
-		return uuid.Nil, errUnauthorized
+		return nil, errUnauthorized
 	}
-	return id, nil
+	if name != p.BucketName {
+		return nil, errNotFound
+	}
+	b, err := client.Bucket.Get(ctx, p.BucketID)
+	if ent.IsNotFound(err) {
+		return nil, errNotFound
+	}
+	return b, err
 }
 
-func (s *service) create(ctx context.Context, name, description string) (*ent.Bucket, error) {
-	gid, err := groupOf(ctx)
+func (s *service) requireGroup(ctx context.Context, id uuid.UUID) error {
+	ok, err := s.repo.groupExists(ctx, id)
 	if err != nil {
+		return err
+	}
+	if !ok {
+		return errGroupNotFound
+	}
+	return nil
+}
+
+func (s *service) create(ctx context.Context, gid uuid.UUID, name, description string) (*ent.Bucket, error) {
+	if err := s.requireGroup(ctx, gid); err != nil {
 		return nil, err
 	}
 	if err := ValidateName(name); err != nil {
@@ -63,25 +83,21 @@ func (s *service) create(ctx context.Context, name, description string) (*ent.Bu
 	return b, err
 }
 
-func (s *service) list(ctx context.Context) ([]*ent.Bucket, error) {
-	gid, err := groupOf(ctx)
-	if err != nil {
+func (s *service) list(ctx context.Context, gid uuid.UUID) ([]*ent.Bucket, error) {
+	if err := s.requireGroup(ctx, gid); err != nil {
 		return nil, err
 	}
 	return s.repo.list(ctx, gid)
 }
 
 func (s *service) get(ctx context.Context, name string) (*ent.Bucket, error) {
-	gid, err := groupOf(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return Resolve(ctx, s.repo.client, gid, name)
+	return ForKey(ctx, s.repo.client, name)
 }
 
-func (s *service) delete(ctx context.Context, name string) error {
-	gid, err := groupOf(ctx)
-	if err != nil {
+// delete removes an empty bucket of the group; its API keys and search
+// history go with it.
+func (s *service) delete(ctx context.Context, gid uuid.UUID, name string) error {
+	if err := s.requireGroup(ctx, gid); err != nil {
 		return err
 	}
 	found, notEmpty, err := s.repo.delete(ctx, gid, name)

@@ -27,17 +27,26 @@ const (
 	FieldLastUsedAt = "last_used_at"
 	// FieldRevokedAt holds the string denoting the revoked_at field in the database.
 	FieldRevokedAt = "revoked_at"
-	// EdgeGroup holds the string denoting the group edge name in mutations.
-	EdgeGroup = "group"
+	// EdgeBucket holds the string denoting the bucket edge name in mutations.
+	EdgeBucket = "bucket"
+	// EdgeSearches holds the string denoting the searches edge name in mutations.
+	EdgeSearches = "searches"
 	// Table holds the table name of the apikey in the database.
 	Table = "api_keys"
-	// GroupTable is the table that holds the group relation/edge.
-	GroupTable = "api_keys"
-	// GroupInverseTable is the table name for the Group entity.
-	// It exists in this package in order to avoid circular dependency with the "group" package.
-	GroupInverseTable = "groups"
-	// GroupColumn is the table column denoting the group relation/edge.
-	GroupColumn = "group_api_keys"
+	// BucketTable is the table that holds the bucket relation/edge.
+	BucketTable = "api_keys"
+	// BucketInverseTable is the table name for the Bucket entity.
+	// It exists in this package in order to avoid circular dependency with the "bucket" package.
+	BucketInverseTable = "buckets"
+	// BucketColumn is the table column denoting the bucket relation/edge.
+	BucketColumn = "bucket_api_keys"
+	// SearchesTable is the table that holds the searches relation/edge.
+	SearchesTable = "searches"
+	// SearchesInverseTable is the table name for the Search entity.
+	// It exists in this package in order to avoid circular dependency with the "search" package.
+	SearchesInverseTable = "searches"
+	// SearchesColumn is the table column denoting the searches relation/edge.
+	SearchesColumn = "api_key_searches"
 )
 
 // Columns holds all SQL columns for apikey fields.
@@ -54,7 +63,7 @@ var Columns = []string{
 // ForeignKeys holds the SQL foreign-keys that are owned by the "api_keys"
 // table and are not defined as standalone fields in the schema.
 var ForeignKeys = []string{
-	"group_api_keys",
+	"bucket_api_keys",
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -123,16 +132,37 @@ func ByRevokedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRevokedAt, opts...).ToFunc()
 }
 
-// ByGroupField orders the results by group field.
-func ByGroupField(field string, opts ...sql.OrderTermOption) OrderOption {
+// ByBucketField orders the results by bucket field.
+func ByBucketField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newGroupStep(), sql.OrderByField(field, opts...))
+		sqlgraph.OrderByNeighborTerms(s, newBucketStep(), sql.OrderByField(field, opts...))
 	}
 }
-func newGroupStep() *sqlgraph.Step {
+
+// BySearchesCount orders the results by searches count.
+func BySearchesCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newSearchesStep(), opts...)
+	}
+}
+
+// BySearches orders the results by searches terms.
+func BySearches(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newSearchesStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+func newBucketStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(GroupInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.M2O, true, GroupTable, GroupColumn),
+		sqlgraph.To(BucketInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.M2O, true, BucketTable, BucketColumn),
+	)
+}
+func newSearchesStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(SearchesInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, SearchesTable, SearchesColumn),
 	)
 }

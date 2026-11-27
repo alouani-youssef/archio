@@ -4,9 +4,11 @@ package ent
 
 import (
 	"archio/internal/ent/apikey"
-	"archio/internal/ent/group"
+	"archio/internal/ent/bucket"
 	"archio/internal/ent/predicate"
+	"archio/internal/ent/search"
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"math"
 
@@ -21,13 +23,14 @@ import (
 // ApiKeyQuery is the builder for querying ApiKey entities.
 type ApiKeyQuery struct {
 	config
-	ctx        *QueryContext
-	order      []apikey.OrderOption
-	inters     []Interceptor
-	predicates []predicate.ApiKey
-	withGroup  *GroupQuery
-	withFKs    bool
-	modifiers  []func(*sql.Selector)
+	ctx          *QueryContext
+	order        []apikey.OrderOption
+	inters       []Interceptor
+	predicates   []predicate.ApiKey
+	withBucket   *BucketQuery
+	withSearches *SearchQuery
+	withFKs      bool
+	modifiers    []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -64,9 +67,9 @@ func (_q *ApiKeyQuery) Order(o ...apikey.OrderOption) *ApiKeyQuery {
 	return _q
 }
 
-// QueryGroup chains the current query on the "group" edge.
-func (_q *ApiKeyQuery) QueryGroup() *GroupQuery {
-	query := (&GroupClient{config: _q.config}).Query()
+// QueryBucket chains the current query on the "bucket" edge.
+func (_q *ApiKeyQuery) QueryBucket() *BucketQuery {
+	query := (&BucketClient{config: _q.config}).Query()
 	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
 		if err := _q.prepareQuery(ctx); err != nil {
 			return nil, err
@@ -77,8 +80,30 @@ func (_q *ApiKeyQuery) QueryGroup() *GroupQuery {
 		}
 		step := sqlgraph.NewStep(
 			sqlgraph.From(apikey.Table, apikey.FieldID, selector),
-			sqlgraph.To(group.Table, group.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, apikey.GroupTable, apikey.GroupColumn),
+			sqlgraph.To(bucket.Table, bucket.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, apikey.BucketTable, apikey.BucketColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QuerySearches chains the current query on the "searches" edge.
+func (_q *ApiKeyQuery) QuerySearches() *SearchQuery {
+	query := (&SearchClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(apikey.Table, apikey.FieldID, selector),
+			sqlgraph.To(search.Table, search.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, apikey.SearchesTable, apikey.SearchesColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -273,26 +298,38 @@ func (_q *ApiKeyQuery) Clone() *ApiKeyQuery {
 		return nil
 	}
 	return &ApiKeyQuery{
-		config:     _q.config,
-		ctx:        _q.ctx.Clone(),
-		order:      append([]apikey.OrderOption{}, _q.order...),
-		inters:     append([]Interceptor{}, _q.inters...),
-		predicates: append([]predicate.ApiKey{}, _q.predicates...),
-		withGroup:  _q.withGroup.Clone(),
+		config:       _q.config,
+		ctx:          _q.ctx.Clone(),
+		order:        append([]apikey.OrderOption{}, _q.order...),
+		inters:       append([]Interceptor{}, _q.inters...),
+		predicates:   append([]predicate.ApiKey{}, _q.predicates...),
+		withBucket:   _q.withBucket.Clone(),
+		withSearches: _q.withSearches.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
 }
 
-// WithGroup tells the query-builder to eager-load the nodes that are connected to
-// the "group" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *ApiKeyQuery) WithGroup(opts ...func(*GroupQuery)) *ApiKeyQuery {
-	query := (&GroupClient{config: _q.config}).Query()
+// WithBucket tells the query-builder to eager-load the nodes that are connected to
+// the "bucket" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ApiKeyQuery) WithBucket(opts ...func(*BucketQuery)) *ApiKeyQuery {
+	query := (&BucketClient{config: _q.config}).Query()
 	for _, opt := range opts {
 		opt(query)
 	}
-	_q.withGroup = query
+	_q.withBucket = query
+	return _q
+}
+
+// WithSearches tells the query-builder to eager-load the nodes that are connected to
+// the "searches" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ApiKeyQuery) WithSearches(opts ...func(*SearchQuery)) *ApiKeyQuery {
+	query := (&SearchClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withSearches = query
 	return _q
 }
 
@@ -375,11 +412,12 @@ func (_q *ApiKeyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*ApiKe
 		nodes       = []*ApiKey{}
 		withFKs     = _q.withFKs
 		_spec       = _q.querySpec()
-		loadedTypes = [1]bool{
-			_q.withGroup != nil,
+		loadedTypes = [2]bool{
+			_q.withBucket != nil,
+			_q.withSearches != nil,
 		}
 	)
-	if _q.withGroup != nil {
+	if _q.withBucket != nil {
 		withFKs = true
 	}
 	if withFKs {
@@ -406,23 +444,30 @@ func (_q *ApiKeyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*ApiKe
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
-	if query := _q.withGroup; query != nil {
-		if err := _q.loadGroup(ctx, query, nodes, nil,
-			func(n *ApiKey, e *Group) { n.Edges.Group = e }); err != nil {
+	if query := _q.withBucket; query != nil {
+		if err := _q.loadBucket(ctx, query, nodes, nil,
+			func(n *ApiKey, e *Bucket) { n.Edges.Bucket = e }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withSearches; query != nil {
+		if err := _q.loadSearches(ctx, query, nodes,
+			func(n *ApiKey) { n.Edges.Searches = []*Search{} },
+			func(n *ApiKey, e *Search) { n.Edges.Searches = append(n.Edges.Searches, e) }); err != nil {
 			return nil, err
 		}
 	}
 	return nodes, nil
 }
 
-func (_q *ApiKeyQuery) loadGroup(ctx context.Context, query *GroupQuery, nodes []*ApiKey, init func(*ApiKey), assign func(*ApiKey, *Group)) error {
-	ids := make([]uuid.UUID, 0, len(nodes))
-	nodeids := make(map[uuid.UUID][]*ApiKey)
+func (_q *ApiKeyQuery) loadBucket(ctx context.Context, query *BucketQuery, nodes []*ApiKey, init func(*ApiKey), assign func(*ApiKey, *Bucket)) error {
+	ids := make([]int, 0, len(nodes))
+	nodeids := make(map[int][]*ApiKey)
 	for i := range nodes {
-		if nodes[i].group_api_keys == nil {
+		if nodes[i].bucket_api_keys == nil {
 			continue
 		}
-		fk := *nodes[i].group_api_keys
+		fk := *nodes[i].bucket_api_keys
 		if _, ok := nodeids[fk]; !ok {
 			ids = append(ids, fk)
 		}
@@ -431,7 +476,7 @@ func (_q *ApiKeyQuery) loadGroup(ctx context.Context, query *GroupQuery, nodes [
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(group.IDIn(ids...))
+	query.Where(bucket.IDIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -439,11 +484,42 @@ func (_q *ApiKeyQuery) loadGroup(ctx context.Context, query *GroupQuery, nodes [
 	for _, n := range neighbors {
 		nodes, ok := nodeids[n.ID]
 		if !ok {
-			return fmt.Errorf(`unexpected foreign-key "group_api_keys" returned %v`, n.ID)
+			return fmt.Errorf(`unexpected foreign-key "bucket_api_keys" returned %v`, n.ID)
 		}
 		for i := range nodes {
 			assign(nodes[i], n)
 		}
+	}
+	return nil
+}
+func (_q *ApiKeyQuery) loadSearches(ctx context.Context, query *SearchQuery, nodes []*ApiKey, init func(*ApiKey), assign func(*ApiKey, *Search)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*ApiKey)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	query.withFKs = true
+	query.Where(predicate.Search(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(apikey.SearchesColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.api_key_searches
+		if fk == nil {
+			return fmt.Errorf(`foreign-key "api_key_searches" is nil for node %v`, n.ID)
+		}
+		node, ok := nodeids[*fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "api_key_searches" returned %v for node %v`, *fk, n.ID)
+		}
+		assign(node, n)
 	}
 	return nil
 }

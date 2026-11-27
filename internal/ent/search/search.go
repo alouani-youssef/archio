@@ -29,8 +29,8 @@ const (
 	FieldBucketID = "bucket_searches"
 	// EdgeBucket holds the string denoting the bucket edge name in mutations.
 	EdgeBucket = "bucket"
-	// EdgeSearchKey holds the string denoting the search_key edge name in mutations.
-	EdgeSearchKey = "search_key"
+	// EdgeAPIKey holds the string denoting the api_key edge name in mutations.
+	EdgeAPIKey = "api_key"
 	// EdgeResults holds the string denoting the results edge name in mutations.
 	EdgeResults = "results"
 	// EdgeFeedback holds the string denoting the feedback edge name in mutations.
@@ -44,13 +44,13 @@ const (
 	BucketInverseTable = "buckets"
 	// BucketColumn is the table column denoting the bucket relation/edge.
 	BucketColumn = "bucket_searches"
-	// SearchKeyTable is the table that holds the search_key relation/edge.
-	SearchKeyTable = "searches"
-	// SearchKeyInverseTable is the table name for the SearchKey entity.
-	// It exists in this package in order to avoid circular dependency with the "searchkey" package.
-	SearchKeyInverseTable = "search_keys"
-	// SearchKeyColumn is the table column denoting the search_key relation/edge.
-	SearchKeyColumn = "search_key_searches"
+	// APIKeyTable is the table that holds the api_key relation/edge.
+	APIKeyTable = "searches"
+	// APIKeyInverseTable is the table name for the ApiKey entity.
+	// It exists in this package in order to avoid circular dependency with the "apikey" package.
+	APIKeyInverseTable = "api_keys"
+	// APIKeyColumn is the table column denoting the api_key relation/edge.
+	APIKeyColumn = "api_key_searches"
 	// ResultsTable is the table that holds the results relation/edge.
 	ResultsTable = "search_results"
 	// ResultsInverseTable is the table name for the SearchResult entity.
@@ -81,7 +81,7 @@ var Columns = []string{
 // ForeignKeys holds the SQL foreign-keys that are owned by the "searches"
 // table and are not defined as standalone fields in the schema.
 var ForeignKeys = []string{
-	"search_key_searches",
+	"api_key_searches",
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -152,10 +152,10 @@ func ByBucketField(field string, opts ...sql.OrderTermOption) OrderOption {
 	}
 }
 
-// BySearchKeyField orders the results by search_key field.
-func BySearchKeyField(field string, opts ...sql.OrderTermOption) OrderOption {
+// ByAPIKeyField orders the results by api_key field.
+func ByAPIKeyField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newSearchKeyStep(), sql.OrderByField(field, opts...))
+		sqlgraph.OrderByNeighborTerms(s, newAPIKeyStep(), sql.OrderByField(field, opts...))
 	}
 }
 
@@ -193,11 +193,11 @@ func newBucketStep() *sqlgraph.Step {
 		sqlgraph.Edge(sqlgraph.M2O, true, BucketTable, BucketColumn),
 	)
 }
-func newSearchKeyStep() *sqlgraph.Step {
+func newAPIKeyStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(SearchKeyInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.M2O, true, SearchKeyTable, SearchKeyColumn),
+		sqlgraph.To(APIKeyInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.M2O, true, APIKeyTable, APIKeyColumn),
 	)
 }
 func newResultsStep() *sqlgraph.Step {

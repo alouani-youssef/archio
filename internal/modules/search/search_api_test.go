@@ -110,23 +110,23 @@ func setupSearch(t *testing.T) *searchEnv {
 	client := conn.Client()
 	emb := &fakeEmbedder{}
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, Deps{Client: client, DB: conn.DB(), Embedder: emb, PublicBaseURL: testBaseURL}, fakeAuth)
+	RegisterRoutes(mux, Deps{Client: client, DB: conn.DB(), Embedder: emb, PublicBaseURL: testBaseURL}, keyAuth(client))
 	e := &searchEnv{t: t, client: client, h: mux, emb: emb, clock: time.Now().Add(-time.Hour).Truncate(time.Second)}
 	e.bkt, e.keyID, e.key = e.newBucket()
 	t.Cleanup(e.cleanup)
 	return e
 }
 
-// newBucket creates a bucket in a new group with one search key.
+// newBucket creates a bucket in a new group with one API key.
 func (e *searchEnv) newBucket() (*ent.Bucket, uuid.UUID, string) {
 	ctx := context.Background()
 	g := e.client.Group.Create().SetName(testutil.Unique("grp")).SaveX(ctx)
 	b := e.client.Bucket.Create().SetName(testutil.Unique("bkt")).SetGroup(g).SaveX(ctx)
-	sk, prefix, hash, err := auth.GenerateSearchKey()
+	sk, prefix, hash, err := auth.GenerateKey()
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	k := e.client.SearchKey.Create().SetName("k").SetPrefix(prefix).SetKeyHash(hash).SetBucket(b).SaveX(ctx)
+	k := e.client.ApiKey.Create().SetName("k").SetPrefix(prefix).SetKeyHash(hash).SetBucket(b).SaveX(ctx)
 	e.buckets = append(e.buckets, b)
 	e.groups = append(e.groups, g)
 	return b, k.ID, sk
@@ -570,8 +570,8 @@ func TestSearch_StoredWithResults(t *testing.T) {
 	}
 	// The metadata filter excludes everything (no metadata): stored with 0 results.
 	ctx := context.Background()
-	s := e.client.Search.Query().Where(entsearch.ID(uuid.MustParse(*r.SearchID))).WithBucket().WithSearchKey().OnlyX(ctx)
-	if s.Query != "e0" || s.ResultCount != 0 || s.Edges.Bucket.ID != e.bkt.ID || s.Edges.SearchKey.ID != e.keyID || s.LatencyMs < 0 {
+	s := e.client.Search.Query().Where(entsearch.ID(uuid.MustParse(*r.SearchID))).WithBucket().WithAPIKey().OnlyX(ctx)
+	if s.Query != "e0" || s.ResultCount != 0 || s.Edges.Bucket.ID != e.bkt.ID || s.Edges.APIKey.ID != e.keyID || s.LatencyMs < 0 {
 		t.Fatalf("search = %+v", s)
 	}
 	params, _ := json.Marshal(s.Params)
@@ -702,7 +702,7 @@ func TestSearch_StoreFailureStillAnswers(t *testing.T) {
 		publicBaseURL: testBaseURL,
 	}
 	// An unknown key id makes the Search insert fail its foreign key.
-	ctx := auth.WithSearchKey(context.Background(), auth.SearchPrincipal{KeyID: uuid.New(), BucketID: e.bkt.ID})
+	ctx := auth.WithPrincipal(context.Background(), auth.Principal{KeyID: uuid.New(), BucketID: e.bkt.ID, BucketName: e.bkt.Name})
 	req := httptest.NewRequest("GET", "/v1/search?q=e0", nil).WithContext(ctx)
 	rec := httptest.NewRecorder()
 	c.search(rec, req)
@@ -783,7 +783,7 @@ func TestSearch_MinScoreDefaultFromDeps(t *testing.T) {
 	threeHits(e)
 	conn := testutil.OpenConn(t)
 	mux := http.NewServeMux()
-	RegisterRoutes(mux, Deps{Client: e.client, DB: conn.DB(), Embedder: e.emb, PublicBaseURL: testBaseURL, MinScore: 0.9}, fakeAuth)
+	RegisterRoutes(mux, Deps{Client: e.client, DB: conn.DB(), Embedder: e.emb, PublicBaseURL: testBaseURL, MinScore: 0.9}, keyAuth(e.client))
 	e.h = mux
 	if got := contents(e.search("q=e0")); !slices.Equal(got, []string{"exact"}) {
 		t.Fatalf("default 0.9: %v", got)
@@ -805,7 +805,7 @@ func TestSearch_MinScoreDoesNotForceExactRerun(t *testing.T) {
 		}}, emb: e.emb},
 		publicBaseURL: testBaseURL,
 	}
-	ctx := auth.WithSearchKey(context.Background(), auth.SearchPrincipal{KeyID: e.keyID, BucketID: e.bkt.ID})
+	ctx := auth.WithPrincipal(context.Background(), auth.Principal{KeyID: e.keyID, BucketID: e.bkt.ID, BucketName: e.bkt.Name})
 	rec := httptest.NewRecorder()
 	c.search(rec, httptest.NewRequest("GET", "/v1/search?q=e0&limit=3&minScore=0.9", nil).WithContext(ctx))
 	var r searchJSON

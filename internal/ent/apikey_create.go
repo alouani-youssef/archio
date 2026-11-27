@@ -4,7 +4,8 @@ package ent
 
 import (
 	"archio/internal/ent/apikey"
-	"archio/internal/ent/group"
+	"archio/internal/ent/bucket"
+	"archio/internal/ent/search"
 	"context"
 	"errors"
 	"fmt"
@@ -99,15 +100,30 @@ func (_c *ApiKeyCreate) SetNillableID(v *uuid.UUID) *ApiKeyCreate {
 	return _c
 }
 
-// SetGroupID sets the "group" edge to the Group entity by ID.
-func (_c *ApiKeyCreate) SetGroupID(id uuid.UUID) *ApiKeyCreate {
-	_c.mutation.SetGroupID(id)
+// SetBucketID sets the "bucket" edge to the Bucket entity by ID.
+func (_c *ApiKeyCreate) SetBucketID(id int) *ApiKeyCreate {
+	_c.mutation.SetBucketID(id)
 	return _c
 }
 
-// SetGroup sets the "group" edge to the Group entity.
-func (_c *ApiKeyCreate) SetGroup(v *Group) *ApiKeyCreate {
-	return _c.SetGroupID(v.ID)
+// SetBucket sets the "bucket" edge to the Bucket entity.
+func (_c *ApiKeyCreate) SetBucket(v *Bucket) *ApiKeyCreate {
+	return _c.SetBucketID(v.ID)
+}
+
+// AddSearchIDs adds the "searches" edge to the Search entity by IDs.
+func (_c *ApiKeyCreate) AddSearchIDs(ids ...uuid.UUID) *ApiKeyCreate {
+	_c.mutation.AddSearchIDs(ids...)
+	return _c
+}
+
+// AddSearches adds the "searches" edges to the Search entity.
+func (_c *ApiKeyCreate) AddSearches(v ...*Search) *ApiKeyCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddSearchIDs(ids...)
 }
 
 // Mutation returns the ApiKeyMutation object of the builder.
@@ -184,8 +200,8 @@ func (_c *ApiKeyCreate) check() error {
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "ApiKey.created_at"`)}
 	}
-	if len(_c.mutation.GroupIDs()) == 0 {
-		return &ValidationError{Name: "group", err: errors.New(`ent: missing required edge "ApiKey.group"`)}
+	if len(_c.mutation.BucketIDs()) == 0 {
+		return &ValidationError{Name: "bucket", err: errors.New(`ent: missing required edge "ApiKey.bucket"`)}
 	}
 	return nil
 }
@@ -247,21 +263,37 @@ func (_c *ApiKeyCreate) createSpec() (*ApiKey, *sqlgraph.CreateSpec) {
 		_spec.SetField(apikey.FieldRevokedAt, field.TypeTime, value)
 		_node.RevokedAt = &value
 	}
-	if nodes := _c.mutation.GroupIDs(); len(nodes) > 0 {
+	if nodes := _c.mutation.BucketIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   apikey.GroupTable,
-			Columns: []string{apikey.GroupColumn},
+			Table:   apikey.BucketTable,
+			Columns: []string{apikey.BucketColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(group.FieldID, field.TypeUUID),
+				IDSpec: sqlgraph.NewFieldSpec(bucket.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
 			edge.Target.Nodes = append(edge.Target.Nodes, k)
 		}
-		_node.group_api_keys = &nodes[0]
+		_node.bucket_api_keys = &nodes[0]
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.SearchesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   apikey.SearchesTable,
+			Columns: []string{apikey.SearchesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
 		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec

@@ -5,6 +5,7 @@ package ent
 import (
 	"archio/internal/chunkquality"
 	"archio/internal/ent/chunk"
+	"archio/internal/ent/chunkterm"
 	"archio/internal/ent/objectversion"
 	"context"
 	"errors"
@@ -69,6 +70,20 @@ func (_c *ChunkCreate) SetQualityReasons(v []chunkquality.Reason) *ChunkCreate {
 	return _c
 }
 
+// SetTermCount sets the "term_count" field.
+func (_c *ChunkCreate) SetTermCount(v int) *ChunkCreate {
+	_c.mutation.SetTermCount(v)
+	return _c
+}
+
+// SetNillableTermCount sets the "term_count" field if the given value is not nil.
+func (_c *ChunkCreate) SetNillableTermCount(v *int) *ChunkCreate {
+	if v != nil {
+		_c.SetTermCount(*v)
+	}
+	return _c
+}
+
 // SetEmbedding sets the "embedding" field.
 func (_c *ChunkCreate) SetEmbedding(v *pgvector.Vector) *ChunkCreate {
 	_c.mutation.SetEmbedding(v)
@@ -84,6 +99,21 @@ func (_c *ChunkCreate) SetVersionID(id uuid.UUID) *ChunkCreate {
 // SetVersion sets the "version" edge to the ObjectVersion entity.
 func (_c *ChunkCreate) SetVersion(v *ObjectVersion) *ChunkCreate {
 	return _c.SetVersionID(v.ID)
+}
+
+// AddTermIDs adds the "terms" edge to the ChunkTerm entity by IDs.
+func (_c *ChunkCreate) AddTermIDs(ids ...int) *ChunkCreate {
+	_c.mutation.AddTermIDs(ids...)
+	return _c
+}
+
+// AddTerms adds the "terms" edges to the ChunkTerm entity.
+func (_c *ChunkCreate) AddTerms(v ...*ChunkTerm) *ChunkCreate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddTermIDs(ids...)
 }
 
 // Mutation returns the ChunkMutation object of the builder.
@@ -141,6 +171,11 @@ func (_c *ChunkCreate) check() error {
 			return &ValidationError{Name: "quality", err: fmt.Errorf(`ent: validator failed for field "Chunk.quality": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.TermCount(); ok {
+		if err := chunk.TermCountValidator(v); err != nil {
+			return &ValidationError{Name: "term_count", err: fmt.Errorf(`ent: validator failed for field "Chunk.term_count": %w`, err)}
+		}
+	}
 	if len(_c.mutation.VersionIDs()) == 0 {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required edge "Chunk.version"`)}
 	}
@@ -195,6 +230,10 @@ func (_c *ChunkCreate) createSpec() (*Chunk, *sqlgraph.CreateSpec) {
 		_spec.SetField(chunk.FieldQualityReasons, field.TypeJSON, value)
 		_node.QualityReasons = value
 	}
+	if value, ok := _c.mutation.TermCount(); ok {
+		_spec.SetField(chunk.FieldTermCount, field.TypeInt, value)
+		_node.TermCount = &value
+	}
 	if value, ok := _c.mutation.Embedding(); ok {
 		_spec.SetField(chunk.FieldEmbedding, field.TypeOther, value)
 		_node.Embedding = value
@@ -214,6 +253,22 @@ func (_c *ChunkCreate) createSpec() (*Chunk, *sqlgraph.CreateSpec) {
 			edge.Target.Nodes = append(edge.Target.Nodes, k)
 		}
 		_node.object_version_chunks = &nodes[0]
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.TermsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   chunk.TermsTable,
+			Columns: []string{chunk.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(chunkterm.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
 		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec
@@ -367,6 +422,30 @@ func (u *ChunkUpsert) UpdateQualityReasons() *ChunkUpsert {
 // ClearQualityReasons clears the value of the "quality_reasons" field.
 func (u *ChunkUpsert) ClearQualityReasons() *ChunkUpsert {
 	u.SetNull(chunk.FieldQualityReasons)
+	return u
+}
+
+// SetTermCount sets the "term_count" field.
+func (u *ChunkUpsert) SetTermCount(v int) *ChunkUpsert {
+	u.Set(chunk.FieldTermCount, v)
+	return u
+}
+
+// UpdateTermCount sets the "term_count" field to the value that was provided on create.
+func (u *ChunkUpsert) UpdateTermCount() *ChunkUpsert {
+	u.SetExcluded(chunk.FieldTermCount)
+	return u
+}
+
+// AddTermCount adds v to the "term_count" field.
+func (u *ChunkUpsert) AddTermCount(v int) *ChunkUpsert {
+	u.Add(chunk.FieldTermCount, v)
+	return u
+}
+
+// ClearTermCount clears the value of the "term_count" field.
+func (u *ChunkUpsert) ClearTermCount() *ChunkUpsert {
+	u.SetNull(chunk.FieldTermCount)
 	return u
 }
 
@@ -544,6 +623,34 @@ func (u *ChunkUpsertOne) UpdateQualityReasons() *ChunkUpsertOne {
 func (u *ChunkUpsertOne) ClearQualityReasons() *ChunkUpsertOne {
 	return u.Update(func(s *ChunkUpsert) {
 		s.ClearQualityReasons()
+	})
+}
+
+// SetTermCount sets the "term_count" field.
+func (u *ChunkUpsertOne) SetTermCount(v int) *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.SetTermCount(v)
+	})
+}
+
+// AddTermCount adds v to the "term_count" field.
+func (u *ChunkUpsertOne) AddTermCount(v int) *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.AddTermCount(v)
+	})
+}
+
+// UpdateTermCount sets the "term_count" field to the value that was provided on create.
+func (u *ChunkUpsertOne) UpdateTermCount() *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.UpdateTermCount()
+	})
+}
+
+// ClearTermCount clears the value of the "term_count" field.
+func (u *ChunkUpsertOne) ClearTermCount() *ChunkUpsertOne {
+	return u.Update(func(s *ChunkUpsert) {
+		s.ClearTermCount()
 	})
 }
 
@@ -887,6 +994,34 @@ func (u *ChunkUpsertBulk) UpdateQualityReasons() *ChunkUpsertBulk {
 func (u *ChunkUpsertBulk) ClearQualityReasons() *ChunkUpsertBulk {
 	return u.Update(func(s *ChunkUpsert) {
 		s.ClearQualityReasons()
+	})
+}
+
+// SetTermCount sets the "term_count" field.
+func (u *ChunkUpsertBulk) SetTermCount(v int) *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.SetTermCount(v)
+	})
+}
+
+// AddTermCount adds v to the "term_count" field.
+func (u *ChunkUpsertBulk) AddTermCount(v int) *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.AddTermCount(v)
+	})
+}
+
+// UpdateTermCount sets the "term_count" field to the value that was provided on create.
+func (u *ChunkUpsertBulk) UpdateTermCount() *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.UpdateTermCount()
+	})
+}
+
+// ClearTermCount clears the value of the "term_count" field.
+func (u *ChunkUpsertBulk) ClearTermCount() *ChunkUpsertBulk {
+	return u.Update(func(s *ChunkUpsert) {
+		s.ClearTermCount()
 	})
 }
 

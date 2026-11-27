@@ -44,20 +44,20 @@ func TestBasicAuth(t *testing.T) {
 	}
 }
 
-type fakeAuth struct{ id uuid.UUID }
+type fakeAuth struct{ p auth.Principal }
 
-func (f fakeAuth) Authenticate(ctx context.Context, hash string) (uuid.UUID, error) {
-	return f.id, nil
+func (f fakeAuth) Authenticate(ctx context.Context, hash string) (auth.Principal, error) {
+	return f.p, nil
 }
 
 func TestAPIKeyAuth(t *testing.T) {
-	g := uuid.New()
-	var got uuid.UUID
+	want := auth.Principal{KeyID: uuid.New(), GroupID: uuid.New(), BucketID: 7, BucketName: "docs"}
+	var got auth.Principal
 	var ok bool
-	h := APIKeyAuth(fakeAuth{g})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, ok = auth.GroupFrom(r.Context())
+	h := APIKeyAuth(fakeAuth{want})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, ok = auth.PrincipalFrom(r.Context())
 	}))
-	for _, hdr := range []string{"", "Basic abc", "Bearer"} {
+	for _, hdr := range []string{"", "Basic abc", "Bearer", "Bearer sk_abcdefghijklmnop", "Bearer xyz"} {
 		req := httptest.NewRequest("GET", "/", nil)
 		if hdr != "" {
 			req.Header.Set("Authorization", hdr)
@@ -70,22 +70,13 @@ func TestAPIKeyAuth(t *testing.T) {
 			t.Fatalf("%q: code=%d body=%+v", hdr, rec.Code, body)
 		}
 	}
+	if ok {
+		t.Fatal("next called on a bad token")
+	}
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("Authorization", "Bearer ak_whatever")
 	h.ServeHTTP(httptest.NewRecorder(), req)
-	if !ok || got != g {
-		t.Fatalf("group = %v ok=%v", got, ok)
-	}
-}
-
-func TestAPIKeyAuth_RejectsSearchKeys(t *testing.T) {
-	called := false
-	h := APIKeyAuth(fakeAuth{uuid.New()})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
-	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set("Authorization", "Bearer sk_abcdefghijklmnop")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != 401 || called {
-		t.Fatalf("code=%d called=%v", rec.Code, called)
+	if !ok || got != want {
+		t.Fatalf("principal = %+v ok=%v", got, ok)
 	}
 }

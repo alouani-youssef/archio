@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"archio/internal/auth"
 	"archio/internal/ent"
 	"archio/internal/modules/buckets"
 	apperr "archio/pkg/errors"
@@ -83,12 +82,7 @@ func parseRange(q map[string][]string, now time.Time) (from, to time.Time, err e
 
 func (c *metricsController) get(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	gid, ok := auth.GroupFrom(ctx)
-	if !ok {
-		apperr.Write(w, apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid api key"))
-		return
-	}
-	b, err := buckets.Resolve(ctx, c.client, gid, r.PathValue("bucket"))
+	b, err := buckets.ForKey(ctx, c.client, r.PathValue("bucket"))
 	if err != nil {
 		apperr.Write(w, err)
 		return

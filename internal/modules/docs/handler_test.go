@@ -22,7 +22,7 @@ func passthrough(h http.Handler) http.Handler { return h }
 func appMux() *http.ServeMux {
 	return server.NewMux(http.NotFoundHandler(),
 		func(m *http.ServeMux) { admin.RegisterRoutes(m, nil, passthrough) },
-		func(m *http.ServeMux) { buckets.RegisterRoutes(m, nil, passthrough) },
+		func(m *http.ServeMux) { buckets.RegisterRoutes(m, nil, passthrough, passthrough) },
 		func(m *http.ServeMux) { objects.RegisterRoutes(m, objects.Deps{}, passthrough) },
 		func(m *http.ServeMux) { search.RegisterRoutes(m, search.Deps{}, passthrough) },
 		docs.RegisterRoutes,
@@ -97,14 +97,14 @@ func TestDocs_SpecMatchesRoutes(t *testing.T) {
 
 	served := []string{
 		"POST /v1/admin/groups", "GET /v1/admin/groups", "DELETE /v1/admin/groups/{groupId}",
-		"POST /v1/admin/groups/{groupId}/keys", "GET /v1/admin/groups/{groupId}/keys",
-		"DELETE /v1/admin/groups/{groupId}/keys/{keyId}",
-		"POST /v1/buckets", "GET /v1/buckets", "GET /v1/buckets/{bucket}", "DELETE /v1/buckets/{bucket}",
+		"POST /v1/admin/groups/{groupId}/buckets", "GET /v1/admin/groups/{groupId}/buckets",
+		"DELETE /v1/admin/groups/{groupId}/buckets/{bucket}",
+		"POST /v1/admin/groups/{groupId}/buckets/{bucket}/keys", "GET /v1/admin/groups/{groupId}/buckets/{bucket}/keys",
+		"DELETE /v1/admin/groups/{groupId}/buckets/{bucket}/keys/{keyId}",
+		"GET /v1/buckets/{bucket}",
 		"GET /v1/buckets/{bucket}/objects", "PUT /v1/buckets/{bucket}/objects/{key...}",
 		"DELETE /v1/buckets/{bucket}/objects/{key...}", "GET /v1/buckets/{bucket}/versions/{key...}",
 		"GET /v1/objects/{versionId}",
-		"POST /v1/buckets/{bucket}/search-keys", "GET /v1/buckets/{bucket}/search-keys",
-		"DELETE /v1/buckets/{bucket}/search-keys/{id}",
 		"GET /v1/search", "POST /v1/search/{searchId}/feedback",
 		"GET /v1/buckets/{bucket}/search-metrics",
 	}
@@ -115,7 +115,8 @@ func TestDocs_SpecMatchesRoutes(t *testing.T) {
 	}
 }
 
-func TestDocs_SearchKeySchemeDocumented(t *testing.T) {
+// A single bearer scheme covers every key-authenticated route.
+func TestDocs_SingleAPIKeyScheme(t *testing.T) {
 	var doc struct {
 		Components struct {
 			SecuritySchemes map[string]map[string]any `yaml:"securitySchemes"`
@@ -124,7 +125,8 @@ func TestDocs_SearchKeySchemeDocumented(t *testing.T) {
 	if err := yaml.Unmarshal(get(t, appMux(), "/openapi.yaml").Body.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := doc.Components.SecuritySchemes["searchKey"]; !ok {
-		t.Fatal("searchKey security scheme is not documented")
+	schemes := doc.Components.SecuritySchemes
+	if _, ok := schemes["bearerAuth"]; !ok || len(schemes) != 2 {
+		t.Fatalf("want exactly basicAuth and bearerAuth, got %v", schemes)
 	}
 }

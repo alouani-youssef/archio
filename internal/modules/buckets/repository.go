@@ -20,6 +20,10 @@ func (r *repository) create(ctx context.Context, groupID uuid.UUID, name, descri
 	return c.Save(ctx)
 }
 
+func (r *repository) groupExists(ctx context.Context, id uuid.UUID) (bool, error) {
+	return r.client.Group.Query().Where(group.ID(id)).Exist(ctx)
+}
+
 func (r *repository) list(ctx context.Context, groupID uuid.UUID) ([]*ent.Bucket, error) {
 	return r.client.Bucket.Query().
 		Where(bucket.HasGroupWith(group.ID(groupID))).

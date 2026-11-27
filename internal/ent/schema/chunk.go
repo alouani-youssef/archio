@@ -31,6 +31,9 @@ func (Chunk) Fields() []ent.Field {
 		field.Enum("quality").Values("accepted", "flagged", "rejected").Optional().Nillable(),
 		// quality_reasons lists every rule the chunk failed; empty when accepted.
 		field.JSON("quality_reasons", []chunkquality.Reason{}).Optional(),
+		// term_count is the number of index terms (with repeats) of the chunk,
+		// its BM25 length; NULL until the indexing phase counts it.
+		field.Int("term_count").Optional().Nillable().NonNegative(),
 		field.Other("embedding", &pgvector.Vector{}).Optional().Nillable().SchemaType(map[string]string{
 			dialect.Postgres: fmt.Sprintf("vector(%d)", embeddings.Dimensions),
 		}),
@@ -40,6 +43,7 @@ func (Chunk) Fields() []ent.Field {
 func (Chunk) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("version", ObjectVersion.Type).Ref("chunks").Unique().Required(),
+		edge.To("terms", ChunkTerm.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

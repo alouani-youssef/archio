@@ -45,21 +45,15 @@ type service struct {
 	publisher events.Publisher
 }
 
-func groupOf(ctx context.Context) (uuid.UUID, error) {
-	id, ok := auth.GroupFrom(ctx)
-	if !ok {
-		return uuid.Nil, errUnauthorized
-	}
-	return id, nil
-}
-
+// bucket returns the named bucket and its group when it is the bucket of
+// the request's API key.
 func (s *service) bucket(ctx context.Context, name string) (uuid.UUID, *ent.Bucket, error) {
-	gid, err := groupOf(ctx)
-	if err != nil {
-		return uuid.Nil, nil, err
+	p, ok := auth.PrincipalFrom(ctx)
+	if !ok {
+		return uuid.Nil, nil, errUnauthorized
 	}
-	b, err := buckets.Resolve(ctx, s.repo.client, gid, name)
-	return gid, b, err
+	b, err := buckets.ForKey(ctx, s.repo.client, name)
+	return p.GroupID, b, err
 }
 
 // trackingReader remembers the error of the underlying request body, so a

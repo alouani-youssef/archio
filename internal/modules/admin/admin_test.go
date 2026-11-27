@@ -11,10 +11,9 @@ import (
 
 	"archio/internal/auth"
 	"archio/internal/ent"
-	"archio/internal/ent/apikey"
-	"archio/internal/ent/group"
 	"archio/internal/testutil"
 	apperr "archio/pkg/errors"
+	"github.com/google/uuid"
 )
 
 func passthrough(next http.Handler) http.Handler { return next }
@@ -68,8 +67,11 @@ func TestAdmin_GroupAndKeyLifecycle(t *testing.T) {
 	if rec = do(h, "POST", "/v1/admin/groups", map[string]string{"name": name}); rec.Code != 409 || errCode(t, rec) != "group_exists" {
 		t.Fatalf("dup group: %d %s", rec.Code, rec.Body)
 	}
+	b := client.Bucket.Create().SetName(testutil.Unique("bkt")).SetGroupID(uuid.MustParse(gid)).SaveX(ctx)
+	t.Cleanup(func() { _ = client.Bucket.DeleteOne(b).Exec(ctx) })
+	keys := "/v1/admin/groups/" + gid + "/buckets/" + b.Name + "/keys"
 
-	rec = do(h, "POST", "/v1/admin/groups/"+gid+"/keys", map[string]string{"name": "ci"})
+	rec = do(h, "POST", keys, map[string]string{"name": "ci"})
 	if rec.Code != 201 {
 		t.Fatalf("create key: %d %s", rec.Code, rec.Body)
 	}
@@ -80,7 +82,7 @@ func TestAdmin_GroupAndKeyLifecycle(t *testing.T) {
 		t.Fatalf("missing plaintext key: %v", created)
 	}
 
-	rec = do(h, "GET", "/v1/admin/groups/"+gid+"/keys", nil)
+	rec = do(h, "GET", keys, nil)
 	if rec.Code != 200 {
 		t.Fatalf("list keys: %d", rec.Code)
 	}
@@ -114,11 +116,12 @@ func TestAdmin_GroupAndKeyLifecycle(t *testing.T) {
 
 	a := NewKeyAuthenticator(client)
 	got, err := a.Authenticate(ctx, auth.HashKey(key))
-	if err != nil || got.String() != gid {
-		t.Fatalf("authenticate: %v %v", got, err)
+	want := auth.Principal{KeyID: uuid.MustParse(keyID), GroupID: uuid.MustParse(gid), BucketID: b.ID, BucketName: b.Name}
+	if err != nil || got != want {
+		t.Fatalf("authenticate: %+v %v", got, err)
 	}
 
-	if rec = do(h, "DELETE", "/v1/admin/groups/"+gid+"/keys/"+keyID, nil); rec.Code != 204 {
+	if rec = do(h, "DELETE", keys+"/"+keyID, nil); rec.Code != 204 {
 		t.Fatalf("revoke: %d", rec.Code)
 	}
 	_, err = a.Authenticate(ctx, auth.HashKey(key))
@@ -165,19 +168,41 @@ func TestAdmin_DeleteGroupWithBuckets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec = do(h, "POST", "/v1/admin/groups/"+empty.ID.String()+"/keys", map[string]string{"name": "k"})
-	if rec.Code != 201 {
-		t.Fatalf("create key: %d", rec.Code)
-	}
 	if rec = do(h, "DELETE", "/v1/admin/groups/"+empty.ID.String(), nil); rec.Code != 204 {
 		t.Fatalf("delete empty: %d %s", rec.Code, rec.Body)
 	}
 	if exists, _ := (&repository{client: client}).groupExists(ctx, empty.ID); exists {
 		t.Fatal("group still exists")
 	}
-	orphans, err := client.ApiKey.Query().Where(apikey.HasGroupWith(group.ID(empty.ID))).Count(ctx)
-	if err != nil || orphans != 0 {
-		t.Fatalf("keys remain: %d %v", orphans, err)
+}
+
+// A key is always minted for a bucket of the group in the path.
+func TestAdmin_KeysOfAnotherGroupsBucketAre404(t *testing.T) {
+	client, h := setup(t)
+	ctx := context.Background()
+	a := client.Group.Create().SetName(testutil.Unique("grp")).SaveX(ctx)
+	other := client.Group.Create().SetName(testutil.Unique("grp")).SaveX(ctx)
+	b := client.Bucket.Create().SetName(testutil.Unique("bkt")).SetGroup(other).SaveX(ctx)
+	k := client.ApiKey.Create().SetName("k").SetPrefix("ak_x").SetKeyHash(testutil.Unique("h")).SetBucket(b).SaveX(ctx)
+	t.Cleanup(func() {
+		_ = client.Bucket.DeleteOne(b).Exec(ctx)
+		_ = client.Group.DeleteOne(a).Exec(ctx)
+		_ = client.Group.DeleteOne(other).Exec(ctx)
+	})
+	base := "/v1/admin/groups/" + a.ID.String() + "/buckets/"
+	for _, c := range []struct{ method, path string }{
+		{"POST", base + b.Name + "/keys"},
+		{"GET", base + b.Name + "/keys"},
+		{"DELETE", base + b.Name + "/keys/" + k.ID.String()},
+		{"GET", base + "no-such-bucket/keys"},
+	} {
+		rec := do(h, c.method, c.path, map[string]string{"name": "k"})
+		if rec.Code != 404 || errCode(t, rec) != "bucket_not_found" {
+			t.Fatalf("%s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+	if k = client.ApiKey.GetX(ctx, k.ID); k.RevokedAt != nil {
+		t.Fatal("another group revoked the key")
 	}
 }
 
@@ -185,9 +210,9 @@ func TestAdmin_UnknownGroup(t *testing.T) {
 	_, h := setup(t)
 	for _, id := range []string{"00000000-0000-4000-8000-000000000001", "not-a-uuid"} {
 		for _, c := range []struct{ method, path string }{
-			{"POST", "/v1/admin/groups/" + id + "/keys"},
-			{"GET", "/v1/admin/groups/" + id + "/keys"},
-			{"DELETE", "/v1/admin/groups/" + id + "/keys/" + id},
+			{"POST", "/v1/admin/groups/" + id + "/buckets/abc/keys"},
+			{"GET", "/v1/admin/groups/" + id + "/buckets/abc/keys"},
+			{"DELETE", "/v1/admin/groups/" + id + "/buckets/abc/keys/" + id},
 		} {
 			rec := do(h, c.method, c.path, map[string]string{"name": "k"})
 			if rec.Code != 404 || errCode(t, rec) != "group_not_found" {

@@ -13,7 +13,10 @@ import (
 
 	"archio/internal/ent/apikey"
 	"archio/internal/ent/bucket"
+	"archio/internal/ent/bucketindexstats"
+	"archio/internal/ent/bucketterm"
 	"archio/internal/ent/chunk"
+	"archio/internal/ent/chunkterm"
 	"archio/internal/ent/exactsearchvalue"
 	"archio/internal/ent/group"
 	"archio/internal/ent/metadata"
@@ -21,7 +24,6 @@ import (
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/search"
 	"archio/internal/ent/searchfeedback"
-	"archio/internal/ent/searchkey"
 	"archio/internal/ent/searchresult"
 	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
@@ -31,6 +33,8 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/google/uuid"
+
+	stdsql "database/sql"
 )
 
 // Client is the client that holds all ent builders.
@@ -42,8 +46,14 @@ type Client struct {
 	ApiKey *ApiKeyClient
 	// Bucket is the client for interacting with the Bucket builders.
 	Bucket *BucketClient
+	// BucketIndexStats is the client for interacting with the BucketIndexStats builders.
+	BucketIndexStats *BucketIndexStatsClient
+	// BucketTerm is the client for interacting with the BucketTerm builders.
+	BucketTerm *BucketTermClient
 	// Chunk is the client for interacting with the Chunk builders.
 	Chunk *ChunkClient
+	// ChunkTerm is the client for interacting with the ChunkTerm builders.
+	ChunkTerm *ChunkTermClient
 	// ExactSearchValue is the client for interacting with the ExactSearchValue builders.
 	ExactSearchValue *ExactSearchValueClient
 	// Group is the client for interacting with the Group builders.
@@ -58,8 +68,6 @@ type Client struct {
 	Search *SearchClient
 	// SearchFeedback is the client for interacting with the SearchFeedback builders.
 	SearchFeedback *SearchFeedbackClient
-	// SearchKey is the client for interacting with the SearchKey builders.
-	SearchKey *SearchKeyClient
 	// SearchResult is the client for interacting with the SearchResult builders.
 	SearchResult *SearchResultClient
 	// VersionContent is the client for interacting with the VersionContent builders.
@@ -79,7 +87,10 @@ func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
 	c.ApiKey = NewApiKeyClient(c.config)
 	c.Bucket = NewBucketClient(c.config)
+	c.BucketIndexStats = NewBucketIndexStatsClient(c.config)
+	c.BucketTerm = NewBucketTermClient(c.config)
 	c.Chunk = NewChunkClient(c.config)
+	c.ChunkTerm = NewChunkTermClient(c.config)
 	c.ExactSearchValue = NewExactSearchValueClient(c.config)
 	c.Group = NewGroupClient(c.config)
 	c.MetaData = NewMetaDataClient(c.config)
@@ -87,7 +98,6 @@ func (c *Client) init() {
 	c.ObjectVersion = NewObjectVersionClient(c.config)
 	c.Search = NewSearchClient(c.config)
 	c.SearchFeedback = NewSearchFeedbackClient(c.config)
-	c.SearchKey = NewSearchKeyClient(c.config)
 	c.SearchResult = NewSearchResultClient(c.config)
 	c.VersionContent = NewVersionContentClient(c.config)
 	c.VersionProcessing = NewVersionProcessingClient(c.config)
@@ -185,7 +195,10 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		config:            cfg,
 		ApiKey:            NewApiKeyClient(cfg),
 		Bucket:            NewBucketClient(cfg),
+		BucketIndexStats:  NewBucketIndexStatsClient(cfg),
+		BucketTerm:        NewBucketTermClient(cfg),
 		Chunk:             NewChunkClient(cfg),
+		ChunkTerm:         NewChunkTermClient(cfg),
 		ExactSearchValue:  NewExactSearchValueClient(cfg),
 		Group:             NewGroupClient(cfg),
 		MetaData:          NewMetaDataClient(cfg),
@@ -193,7 +206,6 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		ObjectVersion:     NewObjectVersionClient(cfg),
 		Search:            NewSearchClient(cfg),
 		SearchFeedback:    NewSearchFeedbackClient(cfg),
-		SearchKey:         NewSearchKeyClient(cfg),
 		SearchResult:      NewSearchResultClient(cfg),
 		VersionContent:    NewVersionContentClient(cfg),
 		VersionProcessing: NewVersionProcessingClient(cfg),
@@ -218,7 +230,10 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		config:            cfg,
 		ApiKey:            NewApiKeyClient(cfg),
 		Bucket:            NewBucketClient(cfg),
+		BucketIndexStats:  NewBucketIndexStatsClient(cfg),
+		BucketTerm:        NewBucketTermClient(cfg),
 		Chunk:             NewChunkClient(cfg),
+		ChunkTerm:         NewChunkTermClient(cfg),
 		ExactSearchValue:  NewExactSearchValueClient(cfg),
 		Group:             NewGroupClient(cfg),
 		MetaData:          NewMetaDataClient(cfg),
@@ -226,7 +241,6 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		ObjectVersion:     NewObjectVersionClient(cfg),
 		Search:            NewSearchClient(cfg),
 		SearchFeedback:    NewSearchFeedbackClient(cfg),
-		SearchKey:         NewSearchKeyClient(cfg),
 		SearchResult:      NewSearchResultClient(cfg),
 		VersionContent:    NewVersionContentClient(cfg),
 		VersionProcessing: NewVersionProcessingClient(cfg),
@@ -259,9 +273,9 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.ApiKey, c.Bucket, c.Chunk, c.ExactSearchValue, c.Group, c.MetaData, c.Object,
-		c.ObjectVersion, c.Search, c.SearchFeedback, c.SearchKey, c.SearchResult,
-		c.VersionContent, c.VersionProcessing,
+		c.ApiKey, c.Bucket, c.BucketIndexStats, c.BucketTerm, c.Chunk, c.ChunkTerm,
+		c.ExactSearchValue, c.Group, c.MetaData, c.Object, c.ObjectVersion, c.Search,
+		c.SearchFeedback, c.SearchResult, c.VersionContent, c.VersionProcessing,
 	} {
 		n.Use(hooks...)
 	}
@@ -271,9 +285,9 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.ApiKey, c.Bucket, c.Chunk, c.ExactSearchValue, c.Group, c.MetaData, c.Object,
-		c.ObjectVersion, c.Search, c.SearchFeedback, c.SearchKey, c.SearchResult,
-		c.VersionContent, c.VersionProcessing,
+		c.ApiKey, c.Bucket, c.BucketIndexStats, c.BucketTerm, c.Chunk, c.ChunkTerm,
+		c.ExactSearchValue, c.Group, c.MetaData, c.Object, c.ObjectVersion, c.Search,
+		c.SearchFeedback, c.SearchResult, c.VersionContent, c.VersionProcessing,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -286,8 +300,14 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.ApiKey.mutate(ctx, m)
 	case *BucketMutation:
 		return c.Bucket.mutate(ctx, m)
+	case *BucketIndexStatsMutation:
+		return c.BucketIndexStats.mutate(ctx, m)
+	case *BucketTermMutation:
+		return c.BucketTerm.mutate(ctx, m)
 	case *ChunkMutation:
 		return c.Chunk.mutate(ctx, m)
+	case *ChunkTermMutation:
+		return c.ChunkTerm.mutate(ctx, m)
 	case *ExactSearchValueMutation:
 		return c.ExactSearchValue.mutate(ctx, m)
 	case *GroupMutation:
@@ -302,8 +322,6 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Search.mutate(ctx, m)
 	case *SearchFeedbackMutation:
 		return c.SearchFeedback.mutate(ctx, m)
-	case *SearchKeyMutation:
-		return c.SearchKey.mutate(ctx, m)
 	case *SearchResultMutation:
 		return c.SearchResult.mutate(ctx, m)
 	case *VersionContentMutation:
@@ -423,15 +441,31 @@ func (c *ApiKeyClient) GetX(ctx context.Context, id uuid.UUID) *ApiKey {
 	return obj
 }
 
-// QueryGroup queries the group edge of a ApiKey.
-func (c *ApiKeyClient) QueryGroup(_m *ApiKey) *GroupQuery {
-	query := (&GroupClient{config: c.config}).Query()
+// QueryBucket queries the bucket edge of a ApiKey.
+func (c *ApiKeyClient) QueryBucket(_m *ApiKey) *BucketQuery {
+	query := (&BucketClient{config: c.config}).Query()
 	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
 		id := _m.ID
 		step := sqlgraph.NewStep(
 			sqlgraph.From(apikey.Table, apikey.FieldID, id),
-			sqlgraph.To(group.Table, group.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, apikey.GroupTable, apikey.GroupColumn),
+			sqlgraph.To(bucket.Table, bucket.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, apikey.BucketTable, apikey.BucketColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QuerySearches queries the searches edge of a ApiKey.
+func (c *ApiKeyClient) QuerySearches(_m *ApiKey) *SearchQuery {
+	query := (&SearchClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(apikey.Table, apikey.FieldID, id),
+			sqlgraph.To(search.Table, search.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, apikey.SearchesTable, apikey.SearchesColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -588,15 +622,15 @@ func (c *BucketClient) QueryObjects(_m *Bucket) *ObjectQuery {
 	return query
 }
 
-// QuerySearchKeys queries the search_keys edge of a Bucket.
-func (c *BucketClient) QuerySearchKeys(_m *Bucket) *SearchKeyQuery {
-	query := (&SearchKeyClient{config: c.config}).Query()
+// QueryAPIKeys queries the api_keys edge of a Bucket.
+func (c *BucketClient) QueryAPIKeys(_m *Bucket) *ApiKeyQuery {
+	query := (&ApiKeyClient{config: c.config}).Query()
 	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
 		id := _m.ID
 		step := sqlgraph.NewStep(
 			sqlgraph.From(bucket.Table, bucket.FieldID, id),
-			sqlgraph.To(searchkey.Table, searchkey.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, bucket.SearchKeysTable, bucket.SearchKeysColumn),
+			sqlgraph.To(apikey.Table, apikey.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, bucket.APIKeysTable, bucket.APIKeysColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -613,6 +647,38 @@ func (c *BucketClient) QuerySearches(_m *Bucket) *SearchQuery {
 			sqlgraph.From(bucket.Table, bucket.FieldID, id),
 			sqlgraph.To(search.Table, search.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, bucket.SearchesTable, bucket.SearchesColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryTerms queries the terms edge of a Bucket.
+func (c *BucketClient) QueryTerms(_m *Bucket) *BucketTermQuery {
+	query := (&BucketTermClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(bucket.Table, bucket.FieldID, id),
+			sqlgraph.To(bucketterm.Table, bucketterm.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, bucket.TermsTable, bucket.TermsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryIndexStats queries the index_stats edge of a Bucket.
+func (c *BucketClient) QueryIndexStats(_m *Bucket) *BucketIndexStatsQuery {
+	query := (&BucketIndexStatsClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(bucket.Table, bucket.FieldID, id),
+			sqlgraph.To(bucketindexstats.Table, bucketindexstats.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, bucket.IndexStatsTable, bucket.IndexStatsColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -658,6 +724,304 @@ func (c *BucketClient) mutate(ctx context.Context, m *BucketMutation) (Value, er
 		return (&BucketDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Bucket mutation op: %q", m.Op())
+	}
+}
+
+// BucketIndexStatsClient is a client for the BucketIndexStats schema.
+type BucketIndexStatsClient struct {
+	config
+}
+
+// NewBucketIndexStatsClient returns a client for the BucketIndexStats from the given config.
+func NewBucketIndexStatsClient(c config) *BucketIndexStatsClient {
+	return &BucketIndexStatsClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `bucketindexstats.Hooks(f(g(h())))`.
+func (c *BucketIndexStatsClient) Use(hooks ...Hook) {
+	c.hooks.BucketIndexStats = append(c.hooks.BucketIndexStats, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `bucketindexstats.Intercept(f(g(h())))`.
+func (c *BucketIndexStatsClient) Intercept(interceptors ...Interceptor) {
+	c.inters.BucketIndexStats = append(c.inters.BucketIndexStats, interceptors...)
+}
+
+// Create returns a builder for creating a BucketIndexStats entity.
+func (c *BucketIndexStatsClient) Create() *BucketIndexStatsCreate {
+	mutation := newBucketIndexStatsMutation(c.config, OpCreate)
+	return &BucketIndexStatsCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of BucketIndexStats entities.
+func (c *BucketIndexStatsClient) CreateBulk(builders ...*BucketIndexStatsCreate) *BucketIndexStatsCreateBulk {
+	return &BucketIndexStatsCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *BucketIndexStatsClient) MapCreateBulk(slice any, setFunc func(*BucketIndexStatsCreate, int)) *BucketIndexStatsCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &BucketIndexStatsCreateBulk{err: fmt.Errorf("calling to BucketIndexStatsClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*BucketIndexStatsCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &BucketIndexStatsCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for BucketIndexStats.
+func (c *BucketIndexStatsClient) Update() *BucketIndexStatsUpdate {
+	mutation := newBucketIndexStatsMutation(c.config, OpUpdate)
+	return &BucketIndexStatsUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *BucketIndexStatsClient) UpdateOne(_m *BucketIndexStats) *BucketIndexStatsUpdateOne {
+	mutation := newBucketIndexStatsMutation(c.config, OpUpdateOne, withBucketIndexStats(_m))
+	return &BucketIndexStatsUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *BucketIndexStatsClient) UpdateOneID(id int) *BucketIndexStatsUpdateOne {
+	mutation := newBucketIndexStatsMutation(c.config, OpUpdateOne, withBucketIndexStatsID(id))
+	return &BucketIndexStatsUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for BucketIndexStats.
+func (c *BucketIndexStatsClient) Delete() *BucketIndexStatsDelete {
+	mutation := newBucketIndexStatsMutation(c.config, OpDelete)
+	return &BucketIndexStatsDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *BucketIndexStatsClient) DeleteOne(_m *BucketIndexStats) *BucketIndexStatsDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *BucketIndexStatsClient) DeleteOneID(id int) *BucketIndexStatsDeleteOne {
+	builder := c.Delete().Where(bucketindexstats.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &BucketIndexStatsDeleteOne{builder}
+}
+
+// Query returns a query builder for BucketIndexStats.
+func (c *BucketIndexStatsClient) Query() *BucketIndexStatsQuery {
+	return &BucketIndexStatsQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeBucketIndexStats},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a BucketIndexStats entity by its id.
+func (c *BucketIndexStatsClient) Get(ctx context.Context, id int) (*BucketIndexStats, error) {
+	return c.Query().Where(bucketindexstats.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *BucketIndexStatsClient) GetX(ctx context.Context, id int) *BucketIndexStats {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryBucket queries the bucket edge of a BucketIndexStats.
+func (c *BucketIndexStatsClient) QueryBucket(_m *BucketIndexStats) *BucketQuery {
+	query := (&BucketClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(bucketindexstats.Table, bucketindexstats.FieldID, id),
+			sqlgraph.To(bucket.Table, bucket.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, true, bucketindexstats.BucketTable, bucketindexstats.BucketColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *BucketIndexStatsClient) Hooks() []Hook {
+	return c.hooks.BucketIndexStats
+}
+
+// Interceptors returns the client interceptors.
+func (c *BucketIndexStatsClient) Interceptors() []Interceptor {
+	return c.inters.BucketIndexStats
+}
+
+func (c *BucketIndexStatsClient) mutate(ctx context.Context, m *BucketIndexStatsMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&BucketIndexStatsCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&BucketIndexStatsUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&BucketIndexStatsUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&BucketIndexStatsDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown BucketIndexStats mutation op: %q", m.Op())
+	}
+}
+
+// BucketTermClient is a client for the BucketTerm schema.
+type BucketTermClient struct {
+	config
+}
+
+// NewBucketTermClient returns a client for the BucketTerm from the given config.
+func NewBucketTermClient(c config) *BucketTermClient {
+	return &BucketTermClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `bucketterm.Hooks(f(g(h())))`.
+func (c *BucketTermClient) Use(hooks ...Hook) {
+	c.hooks.BucketTerm = append(c.hooks.BucketTerm, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `bucketterm.Intercept(f(g(h())))`.
+func (c *BucketTermClient) Intercept(interceptors ...Interceptor) {
+	c.inters.BucketTerm = append(c.inters.BucketTerm, interceptors...)
+}
+
+// Create returns a builder for creating a BucketTerm entity.
+func (c *BucketTermClient) Create() *BucketTermCreate {
+	mutation := newBucketTermMutation(c.config, OpCreate)
+	return &BucketTermCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of BucketTerm entities.
+func (c *BucketTermClient) CreateBulk(builders ...*BucketTermCreate) *BucketTermCreateBulk {
+	return &BucketTermCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *BucketTermClient) MapCreateBulk(slice any, setFunc func(*BucketTermCreate, int)) *BucketTermCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &BucketTermCreateBulk{err: fmt.Errorf("calling to BucketTermClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*BucketTermCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &BucketTermCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for BucketTerm.
+func (c *BucketTermClient) Update() *BucketTermUpdate {
+	mutation := newBucketTermMutation(c.config, OpUpdate)
+	return &BucketTermUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *BucketTermClient) UpdateOne(_m *BucketTerm) *BucketTermUpdateOne {
+	mutation := newBucketTermMutation(c.config, OpUpdateOne, withBucketTerm(_m))
+	return &BucketTermUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *BucketTermClient) UpdateOneID(id int) *BucketTermUpdateOne {
+	mutation := newBucketTermMutation(c.config, OpUpdateOne, withBucketTermID(id))
+	return &BucketTermUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for BucketTerm.
+func (c *BucketTermClient) Delete() *BucketTermDelete {
+	mutation := newBucketTermMutation(c.config, OpDelete)
+	return &BucketTermDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *BucketTermClient) DeleteOne(_m *BucketTerm) *BucketTermDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *BucketTermClient) DeleteOneID(id int) *BucketTermDeleteOne {
+	builder := c.Delete().Where(bucketterm.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &BucketTermDeleteOne{builder}
+}
+
+// Query returns a query builder for BucketTerm.
+func (c *BucketTermClient) Query() *BucketTermQuery {
+	return &BucketTermQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeBucketTerm},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a BucketTerm entity by its id.
+func (c *BucketTermClient) Get(ctx context.Context, id int) (*BucketTerm, error) {
+	return c.Query().Where(bucketterm.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *BucketTermClient) GetX(ctx context.Context, id int) *BucketTerm {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryBucket queries the bucket edge of a BucketTerm.
+func (c *BucketTermClient) QueryBucket(_m *BucketTerm) *BucketQuery {
+	query := (&BucketClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(bucketterm.Table, bucketterm.FieldID, id),
+			sqlgraph.To(bucket.Table, bucket.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, bucketterm.BucketTable, bucketterm.BucketColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *BucketTermClient) Hooks() []Hook {
+	return c.hooks.BucketTerm
+}
+
+// Interceptors returns the client interceptors.
+func (c *BucketTermClient) Interceptors() []Interceptor {
+	return c.inters.BucketTerm
+}
+
+func (c *BucketTermClient) mutate(ctx context.Context, m *BucketTermMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&BucketTermCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&BucketTermUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&BucketTermUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&BucketTermDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown BucketTerm mutation op: %q", m.Op())
 	}
 }
 
@@ -785,6 +1149,22 @@ func (c *ChunkClient) QueryVersion(_m *Chunk) *ObjectVersionQuery {
 	return query
 }
 
+// QueryTerms queries the terms edge of a Chunk.
+func (c *ChunkClient) QueryTerms(_m *Chunk) *ChunkTermQuery {
+	query := (&ChunkTermClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(chunk.Table, chunk.FieldID, id),
+			sqlgraph.To(chunkterm.Table, chunkterm.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, chunk.TermsTable, chunk.TermsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *ChunkClient) Hooks() []Hook {
 	return c.hooks.Chunk
@@ -807,6 +1187,155 @@ func (c *ChunkClient) mutate(ctx context.Context, m *ChunkMutation) (Value, erro
 		return (&ChunkDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Chunk mutation op: %q", m.Op())
+	}
+}
+
+// ChunkTermClient is a client for the ChunkTerm schema.
+type ChunkTermClient struct {
+	config
+}
+
+// NewChunkTermClient returns a client for the ChunkTerm from the given config.
+func NewChunkTermClient(c config) *ChunkTermClient {
+	return &ChunkTermClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `chunkterm.Hooks(f(g(h())))`.
+func (c *ChunkTermClient) Use(hooks ...Hook) {
+	c.hooks.ChunkTerm = append(c.hooks.ChunkTerm, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `chunkterm.Intercept(f(g(h())))`.
+func (c *ChunkTermClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ChunkTerm = append(c.inters.ChunkTerm, interceptors...)
+}
+
+// Create returns a builder for creating a ChunkTerm entity.
+func (c *ChunkTermClient) Create() *ChunkTermCreate {
+	mutation := newChunkTermMutation(c.config, OpCreate)
+	return &ChunkTermCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ChunkTerm entities.
+func (c *ChunkTermClient) CreateBulk(builders ...*ChunkTermCreate) *ChunkTermCreateBulk {
+	return &ChunkTermCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ChunkTermClient) MapCreateBulk(slice any, setFunc func(*ChunkTermCreate, int)) *ChunkTermCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ChunkTermCreateBulk{err: fmt.Errorf("calling to ChunkTermClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ChunkTermCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ChunkTermCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ChunkTerm.
+func (c *ChunkTermClient) Update() *ChunkTermUpdate {
+	mutation := newChunkTermMutation(c.config, OpUpdate)
+	return &ChunkTermUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ChunkTermClient) UpdateOne(_m *ChunkTerm) *ChunkTermUpdateOne {
+	mutation := newChunkTermMutation(c.config, OpUpdateOne, withChunkTerm(_m))
+	return &ChunkTermUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ChunkTermClient) UpdateOneID(id int) *ChunkTermUpdateOne {
+	mutation := newChunkTermMutation(c.config, OpUpdateOne, withChunkTermID(id))
+	return &ChunkTermUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ChunkTerm.
+func (c *ChunkTermClient) Delete() *ChunkTermDelete {
+	mutation := newChunkTermMutation(c.config, OpDelete)
+	return &ChunkTermDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ChunkTermClient) DeleteOne(_m *ChunkTerm) *ChunkTermDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ChunkTermClient) DeleteOneID(id int) *ChunkTermDeleteOne {
+	builder := c.Delete().Where(chunkterm.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ChunkTermDeleteOne{builder}
+}
+
+// Query returns a query builder for ChunkTerm.
+func (c *ChunkTermClient) Query() *ChunkTermQuery {
+	return &ChunkTermQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeChunkTerm},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ChunkTerm entity by its id.
+func (c *ChunkTermClient) Get(ctx context.Context, id int) (*ChunkTerm, error) {
+	return c.Query().Where(chunkterm.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ChunkTermClient) GetX(ctx context.Context, id int) *ChunkTerm {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryChunk queries the chunk edge of a ChunkTerm.
+func (c *ChunkTermClient) QueryChunk(_m *ChunkTerm) *ChunkQuery {
+	query := (&ChunkClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(chunkterm.Table, chunkterm.FieldID, id),
+			sqlgraph.To(chunk.Table, chunk.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, chunkterm.ChunkTable, chunkterm.ChunkColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *ChunkTermClient) Hooks() []Hook {
+	return c.hooks.ChunkTerm
+}
+
+// Interceptors returns the client interceptors.
+func (c *ChunkTermClient) Interceptors() []Interceptor {
+	return c.inters.ChunkTerm
+}
+
+func (c *ChunkTermClient) mutate(ctx context.Context, m *ChunkTermMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ChunkTermCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ChunkTermUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ChunkTermUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ChunkTermDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ChunkTerm mutation op: %q", m.Op())
 	}
 }
 
@@ -1076,22 +1605,6 @@ func (c *GroupClient) QueryBuckets(_m *Group) *BucketQuery {
 			sqlgraph.From(group.Table, group.FieldID, id),
 			sqlgraph.To(bucket.Table, bucket.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, group.BucketsTable, group.BucketsColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// QueryAPIKeys queries the api_keys edge of a Group.
-func (c *GroupClient) QueryAPIKeys(_m *Group) *ApiKeyQuery {
-	query := (&ApiKeyClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(group.Table, group.FieldID, id),
-			sqlgraph.To(apikey.Table, apikey.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, group.APIKeysTable, group.APIKeysColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -1823,15 +2336,15 @@ func (c *SearchClient) QueryBucket(_m *Search) *BucketQuery {
 	return query
 }
 
-// QuerySearchKey queries the search_key edge of a Search.
-func (c *SearchClient) QuerySearchKey(_m *Search) *SearchKeyQuery {
-	query := (&SearchKeyClient{config: c.config}).Query()
+// QueryAPIKey queries the api_key edge of a Search.
+func (c *SearchClient) QueryAPIKey(_m *Search) *ApiKeyQuery {
+	query := (&ApiKeyClient{config: c.config}).Query()
 	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
 		id := _m.ID
 		step := sqlgraph.NewStep(
 			sqlgraph.From(search.Table, search.FieldID, id),
-			sqlgraph.To(searchkey.Table, searchkey.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, search.SearchKeyTable, search.SearchKeyColumn),
+			sqlgraph.To(apikey.Table, apikey.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, search.APIKeyTable, search.APIKeyColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -2042,171 +2555,6 @@ func (c *SearchFeedbackClient) mutate(ctx context.Context, m *SearchFeedbackMuta
 		return (&SearchFeedbackDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown SearchFeedback mutation op: %q", m.Op())
-	}
-}
-
-// SearchKeyClient is a client for the SearchKey schema.
-type SearchKeyClient struct {
-	config
-}
-
-// NewSearchKeyClient returns a client for the SearchKey from the given config.
-func NewSearchKeyClient(c config) *SearchKeyClient {
-	return &SearchKeyClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `searchkey.Hooks(f(g(h())))`.
-func (c *SearchKeyClient) Use(hooks ...Hook) {
-	c.hooks.SearchKey = append(c.hooks.SearchKey, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `searchkey.Intercept(f(g(h())))`.
-func (c *SearchKeyClient) Intercept(interceptors ...Interceptor) {
-	c.inters.SearchKey = append(c.inters.SearchKey, interceptors...)
-}
-
-// Create returns a builder for creating a SearchKey entity.
-func (c *SearchKeyClient) Create() *SearchKeyCreate {
-	mutation := newSearchKeyMutation(c.config, OpCreate)
-	return &SearchKeyCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of SearchKey entities.
-func (c *SearchKeyClient) CreateBulk(builders ...*SearchKeyCreate) *SearchKeyCreateBulk {
-	return &SearchKeyCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *SearchKeyClient) MapCreateBulk(slice any, setFunc func(*SearchKeyCreate, int)) *SearchKeyCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &SearchKeyCreateBulk{err: fmt.Errorf("calling to SearchKeyClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*SearchKeyCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &SearchKeyCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for SearchKey.
-func (c *SearchKeyClient) Update() *SearchKeyUpdate {
-	mutation := newSearchKeyMutation(c.config, OpUpdate)
-	return &SearchKeyUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *SearchKeyClient) UpdateOne(_m *SearchKey) *SearchKeyUpdateOne {
-	mutation := newSearchKeyMutation(c.config, OpUpdateOne, withSearchKey(_m))
-	return &SearchKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *SearchKeyClient) UpdateOneID(id uuid.UUID) *SearchKeyUpdateOne {
-	mutation := newSearchKeyMutation(c.config, OpUpdateOne, withSearchKeyID(id))
-	return &SearchKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for SearchKey.
-func (c *SearchKeyClient) Delete() *SearchKeyDelete {
-	mutation := newSearchKeyMutation(c.config, OpDelete)
-	return &SearchKeyDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *SearchKeyClient) DeleteOne(_m *SearchKey) *SearchKeyDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *SearchKeyClient) DeleteOneID(id uuid.UUID) *SearchKeyDeleteOne {
-	builder := c.Delete().Where(searchkey.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &SearchKeyDeleteOne{builder}
-}
-
-// Query returns a query builder for SearchKey.
-func (c *SearchKeyClient) Query() *SearchKeyQuery {
-	return &SearchKeyQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeSearchKey},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a SearchKey entity by its id.
-func (c *SearchKeyClient) Get(ctx context.Context, id uuid.UUID) (*SearchKey, error) {
-	return c.Query().Where(searchkey.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *SearchKeyClient) GetX(ctx context.Context, id uuid.UUID) *SearchKey {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// QueryBucket queries the bucket edge of a SearchKey.
-func (c *SearchKeyClient) QueryBucket(_m *SearchKey) *BucketQuery {
-	query := (&BucketClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(searchkey.Table, searchkey.FieldID, id),
-			sqlgraph.To(bucket.Table, bucket.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, searchkey.BucketTable, searchkey.BucketColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// QuerySearches queries the searches edge of a SearchKey.
-func (c *SearchKeyClient) QuerySearches(_m *SearchKey) *SearchQuery {
-	query := (&SearchClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(searchkey.Table, searchkey.FieldID, id),
-			sqlgraph.To(search.Table, search.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, searchkey.SearchesTable, searchkey.SearchesColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// Hooks returns the client hooks.
-func (c *SearchKeyClient) Hooks() []Hook {
-	return c.hooks.SearchKey
-}
-
-// Interceptors returns the client interceptors.
-func (c *SearchKeyClient) Interceptors() []Interceptor {
-	return c.inters.SearchKey
-}
-
-func (c *SearchKeyClient) mutate(ctx context.Context, m *SearchKeyMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&SearchKeyCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&SearchKeyUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&SearchKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&SearchKeyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown SearchKey mutation op: %q", m.Op())
 	}
 }
 
@@ -2676,13 +3024,38 @@ func (c *VersionProcessingClient) mutate(ctx context.Context, m *VersionProcessi
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object, ObjectVersion,
-		Search, SearchFeedback, SearchKey, SearchResult, VersionContent,
-		VersionProcessing []ent.Hook
+		ApiKey, Bucket, BucketIndexStats, BucketTerm, Chunk, ChunkTerm,
+		ExactSearchValue, Group, MetaData, Object, ObjectVersion, Search,
+		SearchFeedback, SearchResult, VersionContent, VersionProcessing []ent.Hook
 	}
 	inters struct {
-		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object, ObjectVersion,
-		Search, SearchFeedback, SearchKey, SearchResult, VersionContent,
+		ApiKey, Bucket, BucketIndexStats, BucketTerm, Chunk, ChunkTerm,
+		ExactSearchValue, Group, MetaData, Object, ObjectVersion, Search,
+		SearchFeedback, SearchResult, VersionContent,
 		VersionProcessing []ent.Interceptor
 	}
 )
+
+// ExecContext allows calling the underlying ExecContext method of the driver if it is supported by it.
+// See, database/sql#DB.ExecContext for more information.
+func (c *config) ExecContext(ctx context.Context, query string, args ...any) (stdsql.Result, error) {
+	ex, ok := c.driver.(interface {
+		ExecContext(context.Context, string, ...any) (stdsql.Result, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("Driver.ExecContext is not supported")
+	}
+	return ex.ExecContext(ctx, query, args...)
+}
+
+// QueryContext allows calling the underlying QueryContext method of the driver if it is supported by it.
+// See, database/sql#DB.QueryContext for more information.
+func (c *config) QueryContext(ctx context.Context, query string, args ...any) (*stdsql.Rows, error) {
+	q, ok := c.driver.(interface {
+		QueryContext(context.Context, string, ...any) (*stdsql.Rows, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("Driver.QueryContext is not supported")
+	}
+	return q.QueryContext(ctx, query, args...)
+}

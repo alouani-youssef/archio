@@ -119,8 +119,9 @@ func (c client) admin(method, path string, payload any) (int, map[string]any) {
 	return status, m
 }
 
-// newKey creates a group with one API key and returns the key and the group id.
-func (c client) newKey(group string) (key, groupID string) {
+// newKey creates a group with one bucket and one API key for that bucket,
+// and returns the key, the group id and the bucket name.
+func (c client) newKey(group string) (key, groupID, bucket string) {
 	c.t.Helper()
 	status, g := c.admin("POST", "/v1/admin/groups", map[string]string{"name": testutil.Unique(group)})
 	if status != http.StatusCreated {
@@ -130,7 +131,11 @@ func (c client) newKey(group string) (key, groupID string) {
 	if !ok {
 		c.t.Fatalf("create group: no id in %v", g)
 	}
-	status, k := c.admin("POST", "/v1/admin/groups/"+groupID+"/keys", map[string]string{"name": "e2e"})
+	bucket = testutil.Unique("e2e")
+	if status, b := c.admin("POST", "/v1/admin/groups/"+groupID+"/buckets", map[string]string{"name": bucket}); status != http.StatusCreated {
+		c.t.Fatalf("create bucket: %d %v", status, b)
+	}
+	status, k := c.admin("POST", "/v1/admin/groups/"+groupID+"/buckets/"+bucket+"/keys", map[string]string{"name": "e2e"})
 	if status != http.StatusCreated {
 		c.t.Fatalf("create key: %d %v", status, k)
 	}
@@ -138,7 +143,7 @@ func (c client) newKey(group string) (key, groupID string) {
 	if !ok {
 		c.t.Fatalf("create key: no key in %v", k)
 	}
-	return key, groupID
+	return key, groupID, bucket
 }
 
 func TestApp_EndToEnd(t *testing.T) {
@@ -156,13 +161,8 @@ func TestApp_EndToEnd(t *testing.T) {
 	defer srv.Close()
 	c := client{t: t, base: srv.URL}
 
-	keyA, groupA := c.newKey("e2e-a")
-	keyB, _ := c.newKey("e2e-b")
-
-	bucket := testutil.Unique("e2e")
-	if status, out := c.do("POST", "/v1/buckets", "", "", keyA, "application/json", []byte(`{"name":"`+bucket+`"}`)); status != http.StatusCreated {
-		t.Fatalf("create bucket: %d %s", status, out)
-	}
+	keyA, groupA, bucket := c.newKey("e2e-a")
+	keyB, _, _ := c.newKey("e2e-b")
 
 	var readURLs []string
 	for _, content := range []string{"v1", "v2"} {
@@ -180,6 +180,15 @@ func TestApp_EndToEnd(t *testing.T) {
 			t.Fatalf("readUrl %q does not use the public base URL", v.ReadURL)
 		}
 		readURLs = append(readURLs, v.ReadURL)
+	}
+
+	// The same key covers search over its bucket (400: no query given), and
+	// another bucket's key cannot reach this bucket.
+	if status, out := c.do("GET", "/v1/search", "", "", keyA, "", nil); status != http.StatusBadRequest {
+		t.Fatalf("search with the bucket key: %d %s, want 400", status, out)
+	}
+	if status, out := c.do("PUT", "/v1/buckets/"+bucket+"/objects/x.txt", "", "", keyB, "text/plain", []byte("x")); status != http.StatusNotFound {
+		t.Fatalf("upload with another bucket's key: %d %s, want 404", status, out)
 	}
 
 	pathOf := func(readURL string) string {
@@ -211,11 +220,11 @@ func TestApp_EndToEnd(t *testing.T) {
 		t.Fatalf("admin with bearer key: %d, want 401", status)
 	}
 
-	// Revoking keyA cuts off API calls; read URLs stay public. Only keyA's own
-	// group is listed: other tests create and delete groups concurrently.
-	status, keys := c.admin("GET", adminPath+"/"+groupA+"/keys", nil)
+	// Revoking keyA cuts off API calls; read URLs stay public.
+	keysPath := adminPath + "/" + groupA + "/buckets/" + bucket + "/keys"
+	status, keys := c.admin("GET", keysPath, nil)
 	if status != http.StatusOK {
-		t.Fatalf("list keys of group %s: %d %v", groupA, status, keys)
+		t.Fatalf("list keys of bucket %s: %d %v", bucket, status, keys)
 	}
 	list, ok := keys["keys"].([]any)
 	if !ok {
@@ -236,20 +245,20 @@ func TestApp_EndToEnd(t *testing.T) {
 			t.Fatalf("key entry has no id: %v", km)
 		}
 		if prefix == keyA[:len(prefix)] {
-			if st, _ := c.admin("DELETE", adminPath+"/"+groupA+"/keys/"+id, nil); st != http.StatusNoContent {
+			if st, _ := c.admin("DELETE", keysPath+"/"+id, nil); st != http.StatusNoContent {
 				t.Fatalf("revoke: %d", st)
 			}
 			revoked = true
 		}
 	}
 	if !revoked {
-		t.Fatal("keyA not found among its group's keys")
+		t.Fatal("keyA not found among its bucket's keys")
 	}
 	if status, _ := c.do("GET", pathOf(readURLs[0]), "", "", "", "", nil); status != http.StatusOK {
 		t.Fatalf("public read after revocation: %d, want 200", status)
 	}
-	if status, _ := c.do("GET", "/v1/buckets", "", "", keyA, "", nil); status != http.StatusUnauthorized {
-		t.Fatalf("list buckets with revoked key: %d, want 401", status)
+	if status, _ := c.do("GET", "/v1/buckets/"+bucket, "", "", keyA, "", nil); status != http.StatusUnauthorized {
+		t.Fatalf("get bucket with revoked key: %d, want 401", status)
 	}
 
 	if status, body := c.do("GET", "/health", "", "", "", "", nil); status != http.StatusOK {

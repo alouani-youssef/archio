@@ -4,13 +4,16 @@ import (
 	"time"
 
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
 )
 
-// ApiKey stores a hashed group-scoped API credential and its lifecycle timestamps.
-// The plaintext key is returned at creation and is never persisted.
+// ApiKey stores a hashed credential scoped to one bucket: it authorizes every
+// bucket-level request (uploads, reads, deletes, search, feedback, metrics).
+// The plaintext key is returned at creation and is never persisted; keys are
+// only revoked, so the timestamps preserve key history.
 type ApiKey struct {
 	ent.Schema
 }
@@ -29,6 +32,9 @@ func (ApiKey) Fields() []ent.Field {
 
 func (ApiKey) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.From("group", Group.Type).Ref("api_keys").Unique().Required(),
+		edge.From("bucket", Bucket.Type).Ref("api_keys").Unique().Required(),
+		// Keys are only revoked; the cascade only fires when the bucket (and
+		// with it every key and search) is deleted.
+		edge.To("searches", Search.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }

@@ -138,8 +138,8 @@ func (_u *SearchUpdate) check() error {
 	if _u.mutation.BucketCleared() && len(_u.mutation.BucketIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Search.bucket"`)
 	}
-	if _u.mutation.SearchKeyCleared() && len(_u.mutation.SearchKeyIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "Search.search_key"`)
+	if _u.mutation.APIKeyCleared() && len(_u.mutation.APIKeyIDs()) > 0 {
+		return errors.New(`ent: clearing a required unique edge "Search.api_key"`)
 	}
 	return nil
 }
@@ -388,8 +388,8 @@ func (_u *SearchUpdateOne) check() error {
 	if _u.mutation.BucketCleared() && len(_u.mutation.BucketIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Search.bucket"`)
 	}
-	if _u.mutation.SearchKeyCleared() && len(_u.mutation.SearchKeyIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "Search.search_key"`)
+	if _u.mutation.APIKeyCleared() && len(_u.mutation.APIKeyIDs()) > 0 {
+		return errors.New(`ent: clearing a required unique edge "Search.api_key"`)
 	}
 	return nil
 }

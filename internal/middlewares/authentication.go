@@ -11,13 +11,14 @@ import (
 	apperr "archio/pkg/errors"
 
 	"archio/internal/auth"
-	"github.com/google/uuid"
 )
 
-// KeyAuthenticator resolves an API key hash to its group. A returned
+var errBadToken = apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
+
+// KeyAuthenticator resolves an API key hash to its principal. A returned
 // *apperr.Error with status 401 means the key was rejected.
 type KeyAuthenticator interface {
-	Authenticate(ctx context.Context, keyHash string) (uuid.UUID, error)
+	Authenticate(ctx context.Context, keyHash string) (auth.Principal, error)
 }
 
 func equalDigest(a, b string) bool {
@@ -42,21 +43,19 @@ func BasicAuth(username, password string) func(http.Handler) http.Handler {
 	}
 }
 
-// APIKeyAuth authenticates Bearer API keys and stores the group in the context.
+// APIKeyAuth authenticates Bearer API keys (ak_...) and stores the key, its
+// bucket and its group in the context. Malformed tokens, unknown keys and
+// revoked keys are all rejected with a 401.
 func APIKeyAuth(a KeyAuthenticator) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
 			token = strings.TrimSpace(token)
-			if !found || !strings.EqualFold(scheme, "Bearer") || token == "" {
-				apperr.Write(w, apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token"))
-				return
-			}
-			if strings.HasPrefix(token, searchKeyPrefix) {
+			if !found || !strings.EqualFold(scheme, "Bearer") || !strings.HasPrefix(token, auth.KeyPrefix) {
 				apperr.Write(w, errBadToken)
 				return
 			}
-			groupID, err := a.Authenticate(r.Context(), auth.HashKey(token))
+			p, err := a.Authenticate(r.Context(), auth.HashKey(token))
 			if err != nil {
 				var appErr *apperr.Error
 				if errors.As(err, &appErr) {
@@ -66,7 +65,7 @@ func APIKeyAuth(a KeyAuthenticator) func(http.Handler) http.Handler {
 				}
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(auth.WithGroup(r.Context(), groupID)))
+			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 		})
 	}
 }

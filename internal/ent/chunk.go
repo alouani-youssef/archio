@@ -33,6 +33,8 @@ type Chunk struct {
 	Quality *chunk.Quality `json:"quality,omitempty"`
 	// QualityReasons holds the value of the "quality_reasons" field.
 	QualityReasons []chunkquality.Reason `json:"quality_reasons,omitempty"`
+	// TermCount holds the value of the "term_count" field.
+	TermCount *int `json:"term_count,omitempty"`
 	// Embedding holds the value of the "embedding" field.
 	Embedding *pgvector.Vector `json:"embedding,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -46,9 +48,11 @@ type Chunk struct {
 type ChunkEdges struct {
 	// Version holds the value of the version edge.
 	Version *ObjectVersion `json:"version,omitempty"`
+	// Terms holds the value of the terms edge.
+	Terms []*ChunkTerm `json:"terms,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [1]bool
+	loadedTypes [2]bool
 }
 
 // VersionOrErr returns the Version value or an error if the edge
@@ -62,6 +66,15 @@ func (e ChunkEdges) VersionOrErr() (*ObjectVersion, error) {
 	return nil, &NotLoadedError{edge: "version"}
 }
 
+// TermsOrErr returns the Terms value or an error if the edge
+// was not loaded in eager-loading.
+func (e ChunkEdges) TermsOrErr() ([]*ChunkTerm, error) {
+	if e.loadedTypes[1] {
+		return e.Terms, nil
+	}
+	return nil, &NotLoadedError{edge: "terms"}
+}
+
 // scanValues returns the types for scanning values from sql.Rows.
 func (*Chunk) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
@@ -71,7 +84,7 @@ func (*Chunk) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(pgvector.Vector)}
 		case chunk.FieldHeadings, chunk.FieldPages, chunk.FieldQualityReasons:
 			values[i] = new([]byte)
-		case chunk.FieldID, chunk.FieldPosition:
+		case chunk.FieldID, chunk.FieldPosition, chunk.FieldTermCount:
 			values[i] = new(sql.NullInt64)
 		case chunk.FieldContent, chunk.FieldQuality:
 			values[i] = new(sql.NullString)
@@ -141,6 +154,13 @@ func (_m *Chunk) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field quality_reasons: %w", err)
 				}
 			}
+		case chunk.FieldTermCount:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field term_count", values[i])
+			} else if value.Valid {
+				_m.TermCount = new(int)
+				*_m.TermCount = int(value.Int64)
+			}
 		case chunk.FieldEmbedding:
 			if value, ok := values[i].(*sql.NullScanner); !ok {
 				return fmt.Errorf("unexpected type %T for field embedding", values[i])
@@ -170,6 +190,11 @@ func (_m *Chunk) Value(name string) (ent.Value, error) {
 // QueryVersion queries the "version" edge of the Chunk entity.
 func (_m *Chunk) QueryVersion() *ObjectVersionQuery {
 	return NewChunkClient(_m.config).QueryVersion(_m)
+}
+
+// QueryTerms queries the "terms" edge of the Chunk entity.
+func (_m *Chunk) QueryTerms() *ChunkTermQuery {
+	return NewChunkClient(_m.config).QueryTerms(_m)
 }
 
 // Update returns a builder for updating this Chunk.
@@ -214,6 +239,11 @@ func (_m *Chunk) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("quality_reasons=")
 	builder.WriteString(fmt.Sprintf("%v", _m.QualityReasons))
+	builder.WriteString(", ")
+	if v := _m.TermCount; v != nil {
+		builder.WriteString("term_count=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	if v := _m.Embedding; v != nil {
 		builder.WriteString("embedding=")

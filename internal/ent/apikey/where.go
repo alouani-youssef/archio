@@ -421,21 +421,44 @@ func RevokedAtNotNil() predicate.ApiKey {
 	return predicate.ApiKey(sql.FieldNotNull(FieldRevokedAt))
 }
 
-// HasGroup applies the HasEdge predicate on the "group" edge.
-func HasGroup() predicate.ApiKey {
+// HasBucket applies the HasEdge predicate on the "bucket" edge.
+func HasBucket() predicate.ApiKey {
 	return predicate.ApiKey(func(s *sql.Selector) {
 		step := sqlgraph.NewStep(
 			sqlgraph.From(Table, FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, GroupTable, GroupColumn),
+			sqlgraph.Edge(sqlgraph.M2O, true, BucketTable, BucketColumn),
 		)
 		sqlgraph.HasNeighbors(s, step)
 	})
 }
 
-// HasGroupWith applies the HasEdge predicate on the "group" edge with a given conditions (other predicates).
-func HasGroupWith(preds ...predicate.Group) predicate.ApiKey {
+// HasBucketWith applies the HasEdge predicate on the "bucket" edge with a given conditions (other predicates).
+func HasBucketWith(preds ...predicate.Bucket) predicate.ApiKey {
 	return predicate.ApiKey(func(s *sql.Selector) {
-		step := newGroupStep()
+		step := newBucketStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasSearches applies the HasEdge predicate on the "searches" edge.
+func HasSearches() predicate.ApiKey {
+	return predicate.ApiKey(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, SearchesTable, SearchesColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasSearchesWith applies the HasEdge predicate on the "searches" edge with a given conditions (other predicates).
+func HasSearchesWith(preds ...predicate.Search) predicate.ApiKey {
+	return predicate.ApiKey(func(s *sql.Selector) {
+		step := newSearchesStep()
 		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
 			for _, p := range preds {
 				p(s)

@@ -3,11 +3,13 @@
 package ent
 
 import (
+	"archio/internal/ent/apikey"
 	"archio/internal/ent/bucket"
+	"archio/internal/ent/bucketindexstats"
+	"archio/internal/ent/bucketterm"
 	"archio/internal/ent/group"
 	"archio/internal/ent/object"
 	"archio/internal/ent/search"
-	"archio/internal/ent/searchkey"
 	"context"
 	"errors"
 	"fmt"
@@ -104,19 +106,19 @@ func (_c *BucketCreate) AddObjects(v ...*Object) *BucketCreate {
 	return _c.AddObjectIDs(ids...)
 }
 
-// AddSearchKeyIDs adds the "search_keys" edge to the SearchKey entity by IDs.
-func (_c *BucketCreate) AddSearchKeyIDs(ids ...uuid.UUID) *BucketCreate {
-	_c.mutation.AddSearchKeyIDs(ids...)
+// AddAPIKeyIDs adds the "api_keys" edge to the ApiKey entity by IDs.
+func (_c *BucketCreate) AddAPIKeyIDs(ids ...uuid.UUID) *BucketCreate {
+	_c.mutation.AddAPIKeyIDs(ids...)
 	return _c
 }
 
-// AddSearchKeys adds the "search_keys" edges to the SearchKey entity.
-func (_c *BucketCreate) AddSearchKeys(v ...*SearchKey) *BucketCreate {
+// AddAPIKeys adds the "api_keys" edges to the ApiKey entity.
+func (_c *BucketCreate) AddAPIKeys(v ...*ApiKey) *BucketCreate {
 	ids := make([]uuid.UUID, len(v))
 	for i := range v {
 		ids[i] = v[i].ID
 	}
-	return _c.AddSearchKeyIDs(ids...)
+	return _c.AddAPIKeyIDs(ids...)
 }
 
 // AddSearchIDs adds the "searches" edge to the Search entity by IDs.
@@ -132,6 +134,40 @@ func (_c *BucketCreate) AddSearches(v ...*Search) *BucketCreate {
 		ids[i] = v[i].ID
 	}
 	return _c.AddSearchIDs(ids...)
+}
+
+// AddTermIDs adds the "terms" edge to the BucketTerm entity by IDs.
+func (_c *BucketCreate) AddTermIDs(ids ...int) *BucketCreate {
+	_c.mutation.AddTermIDs(ids...)
+	return _c
+}
+
+// AddTerms adds the "terms" edges to the BucketTerm entity.
+func (_c *BucketCreate) AddTerms(v ...*BucketTerm) *BucketCreate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddTermIDs(ids...)
+}
+
+// SetIndexStatsID sets the "index_stats" edge to the BucketIndexStats entity by ID.
+func (_c *BucketCreate) SetIndexStatsID(id int) *BucketCreate {
+	_c.mutation.SetIndexStatsID(id)
+	return _c
+}
+
+// SetNillableIndexStatsID sets the "index_stats" edge to the BucketIndexStats entity by ID if the given value is not nil.
+func (_c *BucketCreate) SetNillableIndexStatsID(id *int) *BucketCreate {
+	if id != nil {
+		_c = _c.SetIndexStatsID(*id)
+	}
+	return _c
+}
+
+// SetIndexStats sets the "index_stats" edge to the BucketIndexStats entity.
+func (_c *BucketCreate) SetIndexStats(v *BucketIndexStats) *BucketCreate {
+	return _c.SetIndexStatsID(v.ID)
 }
 
 // SetGroupID sets the "group" edge to the Group entity by ID.
@@ -279,15 +315,15 @@ func (_c *BucketCreate) createSpec() (*Bucket, *sqlgraph.CreateSpec) {
 		}
 		_spec.Edges = append(_spec.Edges, edge)
 	}
-	if nodes := _c.mutation.SearchKeysIDs(); len(nodes) > 0 {
+	if nodes := _c.mutation.APIKeysIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
 			Inverse: false,
-			Table:   bucket.SearchKeysTable,
-			Columns: []string{bucket.SearchKeysColumn},
+			Table:   bucket.APIKeysTable,
+			Columns: []string{bucket.APIKeysColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(searchkey.FieldID, field.TypeUUID),
+				IDSpec: sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -304,6 +340,38 @@ func (_c *BucketCreate) createSpec() (*Bucket, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(search.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.TermsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   bucket.TermsTable,
+			Columns: []string{bucket.TermsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketterm.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.IndexStatsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   bucket.IndexStatsTable,
+			Columns: []string{bucket.IndexStatsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(bucketindexstats.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

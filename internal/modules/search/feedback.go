@@ -37,9 +37,9 @@ func invalidFeedback(msg string) error {
 // the caller's key bucket.
 func (c *feedbackController) rate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	pr, ok := auth.SearchKeyFrom(ctx)
+	pr, ok := auth.PrincipalFrom(ctx)
 	if !ok {
-		apperr.Write(w, apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid search key"))
+		apperr.Write(w, apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid api key"))
 		return
 	}
 	// A search of another bucket looks exactly like a missing one.

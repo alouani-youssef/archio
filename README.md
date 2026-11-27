@@ -41,7 +41,7 @@ The Compose stack provides PostgreSQL with the `vector` extension enabled, Redis
 
 Compose also defines `api` and `worker` services built from the `Dockerfile`. `docker compose up -d --build` starts the whole stack with the API on `http://127.0.0.1:3000`, and object bytes persist in the `object_data` volume (mounted read-only in the worker). To run only the dependencies and the API on your host, use `docker compose up -d postgres redis rabbitmq docling embeddings` (the worker needs docling and embeddings).
 
-Note: the group, API key and object version schema change requires a fresh database volume. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes). An existing database from before the conversion phase also needs a fresh volume: its versions were marked `completed` after deduplication alone, so they would never be converted, and later uploads with the same bytes would be skipped as their duplicates while the originals have no Markdown, chunks or metadata.
+Note: the single bucket-scoped API key change (which replaced group keys and `sk_` search keys) requires a fresh database volume, as did the earlier group, API key and object version schema change. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes). An existing database from before the conversion phase also needs a fresh volume: its versions were marked `completed` after deduplication alone, so they would never be converted, and later uploads with the same bytes would be skipped as their duplicates while the originals have no Markdown, chunks or metadata.
 
 A database from before the `quality` phase keeps working, but its chunks have no quality verdict (`chunks.quality` is NULL) and are no longer searched. Either reset with `docker compose down -v`, or keep the data and run the existing versions through the quality phase as described in [Re-running the quality phase](#re-running-the-quality-phase).
 
@@ -125,9 +125,9 @@ The API creates or updates the PostgreSQL schema at startup, including the `vect
 
 | Table | Purpose |
 |---|---|
-| `groups` | Tenant boundary that owns buckets and API keys. |
-| `api_keys` | Hashed credentials for group scoped API access, with usage and revocation timestamps. |
+| `groups` | Tenant boundary that owns buckets. |
 | `buckets` | Named object collections owned by a group. |
+| `api_keys` | Hashed credentials scoped to one bucket, covering uploads and search, with usage and revocation timestamps. |
 | `objects` | Stable object identifiers within buckets, with a pointer to the current version. |
 | `object_versions` | Immutable upload records: content type, size, checksum and storage key. |
 | `version_processing` | One row per version tracking deduplication, conversion, quality and embedding state, retries, leases and duplicate links. |
@@ -135,7 +135,6 @@ The API creates or updates the PostgreSQL schema at startup, including the `vect
 | `chunks` | Document passages, headings, page references, a quality verdict with its reasons, and 768 dimension embeddings (accepted and flagged chunks only). |
 | `metadata` | Extracted schema.org properties for a version. |
 | `exact_search_values` | Normalized scalar properties used for exact object lookup. |
-| `search_keys` | Hashed credentials limited to one bucket's semantic search. |
 | `searches` | Search query, filters and performance/outcome record. |
 | `search_results` | Ranked search hits retained as history, even if the source version is later removed. |
 | `search_feedbacks` | Relevance ratings and comments attached to a ranked hit. |
@@ -152,29 +151,27 @@ The Compose `api` service sets `STORAGE_PATH=/data/objects`, `PUBLIC_BASE_URL` a
 
 All responses are JSON except object downloads. Errors look like `{"error": {"code": "bucket_not_found", "message": "..."}}`.
 
-Admin endpoints use HTTP Basic auth with the root credentials. Every other `/v1` endpoint uses `Authorization: Bearer <api-key>`. A key belongs to one group and can reach only that group's buckets. Anything in another group returns `404`. The only exception is the read URL `GET /v1/objects/{versionId}`, which is public: anyone holding the URL can download that version, so share read URLs only with people who should have the content.
+Admin endpoints use HTTP Basic auth with the root credentials; they manage groups, buckets and API keys. Every other `/v1` endpoint uses `Authorization: Bearer ak_...`. There is a single kind of API key: it belongs to one bucket and covers everything in that bucket (uploads, listing, versions, deletes, search, feedback and search metrics). Any other bucket, including another bucket of the same group, returns `404`. The only exception is the read URL `GET /v1/objects/{versionId}`, which is public: anyone holding the URL can download that version, so share read URLs only with people who should have the content.
 
 | Method and path | Auth | Description |
 |---|---|---|
 | `POST /v1/admin/groups` | Basic | Create a group `{name}`. |
 | `GET /v1/admin/groups` | Basic | List groups: `{"groups":[...]}`. |
 | `DELETE /v1/admin/groups/{groupId}` | Basic | Delete a group (`409` while it has buckets). |
-| `POST /v1/admin/groups/{groupId}/keys` | Basic | Issue a key `{name}`. The plaintext key is returned only once. |
-| `GET /v1/admin/groups/{groupId}/keys` | Basic | List keys: `{"keys":[...]}`. |
-| `DELETE /v1/admin/groups/{groupId}/keys/{keyId}` | Basic | Revoke a key. |
-| `POST /v1/buckets` | Key | Create a bucket `{name, description?}`. Names are unique across the instance. |
-| `GET /v1/buckets` | Key | List the group's buckets. |
-| `GET /v1/buckets/{bucket}` | Key | Bucket details. |
-| `DELETE /v1/buckets/{bucket}` | Key | Delete an empty bucket. |
+| `POST /v1/admin/groups/{groupId}/buckets` | Basic | Create a bucket `{name, description?}`. Names are unique across the instance. |
+| `GET /v1/admin/groups/{groupId}/buckets` | Basic | List the group's buckets. |
+| `DELETE /v1/admin/groups/{groupId}/buckets/{bucket}` | Basic | Delete an empty bucket, with its keys and search history. |
+| `POST /v1/admin/groups/{groupId}/buckets/{bucket}/keys` | Basic | Issue an API key `{name}` for the bucket. The plaintext key is returned only once. |
+| `GET /v1/admin/groups/{groupId}/buckets/{bucket}/keys` | Basic | List the bucket's keys: `{"keys":[...]}`. |
+| `DELETE /v1/admin/groups/{groupId}/buckets/{bucket}/keys/{keyId}` | Basic | Revoke a key (idempotent). |
+| `GET /v1/buckets/{bucket}` | Key | The key's bucket details. |
 | `PUT /v1/buckets/{bucket}/objects/{key...}` | Key | Upload the raw body as a new version. Returns `201` with the version and its `readUrl`. |
 | `GET /v1/buckets/{bucket}/objects?prefix=&limit=&cursor=` | Key | List objects with their current version. |
 | `GET /v1/buckets/{bucket}/versions/{key...}` | Key | List all versions of an object, newest first. |
 | `DELETE /v1/buckets/{bucket}/objects/{key...}` | Key | Delete the object and all its versions. |
 | `GET`/`HEAD /v1/objects/{versionId}` | Public | Download one version. No key needed. Supports `Range` and `If-None-Match`. |
-| `POST`/`GET /v1/buckets/{bucket}/search-keys` | Key | Create or list the bucket's search keys. |
-| `DELETE /v1/buckets/{bucket}/search-keys/{id}` | Key | Revoke a search key. |
-| `GET /v1/search?q=...` | Search key | Semantic search over the key's bucket. |
-| `POST /v1/search/{searchId}/feedback` | Search key | Rate one result of a search. |
+| `GET /v1/search?q=...` | Key | Semantic search over the key's bucket. |
+| `POST /v1/search/{searchId}/feedback` | Key | Rate one result of a search. |
 | `GET /v1/buckets/{bucket}/search-metrics?from=&to=` | Key | Search quality metrics. |
 
 After each upload, Archio publishes `object.version.created` on the durable topic exchange `archio.events`.
@@ -288,14 +285,15 @@ Upgrading from the single `objects.processing` queue: the old `objects.processin
 With the stack running and `ROOT_USERNAME=root` and `ROOT_PASSWORD=secret`:
 
 ```bash
-# Create a group and an API key (the key is shown only once)
+# Create a group, a bucket and the bucket's API key (the key is shown only once)
 curl -s -u root:secret -X POST http://127.0.0.1:3000/v1/admin/groups -d '{"name":"team-a"}'
-curl -s -u root:secret -X POST http://127.0.0.1:3000/v1/admin/groups/<groupId>/keys -d '{"name":"laptop"}'
+curl -s -u root:secret -X POST http://127.0.0.1:3000/v1/admin/groups/<groupId>/buckets -d '{"name":"my-bucket"}'
+curl -s -u root:secret -X POST http://127.0.0.1:3000/v1/admin/groups/<groupId>/buckets/my-bucket/keys -d '{"name":"laptop"}'
+# {"id":"...","name":"laptop","prefix":"ak_AbCdEfGh","key":"ak_...","createdAt":"...",...}
 
 export KEY=ak_...
 
-# Create a bucket and upload two versions of an object
-curl -s -H "Authorization: Bearer $KEY" -X POST http://127.0.0.1:3000/v1/buckets -d '{"name":"my-bucket"}'
+# Upload two versions of an object
 curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: text/plain' -X PUT --data-binary 'v1' http://127.0.0.1:3000/v1/buckets/my-bucket/objects/doc.txt
 curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: text/plain' -X PUT --data-binary 'v2' http://127.0.0.1:3000/v1/buckets/my-bucket/objects/doc.txt
 
@@ -306,25 +304,11 @@ curl -s <readUrl>
 
 ## Semantic search
 
-Search runs over the chunks of finished documents that the [quality filter](#quality) accepted or flagged, using vector similarity, and drops matches scoring below `minScore`. Callers search with a per-bucket **search key** (`sk_...`), which can search that one bucket and rate results, and nothing else. Search keys are managed with a group API key (`ak_...`).
-
-### Search keys
-
-```bash
-# Create (the plaintext key is returned only once)
-curl -s -H "Authorization: Bearer $KEY" -X POST http://127.0.0.1:3000/v1/buckets/my-bucket/search-keys -d '{"name":"docs-site"}'
-# {"id":"...","name":"docs-site","prefix":"sk_AbCdEfGh","key":"sk_...","createdAt":"..."}
-
-# List (oldest first, revoked keys included) and revoke (idempotent, 204)
-curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:3000/v1/buckets/my-bucket/search-keys
-curl -s -H "Authorization: Bearer $KEY" -X DELETE http://127.0.0.1:3000/v1/buckets/my-bucket/search-keys/<id>
-
-export SK=sk_...
-```
+Search runs over the chunks of finished documents that the [quality filter](#quality) accepted or flagged, using vector similarity, and drops matches scoring below `minScore`. Callers search with the same bucket API key (`ak_...`) they upload with; it searches that one bucket and rates its results. To give a client its own credential (for example a docs site that only searches), issue it a separate key for the bucket and revoke it independently.
 
 ### Searching
 
-`GET /v1/search` with `Authorization: Bearer $SK`. The bucket comes from the key. Unknown parameters are rejected with `400 invalid_search`.
+`GET /v1/search` with `Authorization: Bearer $KEY`. The bucket comes from the key. Unknown parameters are rejected with `400 invalid_search`.
 
 | Parameter | Description |
 |---|---|
@@ -338,7 +322,7 @@ export SK=sk_...
 
 ```bash
 # Documents of at least 2 pages, PDF or DOCX
-curl -sG -H "Authorization: Bearer $SK" http://127.0.0.1:3000/v1/search \
+curl -sG -H "Authorization: Bearer $KEY" http://127.0.0.1:3000/v1/search \
   --data-urlencode 'q=how do I rotate credentials' \
   --data-urlencode 'meta.numberOfPages.gte=2' \
   --data-urlencode 'contentType=application/pdf' \
@@ -389,7 +373,7 @@ Numeric metadata values are plain decimals of at most 32 characters: zero, or a 
 Rate a result of a search made with the same key's bucket. Rating a rank again replaces the earlier rating. A search of another bucket answers `404 search_not_found`; a rank that is not a result, or a bad rating, answers `400 invalid_feedback`.
 
 ```bash
-curl -s -H "Authorization: Bearer $SK" -X POST http://127.0.0.1:3000/v1/search/<searchId>/feedback \
+curl -s -H "Authorization: Bearer $KEY" -X POST http://127.0.0.1:3000/v1/search/<searchId>/feedback \
   -d '{"rank":1,"rating":"relevant","comment":"exactly the section I needed"}'   # 204
 ```
 

@@ -25,7 +25,7 @@ func (r *repository) groupExists(ctx context.Context, id uuid.UUID) (bool, error
 	return r.client.Group.Query().Where(group.ID(id)).Exist(ctx)
 }
 
-// deleteGroup removes the group and its keys. It returns hasBuckets=true and
+// deleteGroup removes the group. It returns hasBuckets=true and
 // deletes nothing when the group still owns buckets.
 func (r *repository) deleteGroup(ctx context.Context, id uuid.UUID) (found, hasBuckets bool, err error) {
 	tx, err := r.client.Tx(ctx)
@@ -43,29 +43,26 @@ func (r *repository) deleteGroup(ctx context.Context, id uuid.UUID) (found, hasB
 	if hasBuckets, err = tx.Bucket.Query().Where(bucket.HasGroupWith(group.ID(id))).Exist(ctx); err != nil || hasBuckets {
 		return true, hasBuckets, err
 	}
-	if _, err = tx.ApiKey.Delete().Where(apikey.HasGroupWith(group.ID(id))).Exec(ctx); err != nil {
-		return true, false, err
-	}
 	if err = tx.Group.DeleteOneID(id).Exec(ctx); err != nil {
 		return true, false, err
 	}
 	return true, false, tx.Commit()
 }
 
-func (r *repository) createKey(ctx context.Context, groupID uuid.UUID, name, prefix, hash string) (*ent.ApiKey, error) {
-	return r.client.ApiKey.Create().SetGroupID(groupID).SetName(name).SetPrefix(prefix).SetKeyHash(hash).Save(ctx)
+func (r *repository) createKey(ctx context.Context, bucketID int, name, prefix, hash string) (*ent.ApiKey, error) {
+	return r.client.ApiKey.Create().SetBucketID(bucketID).SetName(name).SetPrefix(prefix).SetKeyHash(hash).Save(ctx)
 }
 
-func (r *repository) listKeys(ctx context.Context, groupID uuid.UUID) ([]*ent.ApiKey, error) {
+func (r *repository) listKeys(ctx context.Context, bucketID int) ([]*ent.ApiKey, error) {
 	return r.client.ApiKey.Query().
-		Where(apikey.HasGroupWith(group.ID(groupID))).
+		Where(apikey.HasBucketWith(bucket.ID(bucketID))).
 		Order(ent.Asc(apikey.FieldCreatedAt)).All(ctx)
 }
 
-// revokeKey sets revoked_at on a key of the group, keeping an earlier
-// revocation time. It reports whether the key exists in that group.
-func (r *repository) revokeKey(ctx context.Context, groupID, keyID uuid.UUID) (bool, error) {
-	owned := apikey.And(apikey.ID(keyID), apikey.HasGroupWith(group.ID(groupID)))
+// revokeKey sets revoked_at on a key of the bucket, keeping an earlier
+// revocation time. It reports whether the key exists in that bucket.
+func (r *repository) revokeKey(ctx context.Context, bucketID int, keyID uuid.UUID) (bool, error) {
+	owned := apikey.And(apikey.ID(keyID), apikey.HasBucketWith(bucket.ID(bucketID)))
 	if _, err := r.client.ApiKey.Update().
 		Where(owned, apikey.RevokedAtIsNil()).
 		SetRevokedAt(time.Now()).Save(ctx); err != nil {
@@ -74,11 +71,12 @@ func (r *repository) revokeKey(ctx context.Context, groupID, keyID uuid.UUID) (b
 	return r.client.ApiKey.Query().Where(owned).Exist(ctx)
 }
 
-// findActiveKey returns the non-revoked key with the given hash.
+// findActiveKey returns the non-revoked key with the given hash, with its
+// bucket and the bucket's group.
 func (r *repository) findActiveKey(ctx context.Context, hash string) (*ent.ApiKey, error) {
 	return r.client.ApiKey.Query().
 		Where(apikey.KeyHash(hash), apikey.RevokedAtIsNil()).
-		WithGroup().Only(ctx)
+		WithBucket(func(q *ent.BucketQuery) { q.WithGroup() }).Only(ctx)
 }
 
 // touchKey bumps last_used_at at most once a minute with a single UPDATE.

@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Group is the tenant boundary that owns buckets and group-scoped API keys.
+// Group is the tenant boundary that owns buckets; API keys belong to buckets.
 type Group struct {
 	ent.Schema
 }
@@ -26,6 +26,5 @@ func (Group) Fields() []ent.Field {
 func (Group) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.To("buckets", Bucket.Type),
-		edge.To("api_keys", ApiKey.Type),
 	}
 }

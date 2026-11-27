@@ -35,8 +35,8 @@ func (Search) Fields() []ent.Field {
 func (Search) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("bucket", Bucket.Type).Ref("searches").Field("bucket_id").Unique().Required().Immutable(),
-		// Search keys are revoked, never deleted, so the key stays referenced.
-		edge.From("search_key", SearchKey.Type).Ref("searches").Unique().Required().Immutable(),
+		// API keys are revoked, never deleted, so the key stays referenced.
+		edge.From("api_key", ApiKey.Type).Ref("searches").Unique().Required().Immutable(),
 		edge.To("results", SearchResult.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("feedback", SearchFeedback.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
