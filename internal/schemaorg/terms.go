@@ -11,4 +11,8 @@ const (
 	Description = "https://schema.org/description"
 	Identifier  = "https://schema.org/identifier"
 	URL         = "https://schema.org/url"
+
+	NumberOfPages  = "https://schema.org/numberOfPages"
+	EncodingFormat = "https://schema.org/encodingFormat"
+	WordCount      = "https://schema.org/wordCount"
 )

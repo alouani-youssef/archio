@@ -105,12 +105,27 @@ type WorkerConfig struct {
 	// ShutdownGrace is how long in-flight handlers may run after shutdown
 	// starts before they are interrupted and their rows released.
 	ShutdownGrace time.Duration
+
+	// DoclingURL is the base URL of docling-serve. Required by the worker only.
+	DoclingURL string
+	// DoclingAPIKey is sent as X-Api-Key when set.
+	DoclingAPIKey string
+	// DoclingTimeout bounds one conversion; it is also the conversion phase's lease.
+	DoclingTimeout time.Duration
+	// DoclingPollInterval is how often a pending conversion is polled.
+	DoclingPollInterval time.Duration
+	// DoclingConcurrency is the number of conversions handled at once.
+	DoclingConcurrency int
 }
 
 const (
 	defaultWorkerConcurrency    = 4
 	defaultWorkerHandlerTimeout = 5 * time.Minute
 	defaultWorkerShutdownGrace  = 20 * time.Second
+
+	defaultDoclingTimeout      = 30 * time.Minute
+	defaultDoclingPollInterval = 2 * time.Second
+	defaultDoclingConcurrency  = 2
 )
 
 var defaultWorkerRetryDelays = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.Minute}
@@ -232,6 +247,18 @@ func ValidateWorker(cfg Config) error {
 		errs = append(errs, fmt.Errorf("WORKER_SHUTDOWN_GRACE must be a positive duration, got: %s", cfg.Worker.ShutdownGrace))
 	}
 	errs = append(errs, validateRetryDelays(cfg.Worker.RetryDelays)...)
+	if strings.TrimSpace(cfg.Worker.DoclingURL) == "" {
+		errs = append(errs, errors.New("DOCLING_URL is required"))
+	}
+	if cfg.Worker.DoclingTimeout <= 0 {
+		errs = append(errs, fmt.Errorf("DOCLING_TIMEOUT must be a positive duration, got: %s", cfg.Worker.DoclingTimeout))
+	}
+	if cfg.Worker.DoclingPollInterval <= 0 {
+		errs = append(errs, fmt.Errorf("DOCLING_POLL_INTERVAL must be a positive duration, got: %s", cfg.Worker.DoclingPollInterval))
+	}
+	if cfg.Worker.DoclingConcurrency <= 0 {
+		errs = append(errs, fmt.Errorf("DOCLING_CONCURRENCY must be > 0, got: %d", cfg.Worker.DoclingConcurrency))
+	}
 	return joinErrors(errs)
 }
 
@@ -306,6 +333,21 @@ func loadWorker(env EnvProvider) WorkerConfig {
 		Concurrency:    defaultWorkerConcurrency,
 		HandlerTimeout: defaultWorkerHandlerTimeout,
 		ShutdownGrace:  defaultWorkerShutdownGrace,
+
+		DoclingURL:          strings.TrimRight(mustString(env, "DOCLING_URL"), "/"),
+		DoclingAPIKey:       mustString(env, "DOCLING_API_KEY"),
+		DoclingTimeout:      defaultDoclingTimeout,
+		DoclingPollInterval: defaultDoclingPollInterval,
+		DoclingConcurrency:  defaultDoclingConcurrency,
+	}
+	cfg.DoclingTimeout = envDuration(env, "DOCLING_TIMEOUT", cfg.DoclingTimeout)
+	cfg.DoclingPollInterval = envDuration(env, "DOCLING_POLL_INTERVAL", cfg.DoclingPollInterval)
+	if v := mustString(env, "DOCLING_CONCURRENCY"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			n = 0
+		}
+		cfg.DoclingConcurrency = n
 	}
 	if v := mustString(env, "WORKER_CONCURRENCY"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -540,4 +582,17 @@ func joinErrors(errs []error) error {
 		return nil
 	}
 	return errors.Join(errs...)
+}
+
+// envDuration reads a duration; invalid values become zero so validation rejects them.
+func envDuration(env EnvProvider, key string, def time.Duration) time.Duration {
+	v := mustString(env, key)
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0
+	}
+	return d
 }

@@ -37,11 +37,11 @@ Start the local dependencies with Docker Compose:
 docker compose up -d
 ```
 
-The Compose stack provides PostgreSQL with the `vector` extension enabled, Redis, and RabbitMQ. PostgreSQL data, Redis data, and RabbitMQ data persist in named Docker volumes. RabbitMQ's management UI is available at `http://127.0.0.1:15672`.
+The Compose stack provides PostgreSQL with the `vector` extension enabled, Redis, RabbitMQ and docling-serve (document conversion, `http://127.0.0.1:5001`; the first start downloads its models into the `docling_cache` volume, so allow a few minutes). PostgreSQL data, Redis data, and RabbitMQ data persist in named Docker volumes. RabbitMQ's management UI is available at `http://127.0.0.1:15672`.
 
-Compose also defines `api` and `worker` services built from the `Dockerfile`. `docker compose up -d --build` starts the whole stack with the API on `http://127.0.0.1:3000`, and object bytes persist in the `object_data` volume (mounted read-only in the worker). To run only the dependencies and the API on your host, use `docker compose up -d postgres redis rabbitmq`.
+Compose also defines `api` and `worker` services built from the `Dockerfile`. `docker compose up -d --build` starts the whole stack with the API on `http://127.0.0.1:3000`, and object bytes persist in the `object_data` volume (mounted read-only in the worker). To run only the dependencies and the API on your host, use `docker compose up -d postgres redis rabbitmq docling` (the worker needs docling).
 
-Note: the group, API key and object version schema change requires a fresh database volume. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes).
+Note: the group, API key and object version schema change requires a fresh database volume. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes). The conversion phase adds a value to the `version_processing.phase` enum, so an existing database also needs a fresh volume.
 
 Copy `.env.example` to `.env` to use the matching local connection settings, then start the server during local development:
 
@@ -79,13 +79,18 @@ Copy `.env.example` to `.env`. Besides the application, database, Redis and brok
 | `PUBLIC_BASE_URL` | no | Base URL used to build `readUrl` values. Defaults to `http(s)://APP_HOST:APP_PORT`. |
 | `MAX_UPLOAD_BYTES` | no | Maximum upload size in bytes. Defaults to `5368709120` (5 GiB). |
 
-The worker reads only the database, broker and `STORAGE_PATH` settings plus:
+The worker reads only the database, broker, `STORAGE_PATH` and docling settings plus:
 
 | Variable | Required | Description |
 |---|---|---|
 | `WORKER_CONCURRENCY` | no | Messages handled at once (also the RabbitMQ prefetch). Defaults to `4`. |
 | `WORKER_HANDLER_TIMEOUT` | no | Time limit for handling one message, as a Go duration. Defaults to `5m`. Also the lease a running phase holds on its version. |
 | `WORKER_RETRY_DELAYS` | no | Comma-separated Go durations to wait before each retry of a failed phase. Defaults to `5s,30s,2m` (4 attempts in total). The API reads it too and both must use the same value, because both declare the retry queues. |
+| `DOCLING_URL` | yes (worker) | Base URL of docling-serve, for example `http://127.0.0.1:5001`. The API does not need it. The worker only logs a warning at startup if docling is unreachable; conversions then retry. |
+| `DOCLING_API_KEY` | no | Sent as `X-Api-Key` when docling-serve is configured with a key. |
+| `DOCLING_TIMEOUT` | no | Time limit for one conversion, as a Go duration. Defaults to `30m`. Also the lease the conversion phase holds on its version. |
+| `DOCLING_POLL_INTERVAL` | no | How often a pending conversion is polled. Defaults to `2s`. |
+| `DOCLING_CONCURRENCY` | no | Conversions handled at once. Defaults to `2`. |
 | `WORKER_SHUTDOWN_GRACE` | no | On shutdown, how long in-flight messages may keep running, as a Go duration. Defaults to `20s`. After it, they are interrupted, their version is handed back without spending an attempt and the message is requeued. |
 
 It does not need `APP_PORT`, TLS, Redis or the root credentials, and it never migrates the schema (the API does).
@@ -120,7 +125,7 @@ After each upload, Archio publishes `object.version.created` on the durable topi
 
 ## Background Worker
 
-`cmd/worker` (`archio-worker`) runs every new object version through a pipeline of **phases**. Today there is one phase, `deduplication`; extraction, chunking and embeddings will be added as further phases.
+`cmd/worker` (`archio-worker`) runs every new object version through a pipeline of **phases**. There are two phases, in order: `deduplication` and `conversion`; embeddings will be added as a further phase.
 
 ### State: the `version_processing` table
 
@@ -128,14 +133,28 @@ Every version has one `version_processing` row, created by the API in the same t
 
 | Column | Meaning |
 |---|---|
-| `phase` | Current phase (`deduplication`). |
+| `phase` | Current phase (`deduplication` or `conversion`). |
 | `status` | `pending` (queued), `running`, `retrying` (failed, waiting in a retry queue), `completed` (all phases done), `failed` (out of attempts, parked in the DLQ) or `skipped`. |
-| `skip_reason` | Set only when `skipped`: `duplicate` (with `duplicate_of` pointing at the original version) or `unsupported_content_type` (reserved for later phases). |
+| `skip_reason` | Set only when `skipped`: `duplicate` (with `duplicate_of` pointing at the original version) or `unsupported_content_type` (the conversion phase cannot convert it). |
 | `attempts`, `last_error` | Attempts of the current phase and the last failure message. |
 | `lease_until` | While `running`, how long the worker that claimed the phase owns it. |
 | `started_at`, `finished_at` | Pipeline start and end. |
 
 Deduplication marks a version `skipped / duplicate` when another version **in the same bucket** with the same SHA-256 and size has already `completed`. The stored bytes are not touched. If the original is deleted, `duplicate_of` becomes empty and the duplicate stays skipped.
+
+### Conversion
+
+The `conversion` phase sends the stored bytes to docling-serve (asynchronous API, the filename is the last segment of the object identifier) and stores, for the version:
+
+- `version_content`: the document as Markdown.
+- `chunks`: retrieval chunks from docling's hybrid chunker, with `position`, `content`, `headings` and `pages`. Embeddings stay empty until the embedding phase exists.
+- `meta_data` rows (schema.org `PropertyValue`, value stored as `{"value": ...}`): `https://schema.org/name` (the document title, falling back to the first section header), `numberOfPages`, `encodingFormat` and `wordCount`. Title and page count are omitted when docling reports none.
+
+Rerunning the phase replaces these rows (it only touches those four properties). All of them are deleted with their version.
+
+Supported formats: PDF, DOCX, PPTX, XLSX, HTML, Markdown, CSV, AsciiDoc and PNG, JPEG, TIFF, BMP and WebP images. The declared content type decides; when it is empty or `application/octet-stream`, the object identifier's extension decides. Anything else, and files docling rejects as unsupported or corrupt, end `skipped / unsupported_content_type`. Other docling failures are retried like any phase failure. The conversion phase uses its own queue (`objects.processing.conversion` plus retry and DLQ queues), timeout (`DOCLING_TIMEOUT`) and concurrency (`DOCLING_CONCURRENCY`).
+
+When the original of a skipped duplicate is deleted, the duplicate is queued again and processed as a regular version.
 
 ### Delivery: per-phase RabbitMQ queues
 

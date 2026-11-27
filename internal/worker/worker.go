@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"archio/internal/config"
 	"archio/internal/database"
@@ -13,6 +14,7 @@ import (
 	"archio/internal/events"
 	"archio/internal/processing"
 	"archio/internal/processing/dedup"
+	"archio/internal/processing/docling"
 	"archio/internal/storage"
 )
 
@@ -43,20 +45,32 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Worker, 
 		_ = connection.Close()
 		return nil, fmt.Errorf("initialize event broker: %w", err)
 	}
-	_ = blobs // read access to version bytes, for later phases
+	doclingClient := docling.NewClient(docling.Config{
+		BaseURL:      cfg.Worker.DoclingURL,
+		APIKey:       cfg.Worker.DoclingAPIKey,
+		PollInterval: cfg.Worker.DoclingPollInterval,
+	})
+	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
+	if err := doclingClient.Ping(pingCtx); err != nil {
+		logger.Warn("docling is not reachable; conversions will retry until it is", "url", cfg.Worker.DoclingURL, "error", err)
+	}
+	cancelPing()
 	topology := events.NewTopology(cfg.Worker.RetryDelays)
 	pipeline := NewPipeline(connection.Client(), PipelineOptions{
-		Phases:      defaultPhases(connection.Client()),
+		Phases:      defaultPhases(connection.Client(), blobs, doclingClient),
 		MaxAttempts: topology.MaxAttempts(),
 		LeaseTTL:    cfg.Worker.HandlerTimeout,
+		PhaseLeases: map[events.Phase]time.Duration{events.PhaseConversion: cfg.Worker.DoclingTimeout},
 		Logger:      logger,
 	})
 	consumer, err := events.NewConsumer(broker, pipeline, events.ConsumerOptions{
-		Concurrency:    cfg.Worker.Concurrency,
-		HandlerTimeout: cfg.Worker.HandlerTimeout,
-		ShutdownGrace:  cfg.Worker.ShutdownGrace,
-		Logger:         logger,
-		Topology:       topology,
+		Concurrency:      cfg.Worker.Concurrency,
+		HandlerTimeout:   cfg.Worker.HandlerTimeout,
+		PhaseTimeouts:    map[events.Phase]time.Duration{events.PhaseConversion: cfg.Worker.DoclingTimeout},
+		PhaseConcurrency: map[events.Phase]int{events.PhaseConversion: cfg.Worker.DoclingConcurrency},
+		ShutdownGrace:    cfg.Worker.ShutdownGrace,
+		Logger:           logger,
+		Topology:         topology,
 	})
 	if err != nil {
 		_ = broker.Close()
@@ -81,8 +95,9 @@ func (w *Worker) Close() error {
 }
 
 // defaultPhases maps every phase in events.Phases to its implementation.
-func defaultPhases(client *ent.Client) map[events.Phase]processing.Phase {
+func defaultPhases(client *ent.Client, blobs storage.Storage, conv docling.Converter) map[events.Phase]processing.Phase {
 	return map[events.Phase]processing.Phase{
 		events.PhaseDeduplication: dedup.New(client),
+		events.PhaseConversion:    docling.NewConversion(client, blobs, conv),
 	}
 }

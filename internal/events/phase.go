@@ -4,10 +4,13 @@ package events
 // phase enum in internal/ent/schema/version_processing.go.
 type Phase string
 
-const PhaseDeduplication Phase = "deduplication"
+const (
+	PhaseDeduplication Phase = "deduplication"
+	PhaseConversion    Phase = "conversion"
+)
 
 // Phases lists every phase in pipeline order.
-var Phases = []Phase{PhaseDeduplication}
+var Phases = []Phase{PhaseDeduplication, PhaseConversion}
 
 // Next returns the phase after p, or false when p is the last or unknown.
 func (p Phase) Next() (Phase, bool) {

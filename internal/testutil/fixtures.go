@@ -47,7 +47,13 @@ func (f *Fixture) OtherBucket(t *testing.T) *ent.Bucket {
 // WithRow creates the processing row for v with status and attempts.
 func (f *Fixture) WithRow(t *testing.T, v *ent.ObjectVersion, status versionprocessing.Status, attempts int, lease *time.Time) {
 	t.Helper()
-	f.Client.VersionProcessing.Create().SetVersion(v).SetPhase(versionprocessing.PhaseDeduplication).
+	f.WithRowPhase(t, v, versionprocessing.PhaseDeduplication, status, attempts, lease)
+}
+
+// WithRowPhase is WithRow for a row sitting in the given phase.
+func (f *Fixture) WithRowPhase(t *testing.T, v *ent.ObjectVersion, phase versionprocessing.Phase, status versionprocessing.Status, attempts int, lease *time.Time) {
+	t.Helper()
+	f.Client.VersionProcessing.Create().SetVersion(v).SetPhase(phase).
 		SetStatus(status).SetAttempts(attempts).SetNillableLeaseUntil(lease).ExecX(context.Background())
 }
 

@@ -267,7 +267,7 @@ var (
 	// VersionProcessingColumns holds the columns for the "version_processing" table.
 	VersionProcessingColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "phase", Type: field.TypeEnum, Enums: []string{"deduplication"}},
+		{Name: "phase", Type: field.TypeEnum, Enums: []string{"deduplication", "conversion"}},
 		{Name: "status", Type: field.TypeEnum, Enums: []string{"pending", "running", "retrying", "completed", "failed", "skipped"}, Default: "pending"},
 		{Name: "skip_reason", Type: field.TypeEnum, Nullable: true, Enums: []string{"duplicate", "unsupported_content_type"}},
 		{Name: "attempts", Type: field.TypeInt, Default: 0},

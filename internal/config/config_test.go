@@ -337,6 +337,7 @@ func workerEnv() MapEnv {
 		"BROKER_USERNAME": "guest",
 		"BROKER_PASSWORD": "guest",
 		"STORAGE_PATH":    "/tmp/archio",
+		"DOCLING_URL":     "http://docling:5001",
 	}
 }
 
@@ -468,5 +469,48 @@ func TestLoadWorker_ShutdownGrace(t *testing.T) {
 		if _, err := LoadWorkerFrom(env, loadOpts()); err == nil || !strings.Contains(err.Error(), "WORKER_SHUTDOWN_GRACE") {
 			t.Fatalf("%q: got %v, want WORKER_SHUTDOWN_GRACE error", v, err)
 		}
+	}
+}
+
+func TestLoadWorker_Docling(t *testing.T) {
+	cfg, err := LoadWorkerFrom(workerEnv(), loadOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := cfg.Worker
+	if w.DoclingURL != "http://docling:5001" || w.DoclingAPIKey != "" || w.DoclingTimeout != 30*time.Minute || w.DoclingPollInterval != 2*time.Second || w.DoclingConcurrency != 2 {
+		t.Fatalf("defaults: %+v", w)
+	}
+
+	env := workerEnv()
+	env["DOCLING_API_KEY"] = "k"
+	env["DOCLING_TIMEOUT"] = "10m"
+	env["DOCLING_POLL_INTERVAL"] = "500ms"
+	env["DOCLING_CONCURRENCY"] = "5"
+	cfg, err = LoadWorkerFrom(env, loadOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = cfg.Worker
+	if w.DoclingAPIKey != "k" || w.DoclingTimeout != 10*time.Minute || w.DoclingPollInterval != 500*time.Millisecond || w.DoclingConcurrency != 5 {
+		t.Fatalf("overrides: %+v", w)
+	}
+
+	missing := workerEnv()
+	delete(missing, "DOCLING_URL")
+	if _, err := LoadWorkerFrom(missing, loadOpts()); err == nil || !strings.Contains(err.Error(), "DOCLING_URL") {
+		t.Fatalf("missing url: got %v", err)
+	}
+	for _, kv := range [][2]string{{"DOCLING_TIMEOUT", "x"}, {"DOCLING_TIMEOUT", "0s"}, {"DOCLING_POLL_INTERVAL", "-1s"}, {"DOCLING_CONCURRENCY", "0"}, {"DOCLING_CONCURRENCY", "many"}} {
+		env := workerEnv()
+		env[kv[0]] = kv[1]
+		if _, err := LoadWorkerFrom(env, loadOpts()); err == nil || !strings.Contains(err.Error(), kv[0]) {
+			t.Fatalf("%v: got %v", kv, err)
+		}
+	}
+
+	// The API does not need docling.
+	if _, err := LoadFrom(baseValidEnv(), LoadOptions{AllowEmptyOptional: true}); err != nil {
+		t.Fatalf("API must not require DOCLING_URL: %v", err)
 	}
 }

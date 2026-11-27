@@ -42,8 +42,9 @@ func TestPipeline_CreatesMissingRow(t *testing.T) {
 	if _, err := f.pipeline(&fakePhase{}).Handle(context.Background(), f.msg(v, 1, false)); err != nil {
 		t.Fatal(err)
 	}
+	// Deduplication is not the last phase: success hands the row to conversion.
 	row := f.Row(t, v)
-	if row.Status != versionprocessing.StatusCompleted || row.StartedAt == nil || row.FinishedAt == nil {
+	if row.Phase != versionprocessing.PhaseConversion || row.Status != versionprocessing.StatusPending || row.StartedAt == nil {
 		t.Fatalf("row = %+v", row)
 	}
 }
@@ -51,8 +52,10 @@ func TestPipeline_CreatesMissingRow(t *testing.T) {
 func TestPipeline_SuccessOnLastPhaseCompletes(t *testing.T) {
 	f := newFixture(t)
 	v := f.Version(t, f.Bucket, "c", 1)
-	f.WithRow(t, v, versionprocessing.StatusPending, 0, nil)
-	res, err := f.pipeline(&fakePhase{}).Handle(context.Background(), f.msg(v, 1, false))
+	f.WithRowPhase(t, v, versionprocessing.PhaseConversion, versionprocessing.StatusPending, 0, nil)
+	m := f.msg(v, 1, false)
+	m.Phase = events.PhaseConversion
+	res, err := f.pipeline(&fakePhase{}).Handle(context.Background(), m)
 	if err != nil || res != (events.Result{}) {
 		t.Fatalf("res %+v err %v", res, err)
 	}
@@ -190,9 +193,11 @@ func TestPipeline_ExpiredLeaseReruns(t *testing.T) {
 	f := newFixture(t)
 	v := f.Version(t, f.Bucket, "c", 1)
 	lease := testNow.Add(-time.Second)
-	f.WithRow(t, v, versionprocessing.StatusRunning, 1, &lease)
+	f.WithRowPhase(t, v, versionprocessing.PhaseConversion, versionprocessing.StatusRunning, 1, &lease)
 	phase := &fakePhase{}
-	if _, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 1, true)); err != nil || phase.calls.Load() != 1 {
+	m := f.msg(v, 1, true)
+	m.Phase = events.PhaseConversion
+	if _, err := f.pipeline(phase).Handle(context.Background(), m); err != nil || phase.calls.Load() != 1 {
 		t.Fatalf("err %v calls %d", err, phase.calls.Load())
 	}
 	if row := f.Row(t, v); row.Status != versionprocessing.StatusCompleted {
@@ -396,7 +401,7 @@ func (p *fakePhase) Run(context.Context, *ent.ObjectVersion, events.ObjectVersio
 
 func (f *fixture) pipeline(phase processing.Phase) *Pipeline {
 	return NewPipeline(f.Client, PipelineOptions{
-		Phases:      map[events.Phase]processing.Phase{events.PhaseDeduplication: phase},
+		Phases:      map[events.Phase]processing.Phase{events.PhaseDeduplication: phase, events.PhaseConversion: phase},
 		MaxAttempts: 3,
 		LeaseTTL:    time.Minute,
 		Now:         func() time.Time { return testNow },

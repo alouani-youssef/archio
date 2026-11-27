@@ -29,7 +29,7 @@ func TestWorker_EndToEnd(t *testing.T) {
 	topo.Prefix, topo.EntryKey = prefix, prefix+events.ObjectVersionCreated
 	t.Cleanup(func() { deleteTopology(t, broker, topo) })
 
-	pipeline := NewPipeline(f.Client, PipelineOptions{Phases: defaultPhases(f.Client), MaxAttempts: topo.MaxAttempts(), LeaseTTL: time.Minute, Logger: quietLogger()})
+	pipeline := NewPipeline(f.Client, PipelineOptions{Phases: testPhases(f.Client), MaxAttempts: topo.MaxAttempts(), LeaseTTL: time.Minute, Logger: quietLogger()})
 	consumer, err := events.NewConsumer(broker, pipeline, events.ConsumerOptions{Concurrency: 2, HandlerTimeout: 5 * time.Second, Logger: quietLogger(), Topology: topo})
 	if err != nil {
 		t.Fatal(err)
