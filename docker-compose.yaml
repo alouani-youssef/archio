@@ -115,10 +115,12 @@ services:
       start_period: 60s
 
   embeddings:
-    # arm64-native TEI (ONNX backend). The official ibm-granite repo ships a pooled-output ONNX that this backend
-    # cannot load, and the amd64 cpu-* tags hit the same error, so serve an unmodified ONNX export of the same
-    # model (last_hidden_state output) and pool with CLS, as the original sentence-transformers config does.
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.10.0
+    # arm64-native TEI (ONNX backend) by default; on amd64 set EMBEDDINGS_IMAGE to
+    # ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.0 (this ONNX export is only verified on arm64).
+    # The official ibm-granite repo ships a pooled-output ONNX that this backend cannot load, so serve an
+    # unmodified ONNX export of the same model (last_hidden_state output) and pool with CLS, as the original
+    # sentence-transformers config does. Changing the model, revision or pooling requires re-embedding (README).
+    image: ${EMBEDDINGS_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.10.0}
     restart: unless-stopped
     command: ["--model-id", "sirasagi62/granite-embedding-278m-multilingual-ONNX", "--revision", "69e99943fcb201fe569ca297cec42b1242c5b7dd", "--pooling", "cls"]
     ports:
@@ -178,7 +180,9 @@ services:
       docling:
         condition: service_healthy
       embeddings:
-        condition: service_healthy
+        # Started, not healthy: while embeddings is down the worker puts the
+        # embedding phase back without spending attempts.
+        condition: service_started
 
 volumes:
   object_data:
