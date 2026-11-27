@@ -109,14 +109,25 @@ func (c *Conversion) store(ctx context.Context, v *ent.ObjectVersion, contentTyp
 		return err
 	}
 
+	// PostgreSQL text and jsonb reject NUL, so it is stripped everywhere.
 	// Chunk content must be non-empty; positions stay contiguous.
+	markdown := stripNUL(res.Markdown)
 	chunks := make([]Chunk, 0, len(res.Chunks))
 	for _, ch := range res.Chunks {
-		if strings.TrimSpace(ch.Text) != "" {
-			chunks = append(chunks, ch)
+		ch.Text = stripNUL(ch.Text)
+		if strings.TrimSpace(ch.Text) == "" {
+			continue
 		}
+		if ch.Headings != nil {
+			headings := make([]string, len(ch.Headings))
+			for i, h := range ch.Headings {
+				headings[i] = stripNUL(h)
+			}
+			ch.Headings = headings
+		}
+		chunks = append(chunks, ch)
 	}
-	if err = tx.VersionContent.Create().SetVersionID(v.ID).SetMarkdown(res.Markdown).Exec(ctx); err != nil {
+	if err = tx.VersionContent.Create().SetVersionID(v.ID).SetMarkdown(markdown).Exec(ctx); err != nil {
 		return err
 	}
 	for start := 0; start < len(chunks); start += chunkBatch {
@@ -133,9 +144,10 @@ func (c *Conversion) store(ctx context.Context, v *ent.ObjectVersion, contentTyp
 	}
 
 	title, pages := documentInfo(res.Document)
+	title = strings.TrimSpace(stripNUL(title))
 	props := map[string]any{
 		schemaorg.EncodingFormat: contentType,
-		schemaorg.WordCount:      len(strings.Fields(res.Markdown)),
+		schemaorg.WordCount:      len(strings.Fields(markdown)),
 	}
 	if title != "" {
 		props[schemaorg.Name] = title
@@ -180,6 +192,11 @@ func documentInfo(raw json.RawMessage) (title string, pages int) {
 		}
 	}
 	return "", len(doc.Pages)
+}
+
+// stripNUL removes NUL characters, which PostgreSQL cannot store in text.
+func stripNUL(s string) string {
+	return strings.ReplaceAll(s, "\x00", "")
 }
 
 func nonNil(s []string) []string {

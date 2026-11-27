@@ -236,3 +236,53 @@ func TestConversion_OctetStreamPDFConverted(t *testing.T) {
 		t.Fatalf("encodingFormat = %v, want application/pdf", got)
 	}
 }
+
+func TestConversion_StripsNULCharacters(t *testing.T) {
+	e := newEnv(t)
+	res := &Result{
+		Markdown: "# Ti\x00tle\n\nbody\x00 text",
+		Document: json.RawMessage(`{"texts":[{"label":"title","text":"Re\u0000port"}],"pages":{"1":{},"2":{}}}`),
+		Chunks: []Chunk{
+			{Text: "fi\x00rst", Headings: []string{"A\x00", "B"}, Pages: []int{1}},
+			{Text: "\x00\x00", Headings: []string{"gone"}},
+			{Text: "second", Headings: []string{"C"}, Pages: []int{2}},
+		},
+	}
+	v := e.version(t, "application/pdf", "g.pdf")
+	if _, err := NewConversion(e.Client, e.blobs, &fakeConverter{result: res}).Run(context.Background(), v, e.Event(v)); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	ctx := context.Background()
+	if md := v.QueryContent().OnlyX(ctx).Markdown; md != "# Title\n\nbody text" {
+		t.Fatalf("markdown = %q", md)
+	}
+	chunks := v.QueryChunks().Order(ent.Asc(chunk.FieldPosition)).AllX(ctx)
+	if len(chunks) != 2 || chunks[0].Position != 0 || chunks[0].Content != "first" ||
+		len(chunks[0].Headings) != 2 || chunks[0].Headings[0] != "A" || chunks[0].Headings[1] != "B" ||
+		chunks[1].Position != 1 || chunks[1].Content != "second" {
+		t.Fatalf("chunks = %+v", chunks)
+	}
+	if got := meta(t, e, v)["https://schema.org/name"]; got != "Report" {
+		t.Fatalf("name = %q, want Report", got)
+	}
+}
+
+func TestConversion_DropsBlankChunkKeepingPositionsContiguous(t *testing.T) {
+	e := newEnv(t)
+	res := fixtureResult(t)
+	res.Chunks = []Chunk{{Text: "one"}, {Text: " \n\t "}, {Text: ""}, {Text: "two"}, {Text: "three"}}
+	v := e.version(t, "application/pdf", "g.pdf")
+	if _, err := NewConversion(e.Client, e.blobs, &fakeConverter{result: res}).Run(context.Background(), v, e.Event(v)); err != nil {
+		t.Fatal(err)
+	}
+	chunks := v.QueryChunks().Order(ent.Asc(chunk.FieldPosition)).AllX(context.Background())
+	want := []string{"one", "two", "three"}
+	if len(chunks) != len(want) {
+		t.Fatalf("chunks = %+v", chunks)
+	}
+	for i, c := range chunks {
+		if c.Position != i || c.Content != want[i] {
+			t.Fatalf("chunk %d = position %d content %q, want %d %q", i, c.Position, c.Content, i, want[i])
+		}
+	}
+}
