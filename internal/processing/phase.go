@@ -3,12 +3,18 @@ package processing
 
 import (
 	"context"
+	"errors"
 
 	"archio/internal/ent"
 	"archio/internal/ent/versionprocessing"
 	"archio/internal/events"
 	"github.com/google/uuid"
 )
+
+// ErrUnavailable marks a failure caused by a dependency being down or
+// unreachable (connection errors, gateway errors). The pipeline hands the
+// version back and retries later without spending an attempt.
+var ErrUnavailable = errors.New("processing: dependency unavailable")
 
 // Phase runs one processing step for a version. It must be idempotent: a
 // crash after it ran but before its result was recorded runs it again.

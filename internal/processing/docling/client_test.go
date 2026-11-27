@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"archio/internal/processing"
 )
 
 func fixture(t *testing.T, name string) []byte {
@@ -289,8 +291,130 @@ func TestConvert_ContextCancelledWhilePolling(t *testing.T) {
 	if time.Since(start) > time.Second {
 		t.Error("took too long")
 	}
-	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPermanent) {
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPermanent) || errors.Is(err, processing.ErrUnavailable) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestConvert_Unavailable(t *testing.T) {
+	// Connection refused.
+	srv := httptest.NewServer(http.NotFoundHandler())
+	refused := srv.URL
+	srv.Close()
+	if _, err := testClient(refused, "").Convert(context.Background(), "a.pdf", strings.NewReader("x")); !errors.Is(err, processing.ErrUnavailable) {
+		t.Errorf("refused: err = %v, want ErrUnavailable", err)
+	}
+
+	// 502/503/504 on submit, poll or result.
+	for _, status := range []int{502, 503, 504} {
+		f := newFake(t)
+		f.submitStatus = status
+		srv := httptest.NewServer(f.handler())
+		_, err := testClient(srv.URL, "").Convert(context.Background(), "a.pdf", strings.NewReader("x"))
+		srv.Close()
+		if !errors.Is(err, processing.ErrUnavailable) || errors.Is(err, ErrPermanent) {
+			t.Errorf("submit %d: err = %v, want ErrUnavailable", status, err)
+		}
+	}
+	for _, route := range []string{"GET /v1/status/poll/{id}", "GET /v1/result/{id}", "POST /v1/chunk/hybrid/file/async"} {
+		mux := http.NewServeMux()
+		mux.Handle("/", newFake(t).handler())
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+		srv := httptest.NewServer(mux)
+		_, err := testClient(srv.URL, "").Convert(context.Background(), "a.pdf", strings.NewReader("x"))
+		srv.Close()
+		if !errors.Is(err, processing.ErrUnavailable) {
+			t.Errorf("%s 503: err = %v, want ErrUnavailable", route, err)
+		}
+	}
+
+	// Connection dropped mid-request.
+	mux := http.NewServeMux()
+	mux.Handle("/", newFake(t).handler())
+	mux.HandleFunc("GET /v1/status/poll/{id}", func(w http.ResponseWriter, r *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	})
+	srv = httptest.NewServer(mux)
+	_, err := testClient(srv.URL, "").Convert(context.Background(), "a.pdf", strings.NewReader("x"))
+	srv.Close()
+	if !errors.Is(err, processing.ErrUnavailable) {
+		t.Errorf("dropped connection: err = %v, want ErrUnavailable", err)
+	}
+
+	// A transport timeout that is not the caller's deadline.
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+	}))
+	c := NewClient(Config{BaseURL: slow.URL, PollInterval: 5 * time.Millisecond, HTTPClient: &http.Client{Timeout: 50 * time.Millisecond}})
+	_, err = c.Convert(context.Background(), "a.pdf", strings.NewReader("x"))
+	slow.Close()
+	if !errors.Is(err, processing.ErrUnavailable) {
+		t.Errorf("transport timeout: err = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestConvert_OtherFailuresAreNotUnavailable(t *testing.T) {
+	for _, status := range []int{500, 429} {
+		f := newFake(t)
+		f.submitStatus = status
+		srv := httptest.NewServer(f.handler())
+		_, err := testClient(srv.URL, "").Convert(context.Background(), "a.pdf", strings.NewReader("x"))
+		srv.Close()
+		if err == nil || errors.Is(err, processing.ErrUnavailable) || errors.Is(err, ErrPermanent) {
+			t.Errorf("status %d: err = %v, want plain retryable", status, err)
+		}
+	}
+	// The caller cancelling a request in flight is not an outage.
+	mux := http.NewServeMux()
+	mux.Handle("/", newFake(t).handler())
+	mux.HandleFunc("GET /v1/status/poll/{id}", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+		}
+	})
+	hang := httptest.NewServer(mux)
+	defer hang.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := testClient(hang.URL, "").Convert(ctx, "a.pdf", strings.NewReader("x"))
+	if err == nil || errors.Is(err, processing.ErrUnavailable) {
+		t.Errorf("caller deadline: err = %v, want not ErrUnavailable", err)
+	}
+}
+
+func TestConvert_SendsDocumentTimeout(t *testing.T) {
+	f := newFake(t)
+	srv := httptest.NewServer(f.handler())
+	defer srv.Close()
+	c := NewClient(Config{BaseURL: srv.URL, PollInterval: 5 * time.Millisecond, DocumentTimeout: 720 * time.Second})
+	if _, err := c.Convert(context.Background(), "a.pdf", strings.NewReader("x")); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.convFields["document_timeout"]; len(got) != 1 || got[0] != "720" {
+		t.Errorf("convert document_timeout = %v, want [720]", got)
+	}
+	if got := f.chunkFields["convert_document_timeout"]; len(got) != 1 || got[0] != "720" {
+		t.Errorf("chunk convert_document_timeout = %v, want [720]", got)
+	}
+
+	f = newFake(t)
+	srv2 := httptest.NewServer(f.handler())
+	defer srv2.Close()
+	if _, err := testClient(srv2.URL, "").Convert(context.Background(), "a.pdf", strings.NewReader("x")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.convFields["document_timeout"]; ok {
+		t.Errorf("document_timeout sent with DocumentTimeout 0: %v", f.convFields)
+	}
+	if _, ok := f.chunkFields["convert_document_timeout"]; ok {
+		t.Errorf("convert_document_timeout sent with DocumentTimeout 0: %v", f.chunkFields)
 	}
 }
 

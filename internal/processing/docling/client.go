@@ -10,8 +10,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
+
+	"archio/internal/processing"
 )
 
 const (
@@ -32,6 +35,10 @@ type Config struct {
 	APIKey       string
 	PollInterval time.Duration // default 2s
 	HTTPClient   *http.Client  // default: no overall timeout, ctx bounds requests
+	// DocumentTimeout is sent to docling as its per-document processing limit,
+	// so a task left behind by a cancelled conversion stops on its own.
+	// Zero sends none. Sent in whole seconds.
+	DocumentTimeout time.Duration
 }
 
 // Client talks to docling-serve.
@@ -40,6 +47,8 @@ type Client struct {
 	key  string
 	poll time.Duration
 	hc   *http.Client
+	// docTimeout is DocumentTimeout in seconds as a form value; empty sends none.
+	docTimeout string
 }
 
 // Chunk is one retrieval chunk produced by docling's hybrid chunker.
@@ -70,6 +79,9 @@ func NewClient(cfg Config) *Client {
 	if c.hc == nil {
 		c.hc = &http.Client{}
 	}
+	if secs := int64(cfg.DocumentTimeout / time.Second); secs > 0 {
+		c.docTimeout = strconv.FormatInt(secs, 10)
+	}
 	return c
 }
 
@@ -90,9 +102,13 @@ func (c *Client) Ping(ctx context.Context) error {
 // Convert turns the file into Markdown, a DoclingDocument and chunks. It runs two
 // docling tasks (convert, then hybrid chunking), each uploading the whole body.
 func (c *Client) Convert(ctx context.Context, filename string, body io.ReadSeeker) (*Result, error) {
-	convOut, err := c.runTask(ctx, "/v1/convert/file/async", filename, body, [][2]string{
-		{"to_formats", "md"}, {"to_formats", "json"},
-	})
+	convFields := [][2]string{{"to_formats", "md"}, {"to_formats", "json"}}
+	chunkFields := [][2]string{{"chunking_tokenizer", chunkTokenizer}, {"chunking_max_tokens", chunkMaxTokens}}
+	if c.docTimeout != "" {
+		convFields = append(convFields, [2]string{"document_timeout", c.docTimeout})
+		chunkFields = append(chunkFields, [2]string{"convert_document_timeout", c.docTimeout})
+	}
+	convOut, err := c.runTask(ctx, "/v1/convert/file/async", filename, body, convFields)
 	if err != nil {
 		return nil, fmt.Errorf("docling convert: %w", err)
 	}
@@ -128,9 +144,7 @@ func (c *Client) Convert(ctx context.Context, filename string, body io.ReadSeeke
 		res.Document = cr.Document.JSON
 	}
 
-	chunkOut, err := c.runTask(ctx, "/v1/chunk/hybrid/file/async", filename, body, [][2]string{
-		{"chunking_tokenizer", chunkTokenizer}, {"chunking_max_tokens", chunkMaxTokens},
-	})
+	chunkOut, err := c.runTask(ctx, "/v1/chunk/hybrid/file/async", filename, body, chunkFields)
 	if err != nil {
 		return nil, fmt.Errorf("docling chunk: %w", err)
 	}
@@ -266,7 +280,12 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, co
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("docling request %s %s: %w", method, path, err)
+		if ctx.Err() != nil {
+			// The caller gave up (deadline or shutdown); docling is not to blame.
+			return nil, fmt.Errorf("docling request %s %s: %w", method, path, err)
+		}
+		// Refused, reset or timed out on the transport: docling is unreachable.
+		return nil, fmt.Errorf("docling request %s %s: %w (%w)", method, path, err, processing.ErrUnavailable)
 	}
 	return resp, nil
 }
@@ -283,7 +302,8 @@ func (c *Client) readJSON(resp *http.Response, v any, what string) error {
 	return nil
 }
 
-// statusError classifies a non-200 response. A submit 4xx (except 401/403/404/408/429) is
+// statusError classifies a non-200 response. 502/503/504 mean docling is down
+// (processing.ErrUnavailable). A submit 4xx (except 401/403/404/408/429) is
 // permanent; auth problems are configuration errors and stay retryable.
 func statusError(what string, resp *http.Response) error {
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
@@ -291,6 +311,8 @@ func statusError(what string, resp *http.Response) error {
 	switch code := resp.StatusCode; {
 	case code == http.StatusUnauthorized || code == http.StatusForbidden:
 		return fmt.Errorf("%s (docling rejected the API key; check DOCLING_API_KEY configuration)", msg)
+	case code == http.StatusBadGateway, code == http.StatusServiceUnavailable, code == http.StatusGatewayTimeout:
+		return fmt.Errorf("%s: %w", msg, processing.ErrUnavailable)
 	case code == http.StatusNotFound, code == http.StatusRequestTimeout, code == http.StatusTooManyRequests:
 		return errors.New(msg)
 	case what == "submit" && code >= 400 && code < 500:

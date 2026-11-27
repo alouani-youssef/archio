@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -368,6 +369,59 @@ func TestPipeline_PhaseLeaseOverride(t *testing.T) {
 	}
 	if lease == nil || !lease.Equal(testNow.Add(2*time.Hour)) {
 		t.Fatalf("lease = %v, want %v", lease, testNow.Add(2*time.Hour))
+	}
+}
+
+func TestPipeline_UnavailableReleasesWithoutSpendingAttempt(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusRetrying, 1, nil)
+	phase := &fakePhase{err: fmt.Errorf("convert: docling down: %w", processing.ErrUnavailable)}
+	p := f.pipeline(phase)
+	// Repeats while the dependency is down; the attempts never run out.
+	for i := 0; i < 5; i++ {
+		res, err := p.Handle(context.Background(), f.msg(v, 2, false))
+		if err != nil || res != (events.Result{Delay: true}) {
+			t.Fatalf("run %d: res %+v err %v, want Delay and no error", i, res, err)
+		}
+		row := f.Row(t, v)
+		if row.Status != versionprocessing.StatusRetrying || row.Attempts != 1 || row.LeaseUntil != nil ||
+			row.LastError == nil || !strings.Contains(*row.LastError, "docling down") || row.FinishedAt != nil {
+			t.Fatalf("run %d: row = %+v, want retrying, attempts 1, no lease, last_error set", i, row)
+		}
+	}
+	if phase.calls.Load() != 5 {
+		t.Fatalf("calls = %d, want 5", phase.calls.Load())
+	}
+}
+
+func TestPipeline_UnavailableOnLastAttemptDoesNotFail(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "c", 1)
+	f.WithRow(t, v, versionprocessing.StatusRetrying, 2, nil)
+	res, err := f.pipeline(&fakePhase{err: processing.ErrUnavailable}).Handle(context.Background(), f.msg(v, 3, false))
+	if err != nil || res != (events.Result{Delay: true}) {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	if row := f.Row(t, v); row.Status != versionprocessing.StatusRetrying || row.Attempts != 2 {
+		t.Fatalf("row = %+v, want retrying with attempts 2", row)
+	}
+}
+
+func TestPipeline_UnavailableAfterTakeoverIsDone(t *testing.T) {
+	f := newFixture(t)
+	v := f.Version(t, f.Bucket, "c", 1)
+	phase := phaseFunc(func(ctx context.Context) (processing.PhaseOutcome, error) {
+		row := f.Row(t, v)
+		f.Client.VersionProcessing.UpdateOneID(row.ID).SetAttempts(row.Attempts + 1).SetLeaseUntil(testNow.Add(time.Hour)).ExecX(context.Background())
+		return processing.PhaseOutcome{}, processing.ErrUnavailable
+	})
+	res, err := f.pipeline(phase).Handle(context.Background(), f.msg(v, 1, false))
+	if err != nil || res != (events.Result{}) {
+		t.Fatalf("res %+v err %v, want done", res, err)
+	}
+	if row := f.Row(t, v); row.Status != versionprocessing.StatusRunning || row.Attempts != 2 || row.LastError != nil {
+		t.Fatalf("row = %+v, want the other delivery's claim untouched", row)
 	}
 }
 

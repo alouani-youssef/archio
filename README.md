@@ -86,9 +86,9 @@ The worker reads only the database, broker, `STORAGE_PATH` and docling settings 
 | `WORKER_CONCURRENCY` | no | Messages handled at once (also the RabbitMQ prefetch). Defaults to `4`. |
 | `WORKER_HANDLER_TIMEOUT` | no | Time limit for handling one message, as a Go duration. Defaults to `5m`. Also the lease a running phase holds on its version. |
 | `WORKER_RETRY_DELAYS` | no | Comma-separated Go durations to wait before each retry of a failed phase. Defaults to `5s,30s,2m` (4 attempts in total). The API reads it too and both must use the same value, because both declare the retry queues. |
-| `DOCLING_URL` | yes (worker) | Base URL of docling-serve: an `http` or `https` URL with a host, for example `http://127.0.0.1:5001`. The API does not need it. The worker only logs a warning at startup if docling is unreachable; conversions then retry. |
+| `DOCLING_URL` | yes (worker) | Base URL of docling-serve: an `http` or `https` URL with a host, for example `http://127.0.0.1:5001`. The API does not need it. The worker only logs a warning at startup if docling is unreachable (see below for how conversions behave during an outage). |
 | `DOCLING_API_KEY` | no | Sent as `X-Api-Key` when docling-serve is configured with a key. |
-| `DOCLING_TIMEOUT` | no | Time limit for one conversion, as a Go duration. Defaults to `25m`. Also the lease the conversion phase holds on its version. |
+| `DOCLING_TIMEOUT` | no | Time limit for one conversion, as a Go duration. Defaults to `25m`. Also the lease the conversion phase holds on its version. Each of the conversion's two docling tasks is sent a per-document limit of half of it minus 30 seconds (at least 60 seconds), so docling stops tasks left behind by a cancelled conversion; docling-serve caps that limit with `DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT` (Compose sets `1800`). |
 | `DOCLING_POLL_INTERVAL` | no | How often a pending conversion is polled. Defaults to `2s`. |
 | `DOCLING_CONCURRENCY` | no | Conversions handled at once. Defaults to `2`. |
 | `BROKER_CONSUMER_TIMEOUT` | no | The broker's delivery-acknowledgement timeout (RabbitMQ `consumer_timeout`), as a Go duration. Defaults to `30m`, RabbitMQ's default. Set it only when you change the broker's value. |
@@ -155,7 +155,7 @@ The `conversion` phase sends the stored bytes to docling-serve (asynchronous API
 
 Rerunning the phase replaces these rows (it only touches those four properties). All of them are deleted with their version.
 
-Supported formats: PDF, DOCX, PPTX, XLSX, HTML, Markdown, CSV, AsciiDoc and PNG, JPEG, TIFF, BMP and WebP images. The declared content type decides; when it is empty or `application/octet-stream`, the object identifier's extension decides. Anything else, and files docling rejects as unsupported or corrupt, end `skipped / unsupported_content_type`. Other docling failures are retried like any phase failure. The conversion phase uses its own queue (`objects.processing.conversion` plus retry and DLQ queues), timeout (`DOCLING_TIMEOUT`) and concurrency (`DOCLING_CONCURRENCY`).
+Supported formats: PDF, DOCX, PPTX, XLSX, HTML, Markdown, CSV, AsciiDoc and PNG, JPEG, TIFF, BMP and WebP images. The declared content type decides; when it is empty or `application/octet-stream`, the object identifier's extension decides. Anything else, and files docling rejects as unsupported or corrupt, end `skipped / unsupported_content_type`. When docling is unreachable (connection refused, reset or timed out) or answers `502`, `503` or `504`, the version is handed back without spending an attempt (`retrying`, `last_error` set) and the message waits the first retry delay before trying again; this repeats for as long as the outage lasts, so an outage never fails documents. Other docling failures are retried like any phase failure. The conversion phase uses its own queue (`objects.processing.conversion` plus retry and DLQ queues), timeout (`DOCLING_TIMEOUT`) and concurrency (`DOCLING_CONCURRENCY`).
 
 When the original of a skipped duplicate is deleted, the duplicate is queued again and processed as a regular version.
 

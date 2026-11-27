@@ -157,3 +157,19 @@ func TestWorker_FailingPhaseEndsFailedWithOneDLQMessage(t *testing.T) {
 		t.Fatalf("dlq messages = %d, err %v; want 1", q.Messages, err)
 	}
 }
+
+func TestDoclingDocumentTimeout(t *testing.T) {
+	cases := map[time.Duration]time.Duration{
+		25 * time.Minute:             720 * time.Second, // 750s - 30s
+		30*time.Minute + time.Second: 870 * time.Second, // floor(1801/2)=900 - 30
+		2 * time.Hour:                3570 * time.Second,
+		3 * time.Minute:              60 * time.Second, // 90 - 30 = 60
+		time.Minute:                  60 * time.Second, // minimum
+		10 * time.Second:             60 * time.Second,
+	}
+	for in, want := range cases {
+		if got := doclingDocumentTimeout(in); got != want {
+			t.Errorf("doclingDocumentTimeout(%s) = %s, want %s", in, got, want)
+		}
+	}
+}

@@ -49,10 +49,12 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Worker, 
 		BaseURL:      cfg.Worker.DoclingURL,
 		APIKey:       cfg.Worker.DoclingAPIKey,
 		PollInterval: cfg.Worker.DoclingPollInterval,
+		// Each conversion runs two docling tasks within DOCLING_TIMEOUT.
+		DocumentTimeout: doclingDocumentTimeout(cfg.Worker.DoclingTimeout),
 	})
 	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
 	if err := doclingClient.Ping(pingCtx); err != nil {
-		logger.Warn("docling is not reachable; conversions will retry until it is", "url", cfg.Worker.DoclingURL, "error", err)
+		logger.Warn("docling is not reachable at startup; while it stays unreachable, conversions are put back and retried after the first retry delay without spending attempts", "url", cfg.Worker.DoclingURL, "error", err)
 	}
 	cancelPing()
 	topology := events.NewTopology(cfg.Worker.RetryDelays)
@@ -92,6 +94,15 @@ func (w *Worker) Close() error {
 		return nil
 	}
 	return errors.Join(w.consumer.Close(), w.broker.Close(), w.database.Close())
+}
+
+// doclingDocumentTimeout is the processing limit sent to docling for each of
+// a conversion's two tasks: half of DOCLING_TIMEOUT (whole seconds) minus 30s
+// of slack, at least 60s. It stops docling tasks orphaned by a cancelled
+// conversion.
+func doclingDocumentTimeout(total time.Duration) time.Duration {
+	d := (total / 2).Truncate(time.Second) - 30*time.Second
+	return max(d, 60*time.Second)
 }
 
 // defaultPhases maps every phase in events.Phases to its implementation.

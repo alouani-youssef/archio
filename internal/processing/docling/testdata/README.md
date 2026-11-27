@@ -63,6 +63,8 @@ Chunk multipart fields:
 - `chunking_max_tokens=512`
 - Optional: `chunking_merge_peers` (default true), `chunking_include_raw_text`, `chunking_use_markdown_tables`; conversion options are prefixed `convert_` (e.g. `convert_do_ocr`).
 
+The per-document processing limit (seconds, a number) is `document_timeout` on the convert endpoint and `convert_document_timeout` on the chunk endpoint; docling-serve caps it with `DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT`.
+
 The `granite_embedding_278m` preset (sent as `convert_chunking_preset`) is accepted but has no effect on this endpoint:
 token counts were identical to a request without it (110/101, MiniLM default tokenizer) and differ from the explicit tokenizer (120/118).
 So the explicit tokenizer + max_tokens options are used. The tokenizer is downloaded from Hugging Face on first use (cached in the `docling_cache` volume).

@@ -101,6 +101,8 @@ services:
       UVICORN_WORKERS: "1"
       DOCLING_SERVE_ENABLE_UI: "false"
       DOCLING_SERVE_API_KEY: ${DOCLING_API_KEY:-}
+      # Upper bound on the per-document timeout the worker sends with each task.
+      DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT: "1800"
     volumes:
       - docling_cache:/opt/app-root/src/.cache/huggingface
     healthcheck:
