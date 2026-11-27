@@ -1,0 +1,60 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R ] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 792 >>
+stream
+BT /F2 24 Tf 72 760 Td (Archio Document Processing Guide) Tj ET
+BT /F2 16 Tf 72 716 Td (1. Ingestion) Tj ET
+BT /F1 11 Tf 72 680 Td (Archio accepts files through its HTTP API and stores every upload as an immutable object.) Tj ET
+BT /F1 11 Tf 72 655 Td (Each object is hashed on arrival so that identical uploads are detected and deduplicated.) Tj ET
+BT /F1 11 Tf 72 630 Td (After the upload completes, the object is queued for background processing by a worker.) Tj ET
+BT /F1 11 Tf 72 605 Td (The worker reads the stored file and never modifies the original bytes on disk.) Tj ET
+BT /F1 11 Tf 72 555 Td (Failed jobs are retried with an increasing delay before they are marked as failed.) Tj ET
+BT /F1 11 Tf 72 530 Td (Operators can inspect the state of every job through the same API.) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 749 >>
+stream
+BT /F2 16 Tf 72 760 Td (2. Conversion and Search) Tj ET
+BT /F1 11 Tf 72 724 Td (A document converter turns each supported file into Markdown and a structured document.) Tj ET
+BT /F1 11 Tf 72 699 Td (The structured document keeps headings, paragraphs and page numbers for every element.) Tj ET
+BT /F1 11 Tf 72 674 Td (The text is then split into chunks that respect headings and a maximum token budget.) Tj ET
+BT /F1 11 Tf 72 649 Td (Every chunk is embedded as a vector and stored next to its heading path.) Tj ET
+BT /F1 11 Tf 72 599 Td (Search queries are embedded with the same model and matched against the stored vectors.) Tj ET
+BT /F1 11 Tf 72 574 Td (Results point back to the original document and the page where the passage was found.) Tj ET
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000122 00000 n 
+0000000192 00000 n 
+0000000267 00000 n 
+0000000403 00000 n 
+0000001245 00000 n 
+0000001381 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+2180
+%%EOF

@@ -88,6 +88,28 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  docling:
+    image: quay.io/docling-project/docling-serve-cpu:v1.40.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5001:5001"
+    # An empty DOCLING_SERVE_API_KEY fails settings validation, so unset it when no key is configured.
+    entrypoint: ["sh", "-c", "[ -n \"$$DOCLING_SERVE_API_KEY\" ] || unset DOCLING_SERVE_API_KEY; exec container-entrypoint \"$$@\"", "docling"]
+    command: ["docling-serve", "run"]
+    environment:
+      DOCLING_SERVE_ENG_LOC_NUM_WORKERS: "2"
+      UVICORN_WORKERS: "1"
+      DOCLING_SERVE_ENABLE_UI: "false"
+      DOCLING_SERVE_API_KEY: ${DOCLING_API_KEY:-}
+    volumes:
+      - docling_cache:/opt/app-root/src/.cache/huggingface
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5001/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
   worker:
     build: .
     restart: unless-stopped
@@ -110,6 +132,8 @@ services:
       WORKER_HANDLER_TIMEOUT: ${WORKER_HANDLER_TIMEOUT:-5m}
       WORKER_RETRY_DELAYS: ${WORKER_RETRY_DELAYS:-5s,30s,2m}
       WORKER_SHUTDOWN_GRACE: ${WORKER_SHUTDOWN_GRACE:-20s}
+      DOCLING_URL: http://docling:5001
+      DOCLING_API_KEY: ${DOCLING_API_KEY:-}
     # Longer than WORKER_SHUTDOWN_GRACE so interrupted rows are released before SIGKILL.
     stop_grace_period: 30s
     volumes:
@@ -122,9 +146,12 @@ services:
       api:
         # The API applies the schema and declares the queues at startup.
         condition: service_started
+      docling:
+        condition: service_healthy
 
 volumes:
   object_data:
   postgres_data:
   redis_data:
   rabbitmq_data:
+  docling_cache:
