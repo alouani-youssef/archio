@@ -122,7 +122,9 @@ services:
     # sentence-transformers config does. Changing the model, revision or pooling requires re-embedding (README).
     image: ${EMBEDDINGS_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.10.0}
     restart: unless-stopped
-    command: ["--model-id", "sirasagi62/granite-embedding-278m-multilingual-ONNX", "--revision", "69e99943fcb201fe569ca297cec42b1242c5b7dd", "--pooling", "cls"]
+    # Bound CPU-side batching and tokenizer threads for Docker Desktop memory budgets.
+    # This ONNX model uses CPU on Apple Silicon; Docker does not expose the Mac GPU here.
+    command: ["--model-id", "sirasagi62/granite-embedding-278m-multilingual-ONNX", "--revision", "69e99943fcb201fe569ca297cec42b1242c5b7dd", "--pooling", "cls", "--tokenization-workers", "2", "--max-concurrent-requests", "16", "--max-batch-tokens", "4096"]
     ports:
       - "127.0.0.1:8081:80"
     volumes:
