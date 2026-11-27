@@ -52,6 +52,10 @@ func APIKeyAuth(a KeyAuthenticator) func(http.Handler) http.Handler {
 				apperr.Write(w, apperr.New(http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token"))
 				return
 			}
+			if strings.HasPrefix(token, searchKeyPrefix) {
+				apperr.Write(w, errBadToken)
+				return
+			}
 			groupID, err := a.Authenticate(r.Context(), auth.HashKey(token))
 			if err != nil {
 				var appErr *apperr.Error

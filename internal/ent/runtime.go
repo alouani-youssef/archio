@@ -12,6 +12,7 @@ import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/schema"
+	"archio/internal/ent/searchkey"
 	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 	"time"
@@ -169,6 +170,28 @@ func init() {
 	objectversionDescID := objectversionFields[0].Descriptor()
 	// objectversion.DefaultID holds the default value on creation for the id field.
 	objectversion.DefaultID = objectversionDescID.Default.(func() uuid.UUID)
+	searchkeyFields := schema.SearchKey{}.Fields()
+	_ = searchkeyFields
+	// searchkeyDescName is the schema descriptor for name field.
+	searchkeyDescName := searchkeyFields[1].Descriptor()
+	// searchkey.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	searchkey.NameValidator = searchkeyDescName.Validators[0].(func(string) error)
+	// searchkeyDescPrefix is the schema descriptor for prefix field.
+	searchkeyDescPrefix := searchkeyFields[2].Descriptor()
+	// searchkey.PrefixValidator is a validator for the "prefix" field. It is called by the builders before save.
+	searchkey.PrefixValidator = searchkeyDescPrefix.Validators[0].(func(string) error)
+	// searchkeyDescKeyHash is the schema descriptor for key_hash field.
+	searchkeyDescKeyHash := searchkeyFields[3].Descriptor()
+	// searchkey.KeyHashValidator is a validator for the "key_hash" field. It is called by the builders before save.
+	searchkey.KeyHashValidator = searchkeyDescKeyHash.Validators[0].(func(string) error)
+	// searchkeyDescCreatedAt is the schema descriptor for created_at field.
+	searchkeyDescCreatedAt := searchkeyFields[4].Descriptor()
+	// searchkey.DefaultCreatedAt holds the default value on creation for the created_at field.
+	searchkey.DefaultCreatedAt = searchkeyDescCreatedAt.Default.(func() time.Time)
+	// searchkeyDescID is the schema descriptor for id field.
+	searchkeyDescID := searchkeyFields[0].Descriptor()
+	// searchkey.DefaultID holds the default value on creation for the id field.
+	searchkey.DefaultID = searchkeyDescID.Default.(func() uuid.UUID)
 	versioncontentFields := schema.VersionContent{}.Fields()
 	_ = versioncontentFields
 	// versioncontentDescCreatedAt is the schema descriptor for created_at field.

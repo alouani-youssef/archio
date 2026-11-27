@@ -77,3 +77,15 @@ func TestAPIKeyAuth(t *testing.T) {
 		t.Fatalf("group = %v ok=%v", got, ok)
 	}
 }
+
+func TestAPIKeyAuth_RejectsSearchKeys(t *testing.T) {
+	called := false
+	h := APIKeyAuth(fakeAuth{uuid.New()})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", "Bearer sk_abcdefghijklmnop")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 401 || called {
+		t.Fatalf("code=%d called=%v", rec.Code, called)
+	}
+}

@@ -28,6 +28,8 @@ type Tx struct {
 	Object *ObjectClient
 	// ObjectVersion is the client for interacting with the ObjectVersion builders.
 	ObjectVersion *ObjectVersionClient
+	// SearchKey is the client for interacting with the SearchKey builders.
+	SearchKey *SearchKeyClient
 	// VersionContent is the client for interacting with the VersionContent builders.
 	VersionContent *VersionContentClient
 	// VersionProcessing is the client for interacting with the VersionProcessing builders.
@@ -171,6 +173,7 @@ func (tx *Tx) init() {
 	tx.MetaData = NewMetaDataClient(tx.config)
 	tx.Object = NewObjectClient(tx.config)
 	tx.ObjectVersion = NewObjectVersionClient(tx.config)
+	tx.SearchKey = NewSearchKeyClient(tx.config)
 	tx.VersionContent = NewVersionContentClient(tx.config)
 	tx.VersionProcessing = NewVersionProcessingClient(tx.config)
 }

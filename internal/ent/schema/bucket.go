@@ -5,6 +5,7 @@ import (
 
 	"archio/internal/schemaorg"
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 )
@@ -27,6 +28,7 @@ func (Bucket) Fields() []ent.Field {
 func (Bucket) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.To("objects", Object.Type),
+		edge.To("search_keys", SearchKey.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.From("group", Group.Type).Ref("buckets").Unique().Required(),
 	}
 }

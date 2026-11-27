@@ -17,6 +17,7 @@ import (
 	"archio/internal/modules/docs"
 	"archio/internal/modules/health"
 	"archio/internal/modules/objects"
+	"archio/internal/modules/search"
 	"archio/internal/server"
 	"archio/internal/storage"
 	"github.com/arl/statsviz"
@@ -94,6 +95,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 				MaxUploadBytes: cfg.Storage.MaxUploadBytes,
 			}, keyAuth)
 		},
+		func(m *http.ServeMux) { search.RegisterRoutes(m, client, keyAuth) },
 		docs.RegisterRoutes,
 	)
 	if cfg.App.IsDev {

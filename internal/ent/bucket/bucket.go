@@ -26,6 +26,8 @@ const (
 	FieldUpdatedAt = "updated_at"
 	// EdgeObjects holds the string denoting the objects edge name in mutations.
 	EdgeObjects = "objects"
+	// EdgeSearchKeys holds the string denoting the search_keys edge name in mutations.
+	EdgeSearchKeys = "search_keys"
 	// EdgeGroup holds the string denoting the group edge name in mutations.
 	EdgeGroup = "group"
 	// Table holds the table name of the bucket in the database.
@@ -37,6 +39,13 @@ const (
 	ObjectsInverseTable = "objects"
 	// ObjectsColumn is the table column denoting the objects relation/edge.
 	ObjectsColumn = "bucket_objects"
+	// SearchKeysTable is the table that holds the search_keys relation/edge.
+	SearchKeysTable = "search_keys"
+	// SearchKeysInverseTable is the table name for the SearchKey entity.
+	// It exists in this package in order to avoid circular dependency with the "searchkey" package.
+	SearchKeysInverseTable = "search_keys"
+	// SearchKeysColumn is the table column denoting the search_keys relation/edge.
+	SearchKeysColumn = "bucket_search_keys"
 	// GroupTable is the table that holds the group relation/edge.
 	GroupTable = "buckets"
 	// GroupInverseTable is the table name for the Group entity.
@@ -137,6 +146,20 @@ func ByObjects(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 	}
 }
 
+// BySearchKeysCount orders the results by search_keys count.
+func BySearchKeysCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newSearchKeysStep(), opts...)
+	}
+}
+
+// BySearchKeys orders the results by search_keys terms.
+func BySearchKeys(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newSearchKeysStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByGroupField orders the results by group field.
 func ByGroupField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -148,6 +171,13 @@ func newObjectsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(ObjectsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, ObjectsTable, ObjectsColumn),
+	)
+}
+func newSearchKeysStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(SearchKeysInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, SearchKeysTable, SearchKeysColumn),
 	)
 }
 func newGroupStep() *sqlgraph.Step {

@@ -11,6 +11,7 @@ import (
 	"archio/internal/ent/metadata"
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
+	"archio/internal/ent/searchkey"
 	"archio/internal/ent/versioncontent"
 	"archio/internal/ent/versionprocessing"
 	"context"
@@ -90,6 +91,7 @@ func checkColumn(t, c string) error {
 			metadata.Table:          metadata.ValidColumn,
 			object.Table:            object.ValidColumn,
 			objectversion.Table:     objectversion.ValidColumn,
+			searchkey.Table:         searchkey.ValidColumn,
 			versioncontent.Table:    versioncontent.ValidColumn,
 			versionprocessing.Table: versionprocessing.ValidColumn,
 		})

@@ -25,3 +25,14 @@ func TestGenerateKey(t *testing.T) {
 		t.Fatal("keys should differ")
 	}
 }
+
+func TestGenerateSearchKey(t *testing.T) {
+	re := regexp.MustCompile(`^sk_[A-Za-z0-9_-]{43}$`)
+	p, prefix, hash, err := GenerateSearchKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !re.MatchString(p) || prefix != p[:11] || hash != HashKey(p) {
+		t.Fatalf("bad search key %q %q %q", p, prefix, hash)
+	}
+}

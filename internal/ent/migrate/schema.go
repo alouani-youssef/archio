@@ -247,6 +247,31 @@ var (
 			},
 		},
 	}
+	// SearchKeysColumns holds the columns for the "search_keys" table.
+	SearchKeysColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "name", Type: field.TypeString},
+		{Name: "prefix", Type: field.TypeString},
+		{Name: "key_hash", Type: field.TypeString, Unique: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
+		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
+		{Name: "bucket_search_keys", Type: field.TypeInt},
+	}
+	// SearchKeysTable holds the schema information for the "search_keys" table.
+	SearchKeysTable = &schema.Table{
+		Name:       "search_keys",
+		Columns:    SearchKeysColumns,
+		PrimaryKey: []*schema.Column{SearchKeysColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "search_keys_buckets_search_keys",
+				Columns:    []*schema.Column{SearchKeysColumns[7]},
+				RefColumns: []*schema.Column{BucketsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+	}
 	// VersionContentColumns holds the columns for the "version_content" table.
 	VersionContentColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -333,6 +358,7 @@ var (
 		MetaDataTable,
 		ObjectsTable,
 		ObjectVersionsTable,
+		SearchKeysTable,
 		VersionContentTable,
 		VersionProcessingTable,
 	}
@@ -347,6 +373,7 @@ func init() {
 	ObjectsTable.ForeignKeys[0].RefTable = BucketsTable
 	ObjectsTable.ForeignKeys[1].RefTable = ObjectVersionsTable
 	ObjectVersionsTable.ForeignKeys[0].RefTable = ObjectsTable
+	SearchKeysTable.ForeignKeys[0].RefTable = BucketsTable
 	VersionContentTable.ForeignKeys[0].RefTable = ObjectVersionsTable
 	VersionContentTable.Annotation = &entsql.Annotation{
 		Table: "version_content",
