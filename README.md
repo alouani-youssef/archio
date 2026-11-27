@@ -43,6 +43,8 @@ Compose also defines `api` and `worker` services built from the `Dockerfile`. `d
 
 Note: the group, API key and object version schema change requires a fresh database volume. Reset local data with `docker compose down -v` before starting the stack (this deletes the database, Redis, RabbitMQ and `object_data` volumes). An existing database from before the conversion phase also needs a fresh volume: its versions were marked `completed` after deduplication alone, so they would never be converted, and later uploads with the same bytes would be skipped as their duplicates while the originals have no Markdown, chunks or metadata.
 
+A database from before the `quality` phase keeps working, but its chunks have no quality verdict (`chunks.quality` is NULL) and are no longer searched. Either reset with `docker compose down -v`, or keep the data and run the existing versions through the quality phase as described in [Re-running the quality phase](#re-running-the-quality-phase).
+
 Copy `.env.example` to `.env` to use the matching local connection settings, then start the server during local development:
 
 ```bash
@@ -130,7 +132,7 @@ The API creates or updates the PostgreSQL schema at startup, including the `vect
 | `object_versions` | Immutable upload records: content type, size, checksum and storage key. |
 | `version_processing` | One row per version tracking deduplication, conversion, quality and embedding state, retries, leases and duplicate links. |
 | `version_content` | Extracted Markdown for a version. |
-| `chunks` | Searchable document passages, headings, page references and 768 dimension embeddings. |
+| `chunks` | Document passages, headings, page references, a quality verdict with its reasons, and 768 dimension embeddings (accepted and flagged chunks only). |
 | `metadata` | Extracted schema.org properties for a version. |
 | `exact_search_values` | Normalized scalar properties used for exact object lookup. |
 | `search_keys` | Hashed credentials limited to one bucket's semantic search. |
@@ -224,6 +226,31 @@ The `quality` phase runs a deterministic, rule-based filter over all chunks of t
 
 When a version has a single chunk that is only too short but has at least `CHUNK_QUALITY_SOLE_CHUNK_MIN_WORDS` real words (an image caption), it is flagged instead of rejected. Rejected chunks are never embedded or searched; flagged chunks are embedded and searched like accepted ones. Rerunning the phase overwrites every verdict and clears the embedding of chunks it now rejects. Changed thresholds apply to versions processed afterwards. The phase uses its own queue (`objects.processing.quality` plus retry and DLQ queues), timeout (`WORKER_HANDLER_TIMEOUT`) and concurrency (`WORKER_CONCURRENCY`).
 
+See which chunks a version lost, and why:
+
+```sql
+SELECT position, quality, quality_reasons, left(content, 80)
+FROM chunks WHERE object_version_chunks = '<version id>' AND quality <> 'accepted'
+ORDER BY position;
+```
+
+#### Re-running the quality phase
+
+To apply changed `CHUNK_QUALITY_*` thresholds to documents already processed, or to give a database from before the quality phase its verdicts, put the completed versions back on the `quality` phase. docling is not called again. The phase then hands each version to `embedding`, which embeds only the chunks that have no vector yet:
+
+1. Restart the worker with the new settings, then reset the rows:
+
+   ```sql
+   UPDATE version_processing
+      SET phase = 'quality', status = 'pending', attempts = 0,
+          finished_at = NULL, last_error = NULL, lease_until = NULL, updated_at = now()
+    WHERE status = 'completed';
+   ```
+
+2. Publish one message per version with routing key `object.processing.quality`, exactly like step 3 of [Changing the embedding model](#changing-the-embedding-model) with `embedding` replaced by `quality` in the query and the routing key.
+
+Until a version completes again it is not searchable (only `completed` versions are). Chunks the new settings reject lose their vector. A chunk that was rejected before and is now accepted or flagged gets embedded by the following embedding phase.
+
 ### Embedding
 
 The `embedding` phase is the last phase. It embeds every `accepted` or `flagged` chunk of the version whose `embedding` is empty (768-dimension vectors from the embeddings server), in batches of `EMBEDDINGS_BATCH`, each batch committed in its own transaction, so a rerun after a failure only embeds what is left. `chunks.embedding` is indexed with HNSW for cosine distance (`chunks_embedding_hnsw`, created by the API's migration). When the embeddings server is unreachable the version is handed back without spending an attempt, like docling. The phase uses its own queue (`objects.processing.embedding` plus retry and DLQ queues), timeout (`WORKER_HANDLER_TIMEOUT`) and concurrency (`EMBEDDINGS_CONCURRENCY`).
@@ -279,7 +306,7 @@ curl -s <readUrl>
 
 ## Semantic search
 
-Search runs over the chunks of finished documents (see the worker above) using vector similarity. Callers search with a per-bucket **search key** (`sk_...`), which can search that one bucket and rate results, and nothing else. Search keys are managed with a group API key (`ak_...`).
+Search runs over the chunks of finished documents that the [quality filter](#quality) accepted or flagged, using vector similarity, and drops matches scoring below `minScore`. Callers search with a per-bucket **search key** (`sk_...`), which can search that one bucket and rate results, and nothing else. Search keys are managed with a group API key (`ak_...`).
 
 ### Search keys
 
@@ -320,6 +347,35 @@ curl -sG -H "Authorization: Bearer $SK" http://127.0.0.1:3000/v1/search \
 
 The response is `{"searchId", "query", "params", "count", "stats", "notice", "results"}`. `params` echoes the parameters as applied (defaults included), `stats` gives `versionsSearched` (versions in scope that pass the filters) and `belowMinScore` (hits the cutoff removed). `notice` is `null`, or, when there are no results, `{code, message}` explaining why: `no_searchable_versions` (nothing finished matches the filters), `current_versions_have_no_text` (each object's current version has no searchable text but older versions do: retry with `allVersions=true`), or `all_below_min_score` (matches exist but all scored under `minScore`). Each result has `rank`, `score` (cosine similarity), `chunk` (`position`, `content`, `headings`, `pages`, `quality`: `{verdict, reasons}`, where `verdict` is `accepted` or `flagged` and `reasons` lists the quality rules a flagged chunk failed), `version` (`id`, `contentType`, `createdAt`, `readUrl`), `object.key`, `metadata` and, for duplicates, `alsoAt`. If the embeddings server is down, or answers with an error or an unusable vector, the answer is `503 embeddings_unavailable` (the cause is logged).
 
+```json
+{
+  "searchId": "81048256-f245-4411-aed4-b34a4f1e5ee3",
+  "query": "meeting",
+  "params": { "limit": 10, "minScore": 0.6, "allVersions": true, "groupBy": "chunk", "contentTypes": [], "metadata": [] },
+  "count": 1,
+  "stats": { "versionsSearched": 11, "belowMinScore": 4 },
+  "notice": null,
+  "results": [
+    {
+      "rank": 1,
+      "score": 0.662821,
+      "chunk": {
+        "position": 0,
+        "content": "Please wait until a meeting host brings you into the call",
+        "headings": [],
+        "pages": [1],
+        "quality": { "verdict": "accepted", "reasons": [] }
+      },
+      "version": { "id": "c59aca5f-…", "contentType": "image/png", "createdAt": "2026-11-27T13:05:42Z", "readUrl": "http://127.0.0.1:3000/v1/objects/c59aca5f-…" },
+      "object": { "key": "meeting" },
+      "metadata": { "encodingFormat": "image/png", "wordCount": 11 }
+    }
+  ]
+}
+```
+
+A flagged hit carries its reasons, for example `"quality": {"verdict": "flagged", "reasons": [{"rule": "alpha_ratio", "verdict": "flagged", "value": 0.12, "threshold": 0.3}]}`.
+
 Numeric metadata values are plain decimals of at most 32 characters: zero, or a magnitude between `1e-300` and `1e300`. Every parameter value must be valid UTF-8 without NUL bytes. Anything else is `400 invalid_search`.
 
 **Approximate search.** Chunk results come from an HNSW index, which is approximate. On a very large table with a selective filter (bucket, content type, metadata), the index scan can stop before it finds `limit` matches although more exist. When a chunk-mode search returns fewer than `limit` hits, it is re-run once without the index, which is exact, so a short result is always complete. Results that fill `limit` are the index's (near-)best matches.
@@ -347,7 +403,7 @@ curl -s -H "Authorization: Bearer $KEY" 'http://127.0.0.1:3000/v1/buckets/my-buc
 
 The range is half-open on search time: searches with `from <= time < to`. `from` and `to` are RFC 3339; they default to 7 days before `to` and to now. The response has:
 
-- `searches`, `searchesWithFeedback`, `feedbackRate` (their ratio), `zeroResultSearches`.
+- `searches`, `searchesWithFeedback`, `feedbackRate` (their ratio), `zeroResultSearches` (searches that returned nothing, including those whose every match fell below `minScore`).
 - `precisionAtK` for `1`, `3`, `5`, `10` and `overall`: for each search, the share of its ratings at rank <= k that are `relevant`; then the mean (macro-average) over the searches that have at least one rating at rank <= k. `overall` has no rank cut-off.
 - `meanReciprocalRank`: for each search, 1 / the lowest rank rated `relevant`; the mean over searches that have at least one relevant rating.
 - `latencyMs` `p50` and `p95`: the time of the database search query only; embedding the query text is not included.
@@ -390,7 +446,7 @@ To keep the data, re-embed in place:
    COMMIT;
    ```
 
-   Skipped duplicates need nothing: they resolve to their original's chunks.
+   Skipped duplicates need nothing: they resolve to their original's chunks. Rejected chunks stay without a vector: the embedding phase embeds only accepted and flagged chunks.
 3. Start the worker (`docker compose start worker`) and publish one message per version to the embedding queue: routing key `object.processing.embedding` on `archio.events`, with body `{"versionId":"<id>"}`. The worker runs the embedding phase for a `pending` row at phase `embedding` whatever attempt the message carries; extra copies end without running it again. With the default Compose credentials:
 
    ```bash

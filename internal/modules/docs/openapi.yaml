@@ -839,7 +839,7 @@ components:
             "10": { type: [number, "null"] }
             overall: { type: [number, "null"] }
         meanReciprocalRank: { type: [number, "null"] }
-        zeroResultSearches: { type: integer }
+        zeroResultSearches: { type: integer, description: Searches that returned no results, including those whose matches all fell below minScore }
         latencyMs:
           type: object
           description: Database search query time only; embedding the query text is not included.

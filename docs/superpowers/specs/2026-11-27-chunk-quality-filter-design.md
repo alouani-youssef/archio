@@ -1,5 +1,7 @@
 # Chunk Quality Filter Design
 
+> **Status:** implemented (merged to `main` at `a4b1c05`). See "Implementation notes" at the end for the decisions made while building it.
+
 ## Intent
 
 Docling's hybrid chunker produces some chunks that carry no useful content: page numbers ("Page 3 of 12"), isolated dates and timestamps, repeated headers and footers, table debris, and broken OCR output. Today the conversion phase keeps every non-blank chunk (`internal/processing/docling/conversion.go`), the embedding phase embeds them all, and `GET /v1/search` can return any of them. A short junk chunk often sits close to many queries in embedding space, so it can outrank real passages.
@@ -264,3 +266,19 @@ Defaults, overrides, and each invalid value (negative, ratio > 1, unparsable) pr
 - The exact stopword lists (common function words; keep them short and fixed).
 - How the fixtures in the search tests are laid out, and their helper functions.
 - Log field names.
+
+## Implementation notes
+
+Decisions made while building, which refine the design above:
+
+- **CJK text.** Each Han, Hiragana, Katakana or Hangul character is its own token, counts as 3 meaningful characters for `min_chars`, and is never an OCR "short token". A run of CJK characters counts as one word per 2 characters for the sole-chunk exception. So a 14-character Chinese sentence is accepted, a 4-character CJK caption alone in its version is flagged, and a single character is rejected. Thai, Lao, Khmer and Myanmar (no spaces, not CJK) are not handled yet: a sentence becomes one token and fails `min_tokens`.
+- **`numeric_only`** also requires at least one digit in the body.
+- **Sole-chunk exception** applies only when the reject came from `min_chars` and/or `min_tokens`, and not when `numeric_only`, `repeated` or an OCR rule also fired.
+- **`minScore=0`** keeps every hit, including negative similarities. `NaN` is rejected for `minScore`, `SEARCH_MIN_SCORE` and every `CHUNK_QUALITY_*` ratio.
+- **Default `minScore` in code** is 0 (`search.Deps.MinScore`). The 0.6 default comes from `SEARCH_MIN_SCORE` in config.
+- **Response notice** is `null` when results are empty for a reason none of the three codes describes.
+- **Existing databases** keep working: chunks without a verdict are simply not searched. The README's "Re-running the quality phase" puts completed versions back on the `quality` phase without calling docling again. The same procedure applies changed thresholds to existing documents, which the design listed as future work for a dedicated command.
+- **Known costs (deferred):**
+  - The quality phase writes one `UPDATE` per distinct (verdict, reasons) group, and each group is batched in 500 ids.
+  - The scope query behind `stats` and `notice` runs on every search.
+
