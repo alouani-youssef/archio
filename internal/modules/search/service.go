@@ -115,11 +115,12 @@ func (s *service) run(ctx context.Context, pr auth.SearchPrincipal, p Params) (*
 }
 
 // cutoff drops hits scoring below minScore and renumbers the ranks from 1.
-// It runs after the SQL so the cutoff never triggers the exact re-run.
+// It runs after the SQL so the cutoff never triggers the exact re-run. A
+// minScore of 0 keeps every hit, including negative similarities.
 func cutoff(hits []Hit, minScore float64) Result {
 	kept := make([]Hit, 0, len(hits))
 	for _, h := range hits {
-		if h.Score >= minScore {
+		if minScore <= 0 || h.Score >= minScore {
 			h.Rank = len(kept) + 1
 			kept = append(kept, h)
 		}

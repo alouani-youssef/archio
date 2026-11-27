@@ -730,3 +730,16 @@ func TestLoadFrom_SearchMinScore(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_RejectsNaN(t *testing.T) {
+	env := baseValidEnv()
+	env["SEARCH_MIN_SCORE"] = "NaN"
+	if _, err := LoadFrom(env, loadOpts()); err == nil || !strings.Contains(err.Error(), "SEARCH_MIN_SCORE") {
+		t.Fatalf("SEARCH_MIN_SCORE=NaN: %v", err)
+	}
+	w := workerEnv()
+	w["CHUNK_QUALITY_MAX_STOPWORD_RATIO"] = "NaN"
+	if _, err := LoadWorkerFrom(w, loadOpts()); err == nil || !strings.Contains(err.Error(), "CHUNK_QUALITY_MAX_STOPWORD_RATIO") {
+		t.Fatalf("CHUNK_QUALITY_MAX_STOPWORD_RATIO=NaN: %v", err)
+	}
+}

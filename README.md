@@ -214,7 +214,7 @@ The `quality` phase runs a deterministic, rule-based filter over all chunks of t
 
 | Rule | Fails when | Verdict |
 |---|---|---|
-| `min_chars` | fewer than `CHUNK_QUALITY_MIN_CHARS` letters and digits | reject |
+| `min_chars` | fewer than `CHUNK_QUALITY_MIN_CHARS` letters and digits (each CJK character counts as 3) | reject |
 | `min_tokens` | fewer than `CHUNK_QUALITY_MIN_TOKENS` tokens with a letter (each CJK character counts as one) | reject |
 | `alpha_ratio` | letters are under `CHUNK_QUALITY_MIN_ALPHA_RATIO` of the non-space characters (number-heavy tables) | flag |
 | `numeric_only` | only numbers, dates and times, at most `CHUNK_QUALITY_NUMERIC_ONLY_MAX_CHARS` characters | reject |

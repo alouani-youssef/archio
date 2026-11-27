@@ -12,6 +12,7 @@ import (
 	"archio/pkg/constants"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"strconv"
@@ -258,7 +259,7 @@ func loadSearch(env EnvProvider) SearchConfig {
 	cfg := SearchConfig{MinScore: defaultSearchMinScore}
 	if v, ok := env.LookupEnv("SEARCH_MIN_SCORE"); ok && strings.TrimSpace(v) != "" {
 		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-		if err != nil {
+		if err != nil || math.IsNaN(f) {
 			cfg.minScoreErr = fmt.Errorf("SEARCH_MIN_SCORE must be a number, got: %q", v)
 		} else {
 			cfg.MinScore = f
@@ -358,7 +359,7 @@ func loadChunkQuality(env EnvProvider) (chunkquality.Config, []error) {
 	floatVar := func(key string, dst *float64) {
 		if v, ok := lookup(key); ok {
 			f, err := strconv.ParseFloat(v, 64)
-			if err != nil {
+			if err != nil || math.IsNaN(f) {
 				errs = append(errs, fmt.Errorf("%s must be a number, got: %q", key, v))
 				return
 			}

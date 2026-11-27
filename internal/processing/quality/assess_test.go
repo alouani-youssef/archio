@@ -210,3 +210,20 @@ func contains(s []string, v string) bool {
 	}
 	return false
 }
+
+func TestAssess_ShortCJKSentenceAccepted(t *testing.T) {
+	out := Assess(chunkquality.DefaultConfig(), []Input{{Text: "请等待会议主持人让您进入通话"}, {Text: paragraph}})
+	if out[0].Verdict != chunkquality.Accepted {
+		t.Fatalf("got %+v", out[0])
+	}
+}
+
+func TestAssess_SoleShortCJKCaptionFlagged(t *testing.T) {
+	if a := assessOne(t, chunkquality.DefaultConfig(), "软件工厂"); a.Verdict != chunkquality.Flagged {
+		t.Fatalf("got %+v", a)
+	}
+	// A single CJK character is still junk.
+	if a := assessOne(t, chunkquality.DefaultConfig(), "目"); a.Verdict != chunkquality.Rejected {
+		t.Fatalf("got %+v", a)
+	}
+}

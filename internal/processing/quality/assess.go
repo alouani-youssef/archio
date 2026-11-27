@@ -24,6 +24,11 @@ const (
 	RuleOCRMixedTokens = "ocr_mixed_tokens"
 )
 
+// cjkCharWeight is how many meaningful characters one CJK character counts
+// for: a CJK sentence says in about a third of the characters what an
+// alphabetic one does, so min_chars would otherwise reject real sentences.
+const cjkCharWeight = 3
+
 // minTokensForRatios is the token count below which the stopword and OCR
 // ratios are not checked (too few tokens to be meaningful).
 const minTokensForRatios = 5
@@ -69,7 +74,7 @@ type Assessment struct {
 // measures are the counts the rules compare.
 type measures struct {
 	body       string
-	chars      int // letters and digits
+	chars      int // letters and digits, CJK characters weighted by cjkCharWeight
 	letters    int
 	nonSpace   int
 	tokens     []string
@@ -77,7 +82,7 @@ type measures struct {
 	stop       int
 	short      int // meaningful non-CJK tokens of 1-2 runes
 	mixed      int // tokens mixing letters and digits
-	words3     int // tokens with at least 3 letters
+	words3     int // tokens with at least 3 letters, plus one per 2 CJK characters of a run
 	hasDigit   bool
 	onlyDate   bool // every meaningful token is a date/time word
 }
@@ -193,18 +198,30 @@ func body(text string, headings []string) string {
 
 func measure(b string) measures {
 	m := measures{body: b, onlyDate: true}
+	run := 0 // length of the current run of CJK characters
 	for _, r := range b {
 		if !unicode.IsSpace(r) {
 			m.nonSpace++
 		}
-		if unicode.IsLetter(r) {
+		if isCJK(r) {
+			run++
+		} else {
+			m.words3 += run / 2
+			run = 0
+		}
+		switch {
+		case isCJK(r):
+			m.letters++
+			m.chars += cjkCharWeight
+		case unicode.IsLetter(r):
 			m.letters++
 			m.chars++
-		} else if unicode.IsDigit(r) {
+		case unicode.IsDigit(r):
 			m.chars++
 			m.hasDigit = true
 		}
 	}
+	m.words3 += run / 2
 	m.tokens = tokenize(b)
 	for _, t := range m.tokens {
 		letters, digits, cjk := 0, 0, false
@@ -223,7 +240,7 @@ func measure(b string) measures {
 		if letters > 0 && digits > 0 {
 			m.mixed++
 		}
-		if letters >= 3 {
+		if letters >= 3 && !cjk {
 			m.words3++
 		}
 		if letters == 0 {

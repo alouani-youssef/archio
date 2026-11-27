@@ -900,3 +900,16 @@ func TestSearch_NoticeRespectsFilters(t *testing.T) {
 		t.Fatalf("got %+v", r)
 	}
 }
+
+func TestSearch_MinScoreZeroKeepsNegativeScores(t *testing.T) {
+	e := setupSearch(t)
+	v := e.version(e.object(e.bkt, "a"), "text/plain")
+	e.proc(v, versionprocessing.StatusCompleted)
+	opposite := unit(0)
+	opposite[0] = -1
+	e.chunk(v, 0, "opposite", opposite)
+	r := e.search("q=e0&minScore=0")
+	if got := contents(r); !slices.Equal(got, []string{"opposite"}) || r.Stats.BelowMinScore != 0 {
+		t.Fatalf("hits = %v, belowMinScore %d", got, r.Stats.BelowMinScore)
+	}
+}
