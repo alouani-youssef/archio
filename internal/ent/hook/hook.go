@@ -116,6 +116,18 @@ func (f SearchFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, erro
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SearchMutation", m)
 }
 
+// The SearchFeedbackFunc type is an adapter to allow the use of ordinary
+// function as SearchFeedback mutator.
+type SearchFeedbackFunc func(context.Context, *ent.SearchFeedbackMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SearchFeedbackFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SearchFeedbackMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SearchFeedbackMutation", m)
+}
+
 // The SearchKeyFunc type is an adapter to allow the use of ordinary
 // function as SearchKey mutator.
 type SearchKeyFunc func(context.Context, *ent.SearchKeyMutation) (ent.Value, error)

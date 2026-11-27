@@ -285,6 +285,37 @@ var (
 			},
 		},
 	}
+	// SearchFeedbacksColumns holds the columns for the "search_feedbacks" table.
+	SearchFeedbacksColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "rank", Type: field.TypeInt},
+		{Name: "rating", Type: field.TypeEnum, Enums: []string{"relevant", "not_relevant"}},
+		{Name: "comment", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "search_feedback", Type: field.TypeUUID},
+	}
+	// SearchFeedbacksTable holds the schema information for the "search_feedbacks" table.
+	SearchFeedbacksTable = &schema.Table{
+		Name:       "search_feedbacks",
+		Columns:    SearchFeedbacksColumns,
+		PrimaryKey: []*schema.Column{SearchFeedbacksColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "search_feedbacks_searches_feedback",
+				Columns:    []*schema.Column{SearchFeedbacksColumns[6]},
+				RefColumns: []*schema.Column{SearchesColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "searchfeedback_rank_search_feedback",
+				Unique:  true,
+				Columns: []*schema.Column{SearchFeedbacksColumns[1], SearchFeedbacksColumns[6]},
+			},
+		},
+	}
 	// SearchKeysColumns holds the columns for the "search_keys" table.
 	SearchKeysColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -427,6 +458,7 @@ var (
 		ObjectsTable,
 		ObjectVersionsTable,
 		SearchesTable,
+		SearchFeedbacksTable,
 		SearchKeysTable,
 		SearchResultsTable,
 		VersionContentTable,
@@ -445,6 +477,7 @@ func init() {
 	ObjectVersionsTable.ForeignKeys[0].RefTable = ObjectsTable
 	SearchesTable.ForeignKeys[0].RefTable = BucketsTable
 	SearchesTable.ForeignKeys[1].RefTable = SearchKeysTable
+	SearchFeedbacksTable.ForeignKeys[0].RefTable = SearchesTable
 	SearchKeysTable.ForeignKeys[0].RefTable = BucketsTable
 	SearchResultsTable.ForeignKeys[0].RefTable = SearchesTable
 	VersionContentTable.ForeignKeys[0].RefTable = ObjectVersionsTable

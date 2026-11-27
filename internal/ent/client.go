@@ -20,6 +20,7 @@ import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/search"
+	"archio/internal/ent/searchfeedback"
 	"archio/internal/ent/searchkey"
 	"archio/internal/ent/searchresult"
 	"archio/internal/ent/versioncontent"
@@ -55,6 +56,8 @@ type Client struct {
 	ObjectVersion *ObjectVersionClient
 	// Search is the client for interacting with the Search builders.
 	Search *SearchClient
+	// SearchFeedback is the client for interacting with the SearchFeedback builders.
+	SearchFeedback *SearchFeedbackClient
 	// SearchKey is the client for interacting with the SearchKey builders.
 	SearchKey *SearchKeyClient
 	// SearchResult is the client for interacting with the SearchResult builders.
@@ -83,6 +86,7 @@ func (c *Client) init() {
 	c.Object = NewObjectClient(c.config)
 	c.ObjectVersion = NewObjectVersionClient(c.config)
 	c.Search = NewSearchClient(c.config)
+	c.SearchFeedback = NewSearchFeedbackClient(c.config)
 	c.SearchKey = NewSearchKeyClient(c.config)
 	c.SearchResult = NewSearchResultClient(c.config)
 	c.VersionContent = NewVersionContentClient(c.config)
@@ -188,6 +192,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Object:            NewObjectClient(cfg),
 		ObjectVersion:     NewObjectVersionClient(cfg),
 		Search:            NewSearchClient(cfg),
+		SearchFeedback:    NewSearchFeedbackClient(cfg),
 		SearchKey:         NewSearchKeyClient(cfg),
 		SearchResult:      NewSearchResultClient(cfg),
 		VersionContent:    NewVersionContentClient(cfg),
@@ -220,6 +225,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Object:            NewObjectClient(cfg),
 		ObjectVersion:     NewObjectVersionClient(cfg),
 		Search:            NewSearchClient(cfg),
+		SearchFeedback:    NewSearchFeedbackClient(cfg),
 		SearchKey:         NewSearchKeyClient(cfg),
 		SearchResult:      NewSearchResultClient(cfg),
 		VersionContent:    NewVersionContentClient(cfg),
@@ -254,8 +260,8 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.ApiKey, c.Bucket, c.Chunk, c.ExactSearchValue, c.Group, c.MetaData, c.Object,
-		c.ObjectVersion, c.Search, c.SearchKey, c.SearchResult, c.VersionContent,
-		c.VersionProcessing,
+		c.ObjectVersion, c.Search, c.SearchFeedback, c.SearchKey, c.SearchResult,
+		c.VersionContent, c.VersionProcessing,
 	} {
 		n.Use(hooks...)
 	}
@@ -266,8 +272,8 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.ApiKey, c.Bucket, c.Chunk, c.ExactSearchValue, c.Group, c.MetaData, c.Object,
-		c.ObjectVersion, c.Search, c.SearchKey, c.SearchResult, c.VersionContent,
-		c.VersionProcessing,
+		c.ObjectVersion, c.Search, c.SearchFeedback, c.SearchKey, c.SearchResult,
+		c.VersionContent, c.VersionProcessing,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -294,6 +300,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.ObjectVersion.mutate(ctx, m)
 	case *SearchMutation:
 		return c.Search.mutate(ctx, m)
+	case *SearchFeedbackMutation:
+		return c.SearchFeedback.mutate(ctx, m)
 	case *SearchKeyMutation:
 		return c.SearchKey.mutate(ctx, m)
 	case *SearchResultMutation:
@@ -1847,6 +1855,22 @@ func (c *SearchClient) QueryResults(_m *Search) *SearchResultQuery {
 	return query
 }
 
+// QueryFeedback queries the feedback edge of a Search.
+func (c *SearchClient) QueryFeedback(_m *Search) *SearchFeedbackQuery {
+	query := (&SearchFeedbackClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(search.Table, search.FieldID, id),
+			sqlgraph.To(searchfeedback.Table, searchfeedback.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, search.FeedbackTable, search.FeedbackColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *SearchClient) Hooks() []Hook {
 	return c.hooks.Search
@@ -1869,6 +1893,155 @@ func (c *SearchClient) mutate(ctx context.Context, m *SearchMutation) (Value, er
 		return (&SearchDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Search mutation op: %q", m.Op())
+	}
+}
+
+// SearchFeedbackClient is a client for the SearchFeedback schema.
+type SearchFeedbackClient struct {
+	config
+}
+
+// NewSearchFeedbackClient returns a client for the SearchFeedback from the given config.
+func NewSearchFeedbackClient(c config) *SearchFeedbackClient {
+	return &SearchFeedbackClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `searchfeedback.Hooks(f(g(h())))`.
+func (c *SearchFeedbackClient) Use(hooks ...Hook) {
+	c.hooks.SearchFeedback = append(c.hooks.SearchFeedback, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `searchfeedback.Intercept(f(g(h())))`.
+func (c *SearchFeedbackClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SearchFeedback = append(c.inters.SearchFeedback, interceptors...)
+}
+
+// Create returns a builder for creating a SearchFeedback entity.
+func (c *SearchFeedbackClient) Create() *SearchFeedbackCreate {
+	mutation := newSearchFeedbackMutation(c.config, OpCreate)
+	return &SearchFeedbackCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SearchFeedback entities.
+func (c *SearchFeedbackClient) CreateBulk(builders ...*SearchFeedbackCreate) *SearchFeedbackCreateBulk {
+	return &SearchFeedbackCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SearchFeedbackClient) MapCreateBulk(slice any, setFunc func(*SearchFeedbackCreate, int)) *SearchFeedbackCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SearchFeedbackCreateBulk{err: fmt.Errorf("calling to SearchFeedbackClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SearchFeedbackCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SearchFeedbackCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SearchFeedback.
+func (c *SearchFeedbackClient) Update() *SearchFeedbackUpdate {
+	mutation := newSearchFeedbackMutation(c.config, OpUpdate)
+	return &SearchFeedbackUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SearchFeedbackClient) UpdateOne(_m *SearchFeedback) *SearchFeedbackUpdateOne {
+	mutation := newSearchFeedbackMutation(c.config, OpUpdateOne, withSearchFeedback(_m))
+	return &SearchFeedbackUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SearchFeedbackClient) UpdateOneID(id int) *SearchFeedbackUpdateOne {
+	mutation := newSearchFeedbackMutation(c.config, OpUpdateOne, withSearchFeedbackID(id))
+	return &SearchFeedbackUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SearchFeedback.
+func (c *SearchFeedbackClient) Delete() *SearchFeedbackDelete {
+	mutation := newSearchFeedbackMutation(c.config, OpDelete)
+	return &SearchFeedbackDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SearchFeedbackClient) DeleteOne(_m *SearchFeedback) *SearchFeedbackDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SearchFeedbackClient) DeleteOneID(id int) *SearchFeedbackDeleteOne {
+	builder := c.Delete().Where(searchfeedback.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SearchFeedbackDeleteOne{builder}
+}
+
+// Query returns a query builder for SearchFeedback.
+func (c *SearchFeedbackClient) Query() *SearchFeedbackQuery {
+	return &SearchFeedbackQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSearchFeedback},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SearchFeedback entity by its id.
+func (c *SearchFeedbackClient) Get(ctx context.Context, id int) (*SearchFeedback, error) {
+	return c.Query().Where(searchfeedback.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SearchFeedbackClient) GetX(ctx context.Context, id int) *SearchFeedback {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QuerySearch queries the search edge of a SearchFeedback.
+func (c *SearchFeedbackClient) QuerySearch(_m *SearchFeedback) *SearchQuery {
+	query := (&SearchClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(searchfeedback.Table, searchfeedback.FieldID, id),
+			sqlgraph.To(search.Table, search.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, searchfeedback.SearchTable, searchfeedback.SearchColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SearchFeedbackClient) Hooks() []Hook {
+	return c.hooks.SearchFeedback
+}
+
+// Interceptors returns the client interceptors.
+func (c *SearchFeedbackClient) Interceptors() []Interceptor {
+	return c.inters.SearchFeedback
+}
+
+func (c *SearchFeedbackClient) mutate(ctx context.Context, m *SearchFeedbackMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SearchFeedbackCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SearchFeedbackUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SearchFeedbackUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SearchFeedbackDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SearchFeedback mutation op: %q", m.Op())
 	}
 }
 
@@ -2504,11 +2677,12 @@ func (c *VersionProcessingClient) mutate(ctx context.Context, m *VersionProcessi
 type (
 	hooks struct {
 		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object, ObjectVersion,
-		Search, SearchKey, SearchResult, VersionContent, VersionProcessing []ent.Hook
+		Search, SearchFeedback, SearchKey, SearchResult, VersionContent,
+		VersionProcessing []ent.Hook
 	}
 	inters struct {
 		ApiKey, Bucket, Chunk, ExactSearchValue, Group, MetaData, Object, ObjectVersion,
-		Search, SearchKey, SearchResult, VersionContent,
+		Search, SearchFeedback, SearchKey, SearchResult, VersionContent,
 		VersionProcessing []ent.Interceptor
 	}
 )

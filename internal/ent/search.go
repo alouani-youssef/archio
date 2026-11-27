@@ -47,9 +47,11 @@ type SearchEdges struct {
 	SearchKey *SearchKey `json:"search_key,omitempty"`
 	// Results holds the value of the results edge.
 	Results []*SearchResult `json:"results,omitempty"`
+	// Feedback holds the value of the feedback edge.
+	Feedback []*SearchFeedback `json:"feedback,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [3]bool
+	loadedTypes [4]bool
 }
 
 // BucketOrErr returns the Bucket value or an error if the edge
@@ -81,6 +83,15 @@ func (e SearchEdges) ResultsOrErr() ([]*SearchResult, error) {
 		return e.Results, nil
 	}
 	return nil, &NotLoadedError{edge: "results"}
+}
+
+// FeedbackOrErr returns the Feedback value or an error if the edge
+// was not loaded in eager-loading.
+func (e SearchEdges) FeedbackOrErr() ([]*SearchFeedback, error) {
+	if e.loadedTypes[3] {
+		return e.Feedback, nil
+	}
+	return nil, &NotLoadedError{edge: "feedback"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -195,6 +206,11 @@ func (_m *Search) QuerySearchKey() *SearchKeyQuery {
 // QueryResults queries the "results" edge of the Search entity.
 func (_m *Search) QueryResults() *SearchResultQuery {
 	return NewSearchClient(_m.config).QueryResults(_m)
+}
+
+// QueryFeedback queries the "feedback" edge of the Search entity.
+func (_m *Search) QueryFeedback() *SearchFeedbackQuery {
+	return NewSearchClient(_m.config).QueryFeedback(_m)
 }
 
 // Update returns a builder for updating this Search.

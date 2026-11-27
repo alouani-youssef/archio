@@ -6,6 +6,7 @@ import (
 	"archio/internal/ent/bucket"
 	"archio/internal/ent/predicate"
 	"archio/internal/ent/search"
+	"archio/internal/ent/searchfeedback"
 	"archio/internal/ent/searchkey"
 	"archio/internal/ent/searchresult"
 	"context"
@@ -31,6 +32,7 @@ type SearchQuery struct {
 	withBucket    *BucketQuery
 	withSearchKey *SearchKeyQuery
 	withResults   *SearchResultQuery
+	withFeedback  *SearchFeedbackQuery
 	withFKs       bool
 	modifiers     []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
@@ -128,6 +130,28 @@ func (_q *SearchQuery) QueryResults() *SearchResultQuery {
 			sqlgraph.From(search.Table, search.FieldID, selector),
 			sqlgraph.To(searchresult.Table, searchresult.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, search.ResultsTable, search.ResultsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryFeedback chains the current query on the "feedback" edge.
+func (_q *SearchQuery) QueryFeedback() *SearchFeedbackQuery {
+	query := (&SearchFeedbackClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(search.Table, search.FieldID, selector),
+			sqlgraph.To(searchfeedback.Table, searchfeedback.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, search.FeedbackTable, search.FeedbackColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -330,6 +354,7 @@ func (_q *SearchQuery) Clone() *SearchQuery {
 		withBucket:    _q.withBucket.Clone(),
 		withSearchKey: _q.withSearchKey.Clone(),
 		withResults:   _q.withResults.Clone(),
+		withFeedback:  _q.withFeedback.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -366,6 +391,17 @@ func (_q *SearchQuery) WithResults(opts ...func(*SearchResultQuery)) *SearchQuer
 		opt(query)
 	}
 	_q.withResults = query
+	return _q
+}
+
+// WithFeedback tells the query-builder to eager-load the nodes that are connected to
+// the "feedback" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *SearchQuery) WithFeedback(opts ...func(*SearchFeedbackQuery)) *SearchQuery {
+	query := (&SearchFeedbackClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withFeedback = query
 	return _q
 }
 
@@ -448,10 +484,11 @@ func (_q *SearchQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Searc
 		nodes       = []*Search{}
 		withFKs     = _q.withFKs
 		_spec       = _q.querySpec()
-		loadedTypes = [3]bool{
+		loadedTypes = [4]bool{
 			_q.withBucket != nil,
 			_q.withSearchKey != nil,
 			_q.withResults != nil,
+			_q.withFeedback != nil,
 		}
 	)
 	if _q.withBucket != nil || _q.withSearchKey != nil {
@@ -497,6 +534,13 @@ func (_q *SearchQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Searc
 		if err := _q.loadResults(ctx, query, nodes,
 			func(n *Search) { n.Edges.Results = []*SearchResult{} },
 			func(n *Search, e *SearchResult) { n.Edges.Results = append(n.Edges.Results, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withFeedback; query != nil {
+		if err := _q.loadFeedback(ctx, query, nodes,
+			func(n *Search) { n.Edges.Feedback = []*SearchFeedback{} },
+			func(n *Search, e *SearchFeedback) { n.Edges.Feedback = append(n.Edges.Feedback, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -593,6 +637,37 @@ func (_q *SearchQuery) loadResults(ctx context.Context, query *SearchResultQuery
 		node, ok := nodeids[*fk]
 		if !ok {
 			return fmt.Errorf(`unexpected referenced foreign-key "search_results" returned %v for node %v`, *fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *SearchQuery) loadFeedback(ctx context.Context, query *SearchFeedbackQuery, nodes []*Search, init func(*Search), assign func(*Search, *SearchFeedback)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*Search)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	query.withFKs = true
+	query.Where(predicate.SearchFeedback(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(search.FeedbackColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.search_feedback
+		if fk == nil {
+			return fmt.Errorf(`foreign-key "search_feedback" is nil for node %v`, n.ID)
+		}
+		node, ok := nodeids[*fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "search_feedback" returned %v for node %v`, *fk, n.ID)
 		}
 		assign(node, n)
 	}

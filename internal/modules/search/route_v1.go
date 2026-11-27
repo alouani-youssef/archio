@@ -31,5 +31,12 @@ func RegisterRoutes(mux *http.ServeMux, d Deps, keyAuth func(http.Handler) http.
 		svc:           &service{client: d.Client, repo: &repository{db: d.DB}, emb: d.Embedder},
 		publicBaseURL: d.PublicBaseURL,
 	}
-	mux.Handle("GET /v1/search", middlewares.SearchKeyAuth(d.Client)(http.HandlerFunc(s.search)))
+	searchKeyAuth := middlewares.SearchKeyAuth(d.Client)
+	mux.Handle("GET /v1/search", searchKeyAuth(http.HandlerFunc(s.search)))
+
+	f := &feedbackController{client: d.Client}
+	mux.Handle("POST /v1/search/{searchId}/feedback", searchKeyAuth(http.HandlerFunc(f.rate)))
+
+	m := &metricsController{client: d.Client, db: d.DB}
+	mux.Handle("GET /v1/buckets/{bucket}/search-metrics", keyAuth(http.HandlerFunc(m.get)))
 }

@@ -30,6 +30,8 @@ type Tx struct {
 	ObjectVersion *ObjectVersionClient
 	// Search is the client for interacting with the Search builders.
 	Search *SearchClient
+	// SearchFeedback is the client for interacting with the SearchFeedback builders.
+	SearchFeedback *SearchFeedbackClient
 	// SearchKey is the client for interacting with the SearchKey builders.
 	SearchKey *SearchKeyClient
 	// SearchResult is the client for interacting with the SearchResult builders.
@@ -178,6 +180,7 @@ func (tx *Tx) init() {
 	tx.Object = NewObjectClient(tx.config)
 	tx.ObjectVersion = NewObjectVersionClient(tx.config)
 	tx.Search = NewSearchClient(tx.config)
+	tx.SearchFeedback = NewSearchFeedbackClient(tx.config)
 	tx.SearchKey = NewSearchKeyClient(tx.config)
 	tx.SearchResult = NewSearchResultClient(tx.config)
 	tx.VersionContent = NewVersionContentClient(tx.config)

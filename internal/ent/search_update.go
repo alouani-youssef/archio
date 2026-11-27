@@ -5,6 +5,7 @@ package ent
 import (
 	"archio/internal/ent/predicate"
 	"archio/internal/ent/search"
+	"archio/internal/ent/searchfeedback"
 	"archio/internal/ent/searchresult"
 	"context"
 	"errors"
@@ -43,6 +44,21 @@ func (_u *SearchUpdate) AddResults(v ...*SearchResult) *SearchUpdate {
 	return _u.AddResultIDs(ids...)
 }
 
+// AddFeedbackIDs adds the "feedback" edge to the SearchFeedback entity by IDs.
+func (_u *SearchUpdate) AddFeedbackIDs(ids ...int) *SearchUpdate {
+	_u.mutation.AddFeedbackIDs(ids...)
+	return _u
+}
+
+// AddFeedback adds the "feedback" edges to the SearchFeedback entity.
+func (_u *SearchUpdate) AddFeedback(v ...*SearchFeedback) *SearchUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddFeedbackIDs(ids...)
+}
+
 // Mutation returns the SearchMutation object of the builder.
 func (_u *SearchUpdate) Mutation() *SearchMutation {
 	return _u.mutation
@@ -67,6 +83,27 @@ func (_u *SearchUpdate) RemoveResults(v ...*SearchResult) *SearchUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveResultIDs(ids...)
+}
+
+// ClearFeedback clears all "feedback" edges to the SearchFeedback entity.
+func (_u *SearchUpdate) ClearFeedback() *SearchUpdate {
+	_u.mutation.ClearFeedback()
+	return _u
+}
+
+// RemoveFeedbackIDs removes the "feedback" edge to SearchFeedback entities by IDs.
+func (_u *SearchUpdate) RemoveFeedbackIDs(ids ...int) *SearchUpdate {
+	_u.mutation.RemoveFeedbackIDs(ids...)
+	return _u
+}
+
+// RemoveFeedback removes "feedback" edges to SearchFeedback entities.
+func (_u *SearchUpdate) RemoveFeedback(v ...*SearchFeedback) *SearchUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveFeedbackIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -164,6 +201,51 @@ func (_u *SearchUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.FeedbackCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   search.FeedbackTable,
+			Columns: []string{search.FeedbackColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(searchfeedback.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedFeedbackIDs(); len(nodes) > 0 && !_u.mutation.FeedbackCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   search.FeedbackTable,
+			Columns: []string{search.FeedbackColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(searchfeedback.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.FeedbackIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   search.FeedbackTable,
+			Columns: []string{search.FeedbackColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(searchfeedback.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{search.Label}
@@ -199,6 +281,21 @@ func (_u *SearchUpdateOne) AddResults(v ...*SearchResult) *SearchUpdateOne {
 	return _u.AddResultIDs(ids...)
 }
 
+// AddFeedbackIDs adds the "feedback" edge to the SearchFeedback entity by IDs.
+func (_u *SearchUpdateOne) AddFeedbackIDs(ids ...int) *SearchUpdateOne {
+	_u.mutation.AddFeedbackIDs(ids...)
+	return _u
+}
+
+// AddFeedback adds the "feedback" edges to the SearchFeedback entity.
+func (_u *SearchUpdateOne) AddFeedback(v ...*SearchFeedback) *SearchUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddFeedbackIDs(ids...)
+}
+
 // Mutation returns the SearchMutation object of the builder.
 func (_u *SearchUpdateOne) Mutation() *SearchMutation {
 	return _u.mutation
@@ -223,6 +320,27 @@ func (_u *SearchUpdateOne) RemoveResults(v ...*SearchResult) *SearchUpdateOne {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveResultIDs(ids...)
+}
+
+// ClearFeedback clears all "feedback" edges to the SearchFeedback entity.
+func (_u *SearchUpdateOne) ClearFeedback() *SearchUpdateOne {
+	_u.mutation.ClearFeedback()
+	return _u
+}
+
+// RemoveFeedbackIDs removes the "feedback" edge to SearchFeedback entities by IDs.
+func (_u *SearchUpdateOne) RemoveFeedbackIDs(ids ...int) *SearchUpdateOne {
+	_u.mutation.RemoveFeedbackIDs(ids...)
+	return _u
+}
+
+// RemoveFeedback removes "feedback" edges to SearchFeedback entities.
+func (_u *SearchUpdateOne) RemoveFeedback(v ...*SearchFeedback) *SearchUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveFeedbackIDs(ids...)
 }
 
 // Where appends a list predicates to the SearchUpdate builder.
@@ -343,6 +461,51 @@ func (_u *SearchUpdateOne) sqlSave(ctx context.Context) (_node *Search, err erro
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(searchresult.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.FeedbackCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   search.FeedbackTable,
+			Columns: []string{search.FeedbackColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(searchfeedback.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedFeedbackIDs(); len(nodes) > 0 && !_u.mutation.FeedbackCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   search.FeedbackTable,
+			Columns: []string{search.FeedbackColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(searchfeedback.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.FeedbackIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   search.FeedbackTable,
+			Columns: []string{search.FeedbackColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(searchfeedback.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

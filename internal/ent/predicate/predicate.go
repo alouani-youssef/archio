@@ -33,6 +33,9 @@ type ObjectVersion func(*sql.Selector)
 // Search is the predicate function for search builders.
 type Search func(*sql.Selector)
 
+// SearchFeedback is the predicate function for searchfeedback builders.
+type SearchFeedback func(*sql.Selector)
+
 // SearchKey is the predicate function for searchkey builders.
 type SearchKey func(*sql.Selector)
 

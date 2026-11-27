@@ -12,6 +12,7 @@ import (
 	"archio/internal/ent/object"
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/search"
+	"archio/internal/ent/searchfeedback"
 	"archio/internal/ent/searchkey"
 	"archio/internal/ent/searchresult"
 	"archio/internal/ent/versioncontent"
@@ -94,6 +95,7 @@ func checkColumn(t, c string) error {
 			object.Table:            object.ValidColumn,
 			objectversion.Table:     objectversion.ValidColumn,
 			search.Table:            search.ValidColumn,
+			searchfeedback.Table:    searchfeedback.ValidColumn,
 			searchkey.Table:         searchkey.ValidColumn,
 			searchresult.Table:      searchresult.ValidColumn,
 			versioncontent.Table:    versioncontent.ValidColumn,

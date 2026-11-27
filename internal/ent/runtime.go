@@ -13,6 +13,7 @@ import (
 	"archio/internal/ent/objectversion"
 	"archio/internal/ent/schema"
 	"archio/internal/ent/search"
+	"archio/internal/ent/searchfeedback"
 	"archio/internal/ent/searchkey"
 	"archio/internal/ent/searchresult"
 	"archio/internal/ent/versioncontent"
@@ -194,6 +195,20 @@ func init() {
 	searchDescID := searchFields[0].Descriptor()
 	// search.DefaultID holds the default value on creation for the id field.
 	search.DefaultID = searchDescID.Default.(func() uuid.UUID)
+	searchfeedbackFields := schema.SearchFeedback{}.Fields()
+	_ = searchfeedbackFields
+	// searchfeedbackDescRank is the schema descriptor for rank field.
+	searchfeedbackDescRank := searchfeedbackFields[0].Descriptor()
+	// searchfeedback.RankValidator is a validator for the "rank" field. It is called by the builders before save.
+	searchfeedback.RankValidator = searchfeedbackDescRank.Validators[0].(func(int) error)
+	// searchfeedbackDescCreatedAt is the schema descriptor for created_at field.
+	searchfeedbackDescCreatedAt := searchfeedbackFields[3].Descriptor()
+	// searchfeedback.DefaultCreatedAt holds the default value on creation for the created_at field.
+	searchfeedback.DefaultCreatedAt = searchfeedbackDescCreatedAt.Default.(func() time.Time)
+	// searchfeedbackDescUpdatedAt is the schema descriptor for updated_at field.
+	searchfeedbackDescUpdatedAt := searchfeedbackFields[4].Descriptor()
+	// searchfeedback.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	searchfeedback.DefaultUpdatedAt = searchfeedbackDescUpdatedAt.Default.(func() time.Time)
 	searchkeyFields := schema.SearchKey{}.Fields()
 	_ = searchkeyFields
 	// searchkeyDescName is the schema descriptor for name field.

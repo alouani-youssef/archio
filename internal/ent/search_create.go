@@ -5,6 +5,7 @@ package ent
 import (
 	"archio/internal/ent/bucket"
 	"archio/internal/ent/search"
+	"archio/internal/ent/searchfeedback"
 	"archio/internal/ent/searchkey"
 	"archio/internal/ent/searchresult"
 	"context"
@@ -114,6 +115,21 @@ func (_c *SearchCreate) AddResults(v ...*SearchResult) *SearchCreate {
 		ids[i] = v[i].ID
 	}
 	return _c.AddResultIDs(ids...)
+}
+
+// AddFeedbackIDs adds the "feedback" edge to the SearchFeedback entity by IDs.
+func (_c *SearchCreate) AddFeedbackIDs(ids ...int) *SearchCreate {
+	_c.mutation.AddFeedbackIDs(ids...)
+	return _c
+}
+
+// AddFeedback adds the "feedback" edges to the SearchFeedback entity.
+func (_c *SearchCreate) AddFeedback(v ...*SearchFeedback) *SearchCreate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddFeedbackIDs(ids...)
 }
 
 // Mutation returns the SearchMutation object of the builder.
@@ -298,6 +314,22 @@ func (_c *SearchCreate) createSpec() (*Search, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(searchresult.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.FeedbackIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   search.FeedbackTable,
+			Columns: []string{search.FeedbackColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(searchfeedback.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

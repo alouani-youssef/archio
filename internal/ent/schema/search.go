@@ -34,6 +34,7 @@ func (Search) Edges() []ent.Edge {
 		// Search keys are revoked, never deleted, so the key stays referenced.
 		edge.From("search_key", SearchKey.Type).Ref("searches").Unique().Required().Immutable(),
 		edge.To("results", SearchResult.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("feedback", SearchFeedback.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 
